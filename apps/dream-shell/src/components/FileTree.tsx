@@ -35,7 +35,7 @@ export function FileTree({ docs, activeId, onOpen, onCreate, onDelete, collapsed
             key={d.id} type="button" className={`file-tree-rail-item${d.id === activeId ? ' active' : ''}`}
             title={d.title} aria-label={d.title} aria-current={d.id === activeId}
             onClick={() => onOpen(d.id)}
-          >📄</button>
+          ><span className="doc-glyph" aria-hidden="true" /></button>
         ))}
       </div>
     );
@@ -54,7 +54,7 @@ export function FileTree({ docs, activeId, onOpen, onCreate, onDelete, collapsed
           {docs.map((d) => (
             <li key={d.id} className="file-tree-item" aria-current={d.id === activeId}>
               <button type="button" className="file-tree-open" onClick={() => onOpen(d.id)}>
-                <span aria-hidden="true">📄</span>
+                <span className="doc-glyph" aria-hidden="true" />
                 <span className="file-tree-label">{d.title}</span>
                 <span className="kind-badge">{KIND_LABEL[d.kind]}</span>
                 <span className="para-count">{d.paragraphs.length} 段</span>

@@ -651,7 +651,13 @@ export function App(): JSX.Element {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">🌙 AI 小说工坊 · 创作台</div>
+        <div className="brand">
+          <svg className="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M20.4 14.6A8.6 8.6 0 1 1 9.4 3.6a7 7 0 0 0 11 11Z" fill="currentColor" />
+          </svg>
+          <span>AI 小说工坊</span>
+          <span className="brand-sub">创作台</span>
+        </div>
         {activeDoc && (
           <div className="export-group">
             <button type="button" className="btn btn-quiet export-btn" onClick={() => onExportDoc('txt')}>导出 TXT</button>
@@ -788,7 +794,7 @@ export function App(): JSX.Element {
                           if (e.key === 'Enter') { e.preventDefault(); void onFreeInput(); }
                         }}
                         placeholder={effectiveKind === 'mock'
-                          ? '（模板模式暂不支持自由理解，可先记成笔记）'
+                          ? '模板模式：先在上面选一个走向'
                           : '或直接说你想怎么走，回车发送'}
                         aria-label="自由输入"
                       />
@@ -847,11 +853,11 @@ export function App(): JSX.Element {
         <button
           type="button" className="copilot-fab" aria-label="打开 AI 对话"
           onClick={() => setCopilotDrawerOpen(true)}
-        >💬 AI</button>
+        >✦ AI</button>
         <button
           type="button" className="sidebar-fab" aria-label="打开作品文件树"
           onClick={() => setSidebarDrawerOpen(true)}
-        >📄</button>
+        >☰</button>
       </main>
 
       {toast && (
