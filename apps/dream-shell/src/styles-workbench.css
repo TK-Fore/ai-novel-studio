@@ -96,65 +96,8 @@
   box-shadow: inset 0 0 0 1px var(--focus-ring);
 }
 
-/* ---- 正文段落与来源色条 ---- */
-.para {
-  position: relative;
-  padding: 2px 10px;
-  border-radius: 4px;
-  line-height: 1.7;
-}
-
-.para-source-ai { border-left: 3px solid var(--ai-500); }
-.para-source-template { border-left: 3px solid var(--template-500); }
-.para-source-user { border-left: 3px solid var(--ink); }
-.para-source-kernel { border-left: 3px solid var(--soft-info); }
-.para-source-neutral { border-left: 3px solid var(--line); }
-
-/* 草稿待接受态：加下划线提示「尚未写入」 */
-.draft-pending {
-  border-bottom: 1px dashed var(--soft-warn);
-  background: var(--brand-100);
-  color: var(--ink-soft);
-}
-
-.draft-pending::after {
-  content: '待接受';
-  font-size: 0.75em;
-  color: var(--soft-warn);
-  margin-inline-start: 6px;
-}
-
-/* 选中浮 toolbar */
-.para-toolbar {
-  position: sticky;
-  top: 0;
-  display: inline-flex;
-  gap: 4px;
-  padding: 4px;
-  background: var(--surface-panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: var(--shadow-pop);
-  z-index: 20;
-}
-
-.para-toolbar button {
-  background: transparent;
-  color: var(--ink);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  padding: 4px 8px;
-  cursor: pointer;
-}
-
-.para-toolbar button:hover,
-.para-toolbar button:focus-visible {
-  border-color: var(--focus-ring);
-  outline: none;
-}
-
-/* 来源冲突标记（唯一红） */
-.para-conflict { border-left-color: var(--hard); }
+/* 段落来源标记见下方「CodeMirror 编辑器」的 gutter；旧的 .para / .para-source-* / .draft-pending 已随
+   每段一个 contentEditable 的旧编辑器一起废弃。 */
 
 /* ---- 左栏文件树 ---- */
 .file-tree { padding: 12px 10px; }
@@ -202,21 +145,122 @@
   padding: 8px 0 12px; margin-bottom: 18px; outline: 0;
 }
 .doc-title:focus { border-bottom-color: var(--focus-ring); }
-.doc-body { display: flex; flex-direction: column; gap: 6px; }
-.para-row { position: relative; }
-.para:focus { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
-.para:empty::before { content: '写点什么…'; color: var(--ink-soft); opacity: .55; }
-.para-source-tag {
-  display: inline-block; font-size: 10px; color: var(--ink-soft);
-  padding: 0 10px 4px; font-variant-numeric: tabular-nums;
+/* ---- 中栏 CodeMirror 6 编辑器 ---- */
+.doc-flow { margin: 0; }
+.doc-flow .cm-editor {
+  background: var(--surface-editor);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.85;
 }
-.draft-pending {
-  display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
-  margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px;
-  border: 1px dashed var(--soft-warn); background: var(--brand-100);
+.doc-flow .cm-editor.cm-focused { outline: none; }
+
+/* 滚动交给外层 .workbench-editor，避免嵌套滚动条 */
+.doc-flow .cm-scroller {
+  overflow: visible !important;
+  font-family: inherit;
 }
-.draft-pending::after { content: none; }
-.draft-text { flex: 1; min-width: 160px; color: var(--ink-soft); line-height: 1.6; }
+
+.doc-flow .cm-content {
+  padding: 4px 0 28px;
+  caret-color: var(--brand-500);
+  min-height: 46vh;
+}
+
+.doc-flow .cm-line { padding: 2px 8px 2px 0; }
+
+.doc-flow .cm-cursor,
+.doc-flow .cm-dropCursor { border-left-color: var(--brand-500); }
+
+/* 选中文字：暗/亮两套主题都用语义 token，不写死颜色 */
+.doc-flow .cm-selectionBackground,
+.doc-flow .cm-content ::selection,
+.doc-flow .cm-focused .cm-selectionBackground {
+  background: var(--brand-100);
+}
+
+.doc-flow .cm-gutters {
+  background: transparent;
+  border: 0;
+  color: var(--ink-soft);
+}
+
+/* 左侧来源 gutter：图标 + 文字（不只靠颜色），与 CM 行高对齐 */
+.doc-flow .cm-source-gutter { padding-right: 8px; }
+.doc-flow .cm-source-gutter .cm-gutterElement {
+  display: flex;
+  align-items: baseline;
+  padding: 2px 0 2px 2px;
+}
+.cm-src-tag {
+  display: inline-flex;
+  min-width: 40px;
+  white-space: nowrap;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.85;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+}
+.cm-src-ai { color: var(--ai-500); }
+.cm-src-template { color: var(--template-500); }
+.cm-src-user { color: var(--ink-soft); }
+.cm-src-kernel { color: var(--soft-info); }
+.cm-src-neutral { color: var(--ink-soft); opacity: .7; }
+
+/* 待接受草稿托盘：不在编辑面内，采纳前正文一个字不变 */
+.draft-tray {
+  margin-top: 20px;
+  padding: 12px 14px;
+  border: 1px dashed var(--soft-warn);
+  border-radius: 8px;
+  background: var(--brand-100);
+}
+.draft-tray-title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--soft-warn);
+  letter-spacing: .02em;
+}
+.draft-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 4px 0;
+}
+.draft-origin {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+}
+.draft-origin-ai { color: var(--ai-500); }
+.draft-origin-template { color: var(--template-500); }
+.draft-text {
+  flex: 1;
+  min-width: 160px;
+  color: var(--ink);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.doc-hint {
+  margin: 16px 0 0;
+  font-size: 11px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+  opacity: .85;
+}
+
+@media (max-width: 600px) {
+  .doc-editor { padding: 16px 12px 48px; }
+  .doc-flow .cm-editor { font-size: 15px; }
+  .cm-src-tag { min-width: 34px; font-size: 9px; }
+}
 
 /* ---- 选中正文 → 交给 AI 的浮动工具条 ---- */
 .selection-toolbar {

@@ -49,7 +49,6 @@ import {
 } from './provider-store.js';
 import { NovelDB } from './db.js';
 import {
-  addParagraph,
   createDocument,
   toPlainText,
   type DocumentKind,
@@ -488,11 +487,6 @@ export function App(): JSX.Element {
     void documentDb.deleteDocument(id);
   }, []);
 
-  const onAddParagraph = useCallback(() => {
-    if (!activeDoc) return;
-    onDocChange(addParagraph(activeDoc, '', 'user'));
-  }, [activeDoc, onDocChange]);
-
   /**
    * 把 AI / 模板叙事作为「待接受草稿」写进正文。
    *
@@ -532,7 +526,9 @@ export function App(): JSX.Element {
    * - deciding：立即聚焦并滚到输入框。
    */
   const onSelectionToAI = useCallback((text: string) => {
-    const picked = text.trim();
+    // 右栏是单行 <input>：跨段选中的换行会被浏览器吞掉，这里显式把段间换行并成空格，
+    // 避免两段文字在输入框里悄悄粘成一句（预览里仍能看出是两段）。
+    const picked = text.trim().replace(/\s*\n+\s*/g, ' ');
     if (!picked) return;
     setFreeText(picked);
     pendingFocusFreeInput.current = true;
@@ -696,7 +692,6 @@ export function App(): JSX.Element {
           <DocumentEditor
             doc={activeDoc}
             onChange={onDocChange}
-            onAddParagraph={onAddParagraph}
             onSelectionToAI={onSelectionToAI}
           />
         </section>

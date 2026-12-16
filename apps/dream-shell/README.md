@@ -89,10 +89,11 @@ apps/dream-shell/
   src/provider-store.ts         # providers / selection 持久化 + resolveEffectiveModel
   src/model-picker.ts           # 聚合模型选择器纯函数（按提供商分组列全部模型 + 手动输入项）
   src/document/DocModel.ts      # 文档模型纯函数（段落 / 草稿层 / 来源锚点，不可变更新）
+  src/document/flowLines.ts     # 编辑器行 ↔ 段落映射（一行一段、nextMeta 维护 id/来源，零 DOM）
   src/db.ts                     # 原生 IndexedDB 持久化（零新依赖；providers 写读双向白名单，密钥不入库）
   src/components/
     FileTree.tsx                # 左栏文件树（新建/打开/删除/折叠轨）
-    DocumentEditor.tsx          # 中栏 contentEditable 段落编辑器（段落锚定 + 草稿采纳/放弃）
+    DocumentEditor.tsx          # 中栏 CodeMirror 6 连续编辑器（来源 gutter + 草稿托盘采纳/放弃）
     ChoiceCard.tsx              # 点选即生效卡片
     ConflictCard.tsx            # 极简冲突卡 + 裁决
     WorldFacts.tsx              # 世界事实折叠摘要
@@ -100,13 +101,14 @@ apps/dream-shell/
     SettingsMenu.tsx            # ⚙ 设置模态（外观 / 来源标记 / 关于）
     ModelSettings.tsx           # 当前模型 + 模型提供商卡片列表
     ProviderForm.tsx            # 添加/编辑提供商表单 + 获取可用模型
-  src/styles-workbench.css      # 三栏 Grid / 拖拽 gutter / 响应式抽屉 / 来源色条
+  src/styles-workbench.css      # 三栏 Grid / 拖拽 gutter / 响应式抽屉 / CM6 编辑器与来源 gutter
   src/theme.ts                  # 明/暗主题偏好（默认暗色、localStorage 持久化、applyTheme）
   src/__tests__/
     theme.test.ts               # 主题默认值/持久化/容错
     provider-store.test.ts      # 存储容错、往返无密钥、effective 五分支
     model-picker.test.ts        # 聚合选择器：全部模型/编码解码/目录外 custom/manual/25 模型
     provider-save-selection.test.ts  # 保存提供商后选中策略：保留目录外 modelId / 补首个模型 / 不劫持
+    flow-lines.test.ts          # 行↔段落映射：往返/草稿保留/Enter·合并·多行粘贴的 nextMeta
   src/styles.css                # 双主题语义 token（含 --backdrop）+ 四色协议 + 模态/表单
 packages/dream-core/
   src/providers.ts              # 提供商纯类型 + 校验 + 列表纯函数（零 DOM）
@@ -128,7 +130,7 @@ packages/dream-core/
 ```bash
 npm run typecheck   # TS 全量类型检查（根 + Shell 独立 tsconfig）
 npm run build       # tsc 构建
-npm test            # 全部单测（当前 296）
+npm test            # 全部单测（当前 317）
 npm run demo        # 原内核调试壳（不回退）
 npm run dream       # 梦境无 key 完整一轮
 npm run build:dream # 浏览器 Shell 生产构建

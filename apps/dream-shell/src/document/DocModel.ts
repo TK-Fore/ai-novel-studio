@@ -70,6 +70,15 @@ export function resetDocUid(): void {
 const uid = (kind: string): string => uidFn(kind);
 const now = (): string => new Date().toISOString();
 
+/**
+ * 生成一个新的段落 id。
+ * 复用同一个可注入生成器（见 setDocUid），所以编辑器新增行的 id 在单测里也可预测；
+ * 不要在外面另造一套随机 id 逻辑。
+ */
+export function newParagraphId(): string {
+  return uid('para');
+}
+
 // ---- 变更函数（全部不可变）----
 
 export function createDocument(partial: Partial<NovelDocument> & { title: string }): NovelDocument {
