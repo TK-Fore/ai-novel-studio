@@ -217,7 +217,86 @@
 }
 .draft-pending::after { content: none; }
 .draft-text { flex: 1; min-width: 160px; color: var(--ink-soft); line-height: 1.6; }
-.add-para { margin-top: 14px; }
+
+/* ---- 选中正文 → 交给 AI 的浮动工具条 ---- */
+.selection-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 6px 8px 6px 12px;
+  background: var(--surface-panel);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--ai-500);
+  border-radius: 8px;
+  box-shadow: var(--shadow-card);
+}
+
+.selection-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.selection-action {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ai-500);
+  background: var(--ai-100);
+  color: var(--ai-500);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.selection-action:hover,
+.selection-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+.selection-close {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.selection-close:hover { color: var(--ink); background: var(--surface-app); }
+
+/* 右栏自由输入：对话滚动时贴底常驻，选中「交给 AI」后能立刻看到预填文字 */
+.workbench-copilot .free-input {
+  position: sticky;
+  bottom: 0;
+  z-index: 6;
+  padding: 10px 0 12px;
+  margin-top: 8px;
+  background: var(--surface-panel);
+  border-top: 1px solid var(--line);
+}
+
+/* ---- 右栏「写入正文」独立按钮 ---- */
+.write-to-doc { margin: 4px 0 14px; }
+.write-to-doc-btn { width: 100%; }
+.write-to-doc-hint { margin: 6px 0 0; font-size: 11px; line-height: 1.55; color: var(--ink-soft); }
+
+/* ---- 顶栏导出 ---- */
+.export-group { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
+.export-btn { min-height: 32px; padding: 4px 10px; font-size: 12px; white-space: nowrap; }
+
+/* 工作台顶栏：品牌不换行、导出组贴右、设置菜单仍在最右 */
+.app:has(.workbench) .topbar { flex: 0 0 auto; gap: 10px; }
+.app:has(.workbench) .brand { flex: 0 0 auto; white-space: nowrap; }
 
 /* 文件树条目 */
 .file-tree-item {

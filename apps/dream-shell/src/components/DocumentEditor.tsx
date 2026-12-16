@@ -6,6 +6,7 @@
  * AI 草稿作为独立待接受层呈现，绝不未经确认就改写正文。
  */
 
+import { useEffect, useState } from 'react';
 import {
   acceptDraft,
   addParagraph,
@@ -28,9 +29,20 @@ interface Props {
   doc: NovelDocument | null;
   onChange(next: NovelDocument): void;
   onAddParagraph(): void;
+  /** 把中栏选中的正文交给 AI 副驾（只放进输入框，不自动发送）。 */
+  onSelectionToAI(text: string): void;
 }
 
-export function DocumentEditor({ doc, onChange, onAddParagraph }: Props): JSX.Element {
+export function DocumentEditor({ doc, onChange, onAddParagraph, onSelectionToAI }: Props): JSX.Element {
+  // 必须无条件调用（早退分支在其后），否则违反 Hooks 规则
+  const [selText, setSelText] = useState<string | null>(null);
+  const docId = doc?.id;
+
+  // 切文档时清掉选区提示，避免把上一章选中的文字带进新章
+  useEffect(() => {
+    setSelText(null);
+  }, [docId]);
+
   if (!doc) {
     return (
       <div className="editor-empty">
@@ -41,8 +53,47 @@ export function DocumentEditor({ doc, onChange, onAddParagraph }: Props): JSX.El
 
   const meta = SOURCE_META[doc.paragraphs[0]?.source ?? 'neutral'];
 
+  /**
+   * 读浏览器选区。
+   * 只在「选区落在本编辑器某段落内」时才提示，避免选中左/右栏文字也弹出按钮。
+   */
+  const readSelection = (): void => {
+    const sel = window.getSelection();
+    const picked = sel?.toString().trim() ?? '';
+    if (!picked || !sel || sel.rangeCount === 0) {
+      setSelText(null);
+      return;
+    }
+    const node = sel.getRangeAt(0).commonAncestorContainer;
+    const el = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+    setSelText(el?.closest('.para') ? picked : null);
+  };
+
+  const clearSelection = (): void => {
+    setSelText(null);
+    window.getSelection()?.removeAllRanges();
+  };
+
+  const handOff = (text: string): void => {
+    onSelectionToAI(text);
+    clearSelection();
+  };
+
   return (
     <div className="doc-editor">
+      {selText && (
+        <div className="selection-toolbar" role="toolbar" aria-label="选中内容的操作">
+          <span className="selection-preview">
+            {selText.length > 36 ? `${selText.slice(0, 36)}…` : selText}
+          </span>
+          <button type="button" className="selection-action" onClick={() => handOff(selText)}>
+            交给 AI
+          </button>
+          <button type="button" className="selection-close" aria-label="取消选中" onClick={clearSelection}>
+            ×
+          </button>
+        </div>
+      )}
       <input
         className="doc-title" aria-label="文档标题" value={doc.title}
         onChange={(e) => onChange({ ...doc, title: e.target.value })}
@@ -70,6 +121,8 @@ export function DocumentEditor({ doc, onChange, onAddParagraph }: Props): JSX.El
                   const text = e.currentTarget.innerText;
                   if (text !== p.text) onChange(updateParagraph(doc, p.id, { text }));
                 }}
+                onMouseUp={readSelection}
+                onKeyUp={readSelection}
               />
               <span className="para-source-tag" title={sm.full} aria-label={sm.full}>
                 <span aria-hidden="true">{sm.icon}</span> {sm.label}

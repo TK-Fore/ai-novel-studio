@@ -51,8 +51,10 @@ import { NovelDB } from './db.js';
 import {
   addParagraph,
   createDocument,
+  toPlainText,
   type DocumentKind,
   type NovelDocument,
+  type Paragraph,
 } from './document/DocModel.js';
 import { FileTree } from './components/FileTree.js';
 import { DocumentEditor } from './components/DocumentEditor.js';
@@ -153,6 +155,9 @@ export function App(): JSX.Element {
   }, []);
 
   const guideRef = useRef<HTMLParagraphElement>(null);
+  const freeInputRef = useRef<HTMLInputElement>(null);
+  /** 「交给 AI」后，等输入框真正渲染出来再聚焦（从 intro 自动进入梦境 / 生成中切回 deciding）。 */
+  const pendingFocusFreeInput = useRef(false);
   const toastTimer = useRef<number | null>(null);
   const lockRef = useRef(false);
 
@@ -488,6 +493,82 @@ export function App(): JSX.Element {
     onDocChange(addParagraph(activeDoc, '', 'user'));
   }, [activeDoc, onDocChange]);
 
+  /**
+   * 把 AI / 模板叙事作为「待接受草稿」写进正文。
+   *
+   * 关键：段落 text 留空、正文真正内容挂在 draft.text —— 正文在用户点「采纳」之前一个字都不变。
+   * 绝不在这里直接覆盖任何已有段落，也不自动采纳。
+   */
+  const onWriteToDoc = useCallback((text: string, origin: 'ai' | 'template') => {
+    if (!activeDoc || !text.trim()) return;
+    const stamp = Date.now().toString(36);
+    const para: Paragraph = {
+      id: `para-draft-${stamp}`,
+      text: '',
+      source: 'user',
+      draft: {
+        id: `draft-${stamp}`,
+        text,
+        origin,
+        createdAt: new Date().toISOString(),
+        status: 'pending',
+      },
+    };
+    onDocChange({
+      ...activeDoc,
+      paragraphs: [...activeDoc.paragraphs, para],
+      updatedAt: new Date().toISOString(),
+    });
+    showToast('已作为待接受草稿写入正文，可在中栏采纳或放弃');
+  }, [activeDoc, onDocChange, showToast]);
+
+  /**
+   * 中栏选中文本 → 右栏输入框：只预填，不自动发送、不触发 propose。
+   *
+   * 注意：输入框只在 deciding 阶段存在，且位于右栏滚动区底部。只写 state 会让用户
+   * 看不出任何变化（intro 阶段甚至根本没有输入框），所以这里必须给出即时的可见反馈：
+   * - intro（还没进梦境）：直接进入梦境；提案到达后输入框出现，预填文字还在，用户按回车即可发出；
+   * - 其他生成中阶段：等回到 deciding 时由下面的 effect 聚焦并滚动到可见；
+   * - deciding：立即聚焦并滚到输入框。
+   */
+  const onSelectionToAI = useCallback((text: string) => {
+    const picked = text.trim();
+    if (!picked) return;
+    setFreeText(picked);
+    pendingFocusFreeInput.current = true;
+    showToast('已把选中内容放进右侧 AI 输入框，可补充后回车发送');
+    if (ui === 'intro') {
+      // 梦境未开始：带着这段文字进入梦境，提案到达后 effect 会自动聚焦输入框
+      void startDream();
+      return;
+    }
+    if (ui === 'deciding') {
+      pendingFocusFreeInput.current = false;
+      const el = freeInputRef.current;
+      el?.focus();
+      el?.scrollIntoView({ block: 'nearest' });
+      setNotice('已把选中内容放进输入框，可补充想法后回车发送');
+    }
+  }, [ui, startDream, showToast]);
+
+  /** 导出当前文档：纯前端 Blob 下载，不经过任何服务端。 */
+  const onExportDoc = useCallback((fmt: 'txt' | 'md') => {
+    if (!activeDoc) return;
+    const body = fmt === 'txt'
+      ? toPlainText(activeDoc)
+      : `# ${activeDoc.title}\n\n${activeDoc.paragraphs.map((p) => p.text).join('\n\n')}`;
+    const blob = new Blob([body], { type: fmt === 'txt' ? 'text/plain;charset=utf-8' : 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeDoc.title || '未命名'}.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(`已导出 ${fmt.toUpperCase()}`);
+  }, [activeDoc, showToast]);
+
   /** 快捷键：Cmd/Ctrl+B 切左栏折叠；Cmd/Ctrl+I 切右栏抽屉；Esc 关闭所有抽屉。 */
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -547,9 +628,19 @@ export function App(): JSX.Element {
     window.addEventListener('mouseup', onUp);
   }, [sidebarW, copilotW]);
 
-  // 新提案到达时把焦点移到引导句（无障碍：读屏用户知道进入下一轮）
+  // 新提案到达时：若有「交给 AI」预填待聚焦则聚焦输入框并滚到可见；否则把焦点移到引导句（无障碍）
   useEffect(() => {
-    if (ui === 'deciding') guideRef.current?.focus();
+    if (ui !== 'deciding') return;
+    if (pendingFocusFreeInput.current) {
+      pendingFocusFreeInput.current = false;
+      const el = freeInputRef.current;
+      if (el) {
+        el.focus();
+        el.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+    }
+    guideRef.current?.focus();
   }, [ui, proposal]);
 
   const showWorkspace = ui !== 'intro';
@@ -565,6 +656,12 @@ export function App(): JSX.Element {
     <div className="app">
       <header className="topbar">
         <div className="brand">🌙 AI 小说工坊 · 创作台</div>
+        {activeDoc && (
+          <div className="export-group">
+            <button type="button" className="btn btn-quiet export-btn" onClick={() => onExportDoc('txt')}>导出 TXT</button>
+            <button type="button" className="btn btn-quiet export-btn" onClick={() => onExportDoc('md')}>导出 MD</button>
+          </div>
+        )}
         <SettingsMenu
           providers={providers}
           selection={selection}
@@ -596,7 +693,12 @@ export function App(): JSX.Element {
         </aside>
 
         <section className="workbench-editor" aria-label="正文编辑">
-          <DocumentEditor doc={activeDoc} onChange={onDocChange} onAddParagraph={onAddParagraph} />
+          <DocumentEditor
+            doc={activeDoc}
+            onChange={onDocChange}
+            onAddParagraph={onAddParagraph}
+            onSelectionToAI={onSelectionToAI}
+          />
         </section>
 
         <aside className={`workbench-copilot workbench-drawer${copilotDrawerOpen ? ' open' : ''}`} id="copilot" aria-label="AI 对话副驾">
@@ -660,6 +762,23 @@ export function App(): JSX.Element {
                         <ChoiceCard key={c.id} card={c} onChoose={(id) => void onChoose(id)} disabled={blockDisabled} />
                       ))}
                     </div>
+
+                    {/* 写入正文是独立动作：只落「待接受草稿」，与点选卡片写世界完全解耦 */}
+                    <div className="write-to-doc">
+                      <button
+                        type="button"
+                        className="btn btn-quiet write-to-doc-btn"
+                        disabled={!activeDoc || blockDisabled || !proposal.narration.trim()}
+                        onClick={() => onWriteToDoc(proposal.narration, proposal.origin)}
+                      >
+                        ✎ 把这段叙事写进正文
+                      </button>
+                      <p className="write-to-doc-hint">
+                        {activeDoc
+                          ? '只作为待接受草稿追加，不覆盖你已写的字；到中栏点「采纳」才真正生效。'
+                          : '左侧先新建一章，才能写入正文。'}
+                      </p>
+                    </div>
                   </>
                 )}
 
@@ -667,6 +786,7 @@ export function App(): JSX.Element {
                   <>
                     <div className="free-input">
                       <input
+                        ref={freeInputRef}
                         value={freeText}
                         onChange={(e) => setFreeText(e.target.value)}
                         onKeyDown={(e) => {
