@@ -1,0 +1,14 @@
+{
+  "name": "@novel/debug-shell",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "极简调试壳：仅通过 KernelFacade 公开门面试用内核能力，证明契约充分性",
+  "scripts": {
+    "demo": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@novel/kernel": "*",
+    "@novel/contracts": "*"
+  }
+}

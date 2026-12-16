@@ -1,0 +1,38 @@
+{
+  "name": "ai-novel-kernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI 小说工坊 · 稳定领域内核 + 梦境模式端到端原型",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p apps/dream-shell/tsconfig.json --noEmit",
+    "demo": "tsx apps/debug-shell/src/main.ts",
+    "dream": "tsx apps/dream-shell/src/demo.ts",
+    "dev:dream": "vite --config apps/dream-shell/vite.config.ts",
+    "build:dream": "vite build --config apps/dream-shell/vite.config.ts"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^5.4.21",
+    "vitest": "^2.1.8"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
