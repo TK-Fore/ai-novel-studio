@@ -18,7 +18,6 @@ import {
   createModelAdapter,
   extractPartialNarration,
   isScriptExhausted,
-  readDeepSeekKey,
   type ModelAdapter,
   type Origin,
   type Proposal,
@@ -60,11 +59,13 @@ type Line = { id: string; who: 'dm' | 'user' | 'system'; origin: Origin; text: s
 const uid = (() => { let n = 0; return () => `line-${++n}`; })();
 const isAbort = (err: unknown): boolean => err instanceof Error && err.name === 'AbortError';
 
-/** 环境变量 / Vite 预填只注入 deepseek 这一条 secret，不落盘、不回显。 */
+/**
+ * 密钥只由用户在设置面板手填，仅存本次会话内存。
+ * 安全裁决：绝不再从构建期环境变量 / import.meta.env 注入密钥——那会把密钥烘进前端 bundle。
+ * Node 侧 demo 仍可用 DEEPSEEK_API_KEY 环境变量（那是命令行进程，不进浏览器产物）；浏览器不走这条。
+ */
 function initialSecrets(): Record<string, string> {
-  const envKey = ((import.meta.env as Record<string, string | undefined>).DEEPSEEK_API_KEY ?? '').trim();
-  const key = (readDeepSeekKey() ?? envKey).trim();
-  return key ? { deepseek: key } : {};
+  return {};
 }
 
 export function App(): JSX.Element {
@@ -161,14 +162,18 @@ export function App(): JSX.Element {
 
     const nextEffective = resolveEffectiveModel(nextSelection, nextProviders, cleaned);
     let adapter: ModelAdapter;
+    let adapterWarning: string | null = null;
     try {
       adapter = resolveAdapterFor(nextEffective);
-    } catch {
+    } catch (err) {
+      // 绝不静默回落：适配器构造失败必须让用户看见「已退回离线模板」，否则会误以为在跑真 AI。
       adapter = new MockAdapter(MOCK_SCRIPT);
+      const detail = err instanceof Error ? err.message : String(err);
+      adapterWarning = `所选模型初始化失败，已退回离线模板（非 AI 生成）：${detail}`;
     }
     M(adapter);
     setLines([]); setProposal(null); setBlocked(null); setUi('intro');
-    setStreaming(''); setNotice(null); setErrorMsg(null); setStarted(false);
+    setStreaming(''); setNotice(adapterWarning); setErrorMsg(null); setStarted(false);
     setSnapshot(kernel.world.snapshotAt({ ...SCOPE, at: 14 }));
     setEventCount(kernel.world.view().events.length);
   }, [M, kernel, resolveAdapterFor]);

@@ -15,7 +15,7 @@ export default defineConfig({
     },
   },
   server: { port: 5173, host: '127.0.0.1' },
-  // 让 DEEPSEEK_API_KEY 可作为初始值预填到前端（浏览器无 process.env；仍只存会话内存）
-  envPrefix: ['VITE_', 'DEEPSEEK_'],
+  // 安全：只用默认 VITE_ 前缀。绝不把 DEEPSEEK_* / 任何密钥类环境变量烘进前端 bundle。
+  // 密钥一律由用户在设置面板手填，仅存本次会话内存；见 provider-store.ts 与 ProviderForm.tsx。
   build: { outDir: 'dist', emptyOutDir: true },
 });

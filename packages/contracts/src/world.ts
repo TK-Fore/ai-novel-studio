@@ -35,6 +35,8 @@ export interface ProposedEvent {
   causeEventIds?: ID[];
   requires?: Precondition[];
   source?: string;
+  /** 提案来源（ai / template / user / kernel），由 Shell 依 adapter.kind 派生；仅审计用，不影响 H1–H7 */
+  proposedBy?: string;
   contentHash?: string; // 幂等键；缺省时引擎按内容计算
   recordedAt?: ISODate; // 记录时间（写入先后），不得用于 H2/H4/H5 判定
 }

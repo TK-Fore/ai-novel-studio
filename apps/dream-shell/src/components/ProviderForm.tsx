@@ -6,6 +6,7 @@
 import { useRef, useState } from 'react';
 import {
   API_PROTOCOLS,
+  baseUrlCredentialHint,
   fetchProviderModels,
   normalizeProviderBaseUrl,
   upsertProvider,
@@ -45,6 +46,8 @@ export function ProviderForm({
   const [fetching, setFetching] = useState(false);
   const [modelNotice, setModelNotice] = useState<string | null>(null);
   const [modelError, setModelError] = useState<string | null>(null);
+  /** 地址里夹带凭据时即时警告；此类地址会被存进 localStorage，等于密钥落盘。 */
+  const credentialHint = baseUrlCredentialHint(baseUrl);
 
   /** 当前可用于请求目录的密钥：表单新填优先，编辑留空则沿用本次会话内存。 */
   const effectiveKey = (): string => {
@@ -73,6 +76,10 @@ export function ProviderForm({
   const onFetchModels = async (): Promise<void> => {
     setModelNotice(null);
     setModelError(null);
+    if (credentialHint !== null) {
+      setModelError('请先把地址里的密钥/令牌移到下方「API 密钥」输入框后再获取模型。');
+      return;
+    }
     if (normalizeProviderBaseUrl(baseUrl) === null) {
       setModelError('API 地址不合法，需要以 http:// 或 https:// 开头的完整地址');
       return;
@@ -150,9 +157,12 @@ export function ProviderForm({
         <label htmlFor="pf-base">API 地址</label>
         <input
           id="pf-base" name="baseUrl" className="field-input" value={baseUrl}
-          placeholder="https://gateway.example/v1" aria-invalid={Boolean(errors.baseUrl)}
+          placeholder="https://gateway.example/v1"
+          aria-invalid={Boolean(errors.baseUrl) || credentialHint !== null}
+          aria-describedby={credentialHint !== null ? 'pf-base-cred' : undefined}
           onChange={(e) => setBaseUrl(e.target.value)}
         />
+        {credentialHint !== null && <p className="field-error" id="pf-base-cred" role="alert">{`地址中包含凭据参数（${credentialHint}），请改用下方密钥输入框。`}</p>}
         {errors.baseUrl && <p className="field-error" role="alert">{errors.baseUrl}</p>}
       </div>
 

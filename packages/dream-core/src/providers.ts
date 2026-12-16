@@ -58,6 +58,7 @@ export const ERRORS = {
   nameTooLong: '最多 40 个字',
   baseUrlRequired: '必填：接口地址，如 https://gateway.example/v1',
   baseUrlFormat: '需要以 http:// 或 https:// 开头的完整地址',
+  baseUrlCredential: '接口地址里不要放密钥/令牌（?key=、api_key=、token= 等）。请改用下方「API 密钥」输入框——地址会被保存到本机，密钥只会留在本次会话内存。',
   protocol: '请选择 API 协议',
   models: '模型目录格式不正确',
 } as const;
@@ -88,6 +89,28 @@ export function normalizeProviderBaseUrl(raw: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 检测 baseUrl 里夹带的凭据（query / userinfo）。这类地址一旦保存到 localStorage 就等于密钥落盘，
+ * 必须拦截。返回命中的参数名（如 'api_key'）或 'userinfo'，未命中返回 null。
+ * 只做只读检测，绝不回显 URL 原文或凭据值。
+ */
+export function baseUrlCredentialHint(raw: unknown): string | null {
+  const s = text(raw);
+  if (!s) return null;
+  try {
+    const url = new URL(s.includes('://') ? s : `https://${s}`);
+    if (url.username || url.password) return 'userinfo';
+    for (const key of url.searchParams.keys()) {
+      if (/^(api[-_]?key|key|token|access[-_]?token|auth|secret|password|pwd)$/i.test(key)) {
+        return key;
+      }
+    }
+  } catch {
+    // URL 无法解析时交由 baseUrlFormat 报错，这里不误报凭据
+  }
+  return null;
 }
 
 /**
@@ -142,6 +165,7 @@ export function validateProvider(
   const baseUrl = normalizeProviderBaseUrl(input.baseUrl);
   if (!text(input.baseUrl)) errors.baseUrl = ERRORS.baseUrlRequired;
   else if (baseUrl === null) errors.baseUrl = ERRORS.baseUrlFormat;
+  else if (baseUrlCredentialHint(input.baseUrl) !== null) errors.baseUrl = ERRORS.baseUrlCredential;
 
   const protocol = input.protocol;
   if (!isApiProtocol(protocol)) errors.protocol = ERRORS.protocol;

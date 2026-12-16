@@ -75,7 +75,7 @@ Anthropic 会把多条 system 合并为顶层 `system`（`\n\n` 拼接）、其�
 
 - 提供商配置存 `localStorage['dream-shell.providers']`，当前选择存 `localStorage['dream-shell.model-selection']`；`ProviderConfig` 里**永远没有密钥字段**，序列化文本不含任何密钥字样。
 - API 密钥只存 **本次会话内存**（`App` 的 `secrets`），刷新页面需重新填；只进请求头，不进 URL / body / 日志 / 错误文案。
-- `DEEPSEEK_API_KEY=sk-xxx npm run dev:dream` 或进程环境变量可**预填** DeepSeek 的密钥到内存（不落盘）；浏览器侧用 `import.meta.env.DEEPSEEK_API_KEY`。
+- 密钥**只能**在设置的「API 密钥」输入框手填，仅存本次会话内存；刷新需重填。浏览器**绝不**从构建期环境变量注入密钥（`vite.config.ts` 只用默认 `VITE_` 前缀，`DEEPSEEK_*` 不会进前端 bundle）。Node 侧 `npm run dream` 演示脚本仍可用 `DEEPSEEK_API_KEY` 环境变量，但那是命令行进程，与浏览器产物无关。
 - 状态行是「当前到底跑什么」的唯一说明：选中提供商但缺密钥 / 缺模型 ID / 提供商已删除，都会明确提示「当前以离线模板运行」及原因，绝不假装是 AI。
 - **退化横幅**（`explainOfflineFallback`）：只要选了提供商/模型却仍落到离线模板（最常见：刷新页面或 Vite 热更新把只存内存的密钥清空了），主区顶部常驻 `⚠` 横幅说明原因（「已选 X · 模型，但还没填 API 密钥…现在跑的是离线模板」）并带「去填密钥」按钮直接打开设置——避免用户以为在用真 AI、却一直看到固定模板剧本。
 

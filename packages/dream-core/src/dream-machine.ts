@@ -25,7 +25,7 @@ import type {
   Proposal,
 } from './types.js';
 import { assembleContext } from './context-assembler.js';
-import { describeConsequences, parseProposal, seedToEvents } from './proposal.js';
+import { describeConsequences, parseProposalLoose, seedToEvents } from './proposal.js';
 
 export interface DreamMachineOptions {
   kernel: KernelFacade;
@@ -89,7 +89,10 @@ export class DreamMachine {
       world.registerEntity({ ...this.o.scope, entityId: e.entityId });
     }
     if (originSeeds.length > 0) {
-      const r = world.commitEvents({ branchId: this.o.scope.branchId, events: seedToEvents(originSeeds, this.o.scope) });
+      const r = world.commitEvents({
+        branchId: this.o.scope.branchId,
+        events: seedToEvents(originSeeds, this.o.scope, { proposedBy: 'user' }),
+      });
       if (!r.ok) throw new Error('起点事件被内核硬拦截：' + r.hardConflicts.map((c) => c.code).join(', '));
     }
     this.refreshSnapshot();
@@ -119,7 +122,12 @@ export class DreamMachine {
         { messages },
         { signal: this.controller.signal, onToken: (d) => this.onToken?.(d) },
       );
-      const parsed = parseProposal(raw);
+      // 来源诚实：origin 一律按真实适配器派生（mock→template，byok→ai），绝不采信模型自报。
+      // 经 parseProposalLoose 做有限 JSON 兜底，修复仍失败才落到下面的降级分支。
+      const actualOrigin = this.o.adapter.kind === 'mock' ? 'template' : 'ai';
+      const outcome = parseProposalLoose(raw, actualOrigin);
+      if (!outcome.ok) throw new Error(outcome.error);
+      const parsed = outcome.proposal;
       if (parsed.choices.length === 0) throw new Error('提案未包含任何选项');
       this.proposalValue = parsed;
     } catch (err) {
@@ -147,7 +155,8 @@ export class DreamMachine {
   previewChoice(choiceId: string): Preview {
     const card = this.proposalValue?.choices.find((c) => c.id === choiceId);
     if (!card) throw new Error(`未知选项：${choiceId}`);
-    const events = seedToEvents(card.events, this.o.scope);
+    // 事件来自这张卡的提案（ai/template），标进 proposedBy 供审计；source 仍按内核语义为 user。
+    const events = seedToEvents(card.events, this.o.scope, { proposedBy: card.origin });
     const consequences = card.consequences.length > 0 ? card.consequences : describeConsequences(card.events);
     this.previewValue = {
       choiceId, events, consequences,

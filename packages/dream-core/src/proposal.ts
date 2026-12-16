@@ -72,9 +72,19 @@ export function extractPartialNarration(raw: string): string {
   return out;
 }
 
-/** 解析 DM 输出文本为 Proposal；失败抛错（调用方据此降级为模板提案）。 */
-export function parseProposal(raw: string): Proposal {
+/**
+ * 解析 DM 输出文本为 Proposal；失败抛错（调用方据此降级为模板提案）。
+ *
+ * 来源诚实：origin 绝不采信模型自报（模型可自称 template 冒充降级、或自称 ai 冒充真生成）。
+ * 唯一事实来源是调用方传入的 adapter.kind —— 由 Shell 依真实适配器派生后注入，默认 ai 仅为兼容旧调用。
+ */
+export function parseProposal(raw: string, origin: 'ai' | 'template' = 'ai'): Proposal {
   const parsed = JSON.parse(extractJson(raw)) as Record<string, unknown>;
+  return proposalFromParsed(parsed, origin);
+}
+
+/** 把已解析的 JSON 对象规整为 Proposal；origin 一律沿用调用方注入值，忽略对象内的 origin 字段。 */
+function proposalFromParsed(parsed: Record<string, unknown>, origin: 'ai' | 'template'): Proposal {
   const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
   const cards: ChoiceCard[] = choices.map((c, i) => {
     const o = c as Record<string, unknown>;
@@ -85,15 +95,84 @@ export function parseProposal(raw: string): Proposal {
       narration: typeof o.narration === 'string' ? o.narration : '',
       consequences: Array.isArray(o.consequences) ? (o.consequences as string[]) : [],
       events,
-      origin: o.origin === 'template' ? 'template' : 'ai',
+      origin,
     };
   });
   return {
     narration: typeof parsed.narration === 'string' ? parsed.narration : '',
     choices: cards,
     followUp: typeof parsed.followUp === 'string' ? parsed.followUp : '接下来你想怎么做？',
-    origin: cards.length > 0 && cards.every((c) => c.origin === 'template') ? 'template' : 'ai',
+    origin,
   };
+}
+
+/** 宽松解析结果：ok 携带 proposal 与是否经过修复；失败携带可读原因（绝不含原文/密钥）。 */
+export type ParseOutcome =
+  | { ok: true; proposal: Proposal; repaired: boolean }
+  | { ok: false; error: string };
+
+/**
+ * JSON 兜底解析：先严格解析，失败后尝试有限、确定的修复（尾逗号、ASCII 控制字符转义、截断补全），
+ * 修复仍失败则返回失败原因，由调用方降级为模板提案。修复不改变来源判定（origin 仍由调用方注入）。
+ * 刻意不做「单引号→双引号」这类会误伤正文撇号的激进替换。
+ */
+export function parseProposalLoose(raw: string, origin: 'ai' | 'template' = 'ai'): ParseOutcome {
+  try {
+    return { ok: true, proposal: parseProposal(raw, origin), repaired: false };
+  } catch (first) {
+    const repairedText = repairJsonText(extractJson(raw));
+    if (repairedText === null) {
+      return { ok: false, error: `提案 JSON 解析失败：${first instanceof Error ? first.message : '格式错误'}` };
+    }
+    try {
+      const parsed = JSON.parse(repairedText) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return { ok: false, error: '提案 JSON 顶层不是对象' };
+      }
+      return { ok: true, proposal: proposalFromParsed(parsed, origin), repaired: true };
+    } catch (second) {
+      return { ok: false, error: `提案 JSON 修复后仍失败：${second instanceof Error ? second.message : '格式错误'}` };
+    }
+  }
+}
+
+/**
+ * 确定性 JSON 修复：① 字符串内裸 ASCII 控制字符转义；② 去尾逗号；③ 补全按栈统计的未闭合括号。
+ * 任一不确定情形返回 null（宁可降级模板，也不猜正文）。
+ */
+function repairJsonText(src: string): string | null {
+  let out = '';
+  let inStr = false;
+  let escaped = false;
+  const stack: string[] = [];
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i] as string;
+    if (inStr) {
+      if (escaped) { out += ch; escaped = false; continue; }
+      if (ch === '\\') { out += ch; escaped = true; continue; }
+      if (ch === '"') { out += ch; inStr = false; continue; }
+      if (ch === '\n') { out += '\\n'; continue; }
+      if (ch === '\r') { out += '\\r'; continue; }
+      if (ch === '\t') { out += '\\t'; continue; }
+      const code = ch.charCodeAt(0);
+      if (code < 0x20) { out += `\\u${code.toString(16).padStart(4, '0')}`; continue; }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') { out += ch; inStr = true; continue; }
+    if (ch === '{' || ch === '[') { out += ch; stack.push(ch); continue; }
+    if (ch === '}' || ch === ']') { out += ch; stack.pop(); continue; }
+    out += ch;
+  }
+  if (inStr) return null; // 字符串未闭合：无法安全猜测正文边界
+  // 去尾逗号（在 `,` 后紧跟 } 或 ] 处）
+  out = out.replace(/,\s*([}\]])/g, '$1');
+  // 补全未闭合括号（逆序闭合）
+  while (stack.length > 0) {
+    const open = stack.pop();
+    out += open === '{' ? '}' : ']';
+  }
+  return out;
 }
 
 /** 稳定内容哈希（FNV-1a 变体）：保证同一 seed 重复提交幂等。 */
@@ -115,29 +194,39 @@ export function seedHash(seed: EventSeed, scope: DreamScope): string {
   return `dm-${(h >>> 0).toString(16)}-${seed.id}`;
 }
 
-/** EventSeed[] → ProposedEvent[]：注入 scope、source='user'（用户已裁决即用户意图）、缺省 valid 与 hash。 */
-export function seedToEvents(seeds: readonly EventSeed[], scope: DreamScope): ProposedEvent[] {
-  return seeds.map((seed) => {
-    const event: ProposedEvent = {
-      id: seed.id,
-      projectId: scope.projectId,
-      branchId: scope.branchId,
-      timelineId: scope.timelineId,
-      storyTime: seed.storyTime,
-      type: seed.type ?? 'state_set',
-      entityId: seed.entityId,
-      entityType: seed.entityType,
-      attribute: seed.attribute,
-      value: seed.value,
-      valid: seed.valid ?? { from: seed.storyTime, to: null },
-      causeEventIds: seed.causeEventIds ?? [],
-      requires: seed.requires ?? [],
-      source: 'user',
-      contentHash: seedHash(seed, scope),
-      recordedAt: new Date(0).toISOString(),
-    };
-    return event;
-  });
+/**
+ * EventSeed[] → ProposedEvent[]：注入 scope、缺省 valid 与 hash。
+ *
+ * source 恒为 'user'（内核语义：事件是用户已裁决落库的意图，参与 H1–H7 判定不区分来源）；
+ * 但绝不「硬编码 source 却丢来源」——真实提案来源写进 proposedBy 仅作审计（不参与约束）。
+ * recordedAt 用真实写入时间（绝不写死 epoch），便于审计与导出；不参与 H1–H7（时序一律 storyTime）。
+ */
+export function seedToEvents(
+  seeds: readonly EventSeed[],
+  scope: DreamScope,
+  opts: { proposedBy?: string; now?: () => string } = {},
+): ProposedEvent[] {
+  const proposedBy = opts.proposedBy ?? 'user';
+  const now = opts.now ?? (() => new Date().toISOString());
+  return seeds.map((seed) => ({
+    id: seed.id,
+    projectId: scope.projectId,
+    branchId: scope.branchId,
+    timelineId: scope.timelineId,
+    storyTime: seed.storyTime,
+    type: seed.type ?? 'state_set',
+    entityId: seed.entityId,
+    entityType: seed.entityType,
+    attribute: seed.attribute,
+    value: seed.value,
+    valid: seed.valid ?? { from: seed.storyTime, to: null },
+    causeEventIds: seed.causeEventIds ?? [],
+    requires: seed.requires ?? [],
+    source: 'user',
+    proposedBy,
+    contentHash: seedHash(seed, scope),
+    recordedAt: now(),
+  }));
 }
 
 /** 后果预告的兜底文案：把每个事件翻成可读的"将写入"描述。 */
