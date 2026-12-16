@@ -2,7 +2,7 @@
 
 把「梦境模式」从设计文档做成**可试用**的端到端原型：定基调 → AI/模板提案 → **点选即生效** → 内核 precheck → commit → 自动接下一轮；硬冲突才打断并给极简裁决卡。
 
-> 交互已按设计师《UX-REVISION.md》做**精简改版**：点一张卡 = 写进世界 = 马上接下一段（1 次点击/轮）；删预览确认页与「继续梦境」按钮；信息降噪（⚙ 收模型、世界事实折叠摘要、来源微标识）；每步一句大白话引导；自由输入按模式分流（模板诚实记笔记、不假装听懂）。
+> 交互为**精简版**：点一张卡 = 写进世界 = 马上接下一段（1 次点击/轮）；来源用图标+文字微标识；自由输入按模式分流。设计讨论记录（来源协议、交互改版、AI 体验修复）不随本仓库提交，见工作区根目录文档。
 
 - 世界事实主干来自确定性内核 `@novel/kernel`（H1–H7 硬校验），**内核与契约零改动**。
 - 梦境编排逻辑在纯函数层 `@novel/dream-core`（ModelAdapter / ContextAssembler / DreamMachine），可单测。
@@ -79,46 +79,20 @@ Anthropic 会把多条 system 合并为顶层 `system`（`\n\n` 拼接）、其�
 - 状态行是「当前到底跑什么」的唯一说明：选中提供商但缺密钥 / 缺模型 ID / 提供商已删除，都会明确提示「当前以离线模板运行」及原因，绝不假装是 AI。
 - **退化横幅**（`explainOfflineFallback`）：只要选了提供商/模型却仍落到离线模板（最常见：刷新页面或 Vite 热更新把只存内存的密钥清空了），主区顶部常驻 `⚠` 横幅说明原因（「已选 X · 模型，但还没填 API 密钥…现在跑的是离线模板」）并带「去填密钥」按钮直接打开设置——避免用户以为在用真 AI、却一直看到固定模板剧本。
 
-### AI 模式不再机械（提示词、上下文与展示）
-
-以前接上真模型仍显得机械，有五个实打实的原因，都已修掉并有回归测试：
-
-1. **历史里只有内部 id**：点卡后以前写进历史的是 `我选择「c1」。`，下一轮 AI 根本看不到用户选了什么，只能原地打转。现在 `Preview` 记录 `choiceTitle/choiceNarration`，历史写 `我选「先取钥匙」：林澈摘下钥匙…`（`dream-machine.ts`）。
-2. **没有实体名录**：提示只给状态快照（`linche.location=...`），AI 不知道实体名与能用的 id，轻则正文冒 id、重则自造 entityId 触发 H7。现在 `startTone` 记下实体名录（id / 类型 / 人话名称，夹具 `ENTITIES` 带 label），上下文含【已登记实体 · events 只能用这些 entityId】，并明确禁止在正文里写 id。
-3. **提示词只要求「一句播报」**：现在要求 `narration` 是 2–4 句真正的小说正文（承接上一轮画面、有感官细节与潜台词、遵守人称文风）、每轮必须推进、不用游戏播报腔与套话；选项是真正取舍（title ≤ 8 字），`consequences` 用自然中文说清会发生什么（禁止 `key=value`）；并给出 attribute / storyTime / valid / 唯一 id 的 events 规则，减少被内核拦截。
-4. **流式阶段直接显示原始 JSON**（`{"narration":"…`）：现在 `extractPartialNarration` 从半截 JSON 里提前抽出 narration 前缀，流式只逐字显示小说正文，不再给人看机器格式。
-5. **密钥被清空却无提示**（见上方「退化横幅」）。
-
-浏览器直连第三方模型会暴露请求来源，BYOK 适合本地/原型演示；生产应改为后端网关代理 + 服务端保管密钥（与本原型解耦，属于后续工程项）。安全细节以安全工程师方案为准。
-
-## 三、四色来源协议（任何状态不只靠颜色）
-
-| 来源 | 视觉（精简后为微标识，淡色 + 图标文字） | 微标识 | 全称（提案抬头 / title） |
-|---|---|---|---|
-| AI 提案 | 紫色虚线卡边 | ✦ AI | AI 提案 |
-| 模板提案 | 灰色虚线卡边 | ▤ 模板 | 模板提案 · 非 AI 生成（每轮抬头说一次） |
-| 用户决定 | 墨青淡字 | ✓ 你 | 你的决定 |
-| 内核事实 | 中性墨色 | ◆ 世界 | 已写入世界的确定性事实 |
-| 硬冲突 | 红色（唯一强色） | ⛔ 标题 + 按钮 | 冲突码/证据收进折叠「详情」 |
-
-软提示（性格/文风）不阻断、可忽略；红色只用于确定性硬冲突。
-
-## 三·补、自由输入（按模式分流）
-
-- **回车直送**（Enter 提交，无中间确认）；
-- **BYOK**：`freeInput(text, fallback)` → 生成新提案（流式）；
-- **模板模式**：**不调 propose、不推进脚本、不写世界**——只记成一条笔记，并诚实提示「模板模式还没学会读自由输入，这句先记成笔记，不算数也不写进世界。」+「请从上面的走向里选一个继续。」当前卡片保持可点。
-
-## 四、目录与关键代码
+## 三、目录与关键代码
 
 ```
 apps/dream-shell/
   demo.ts                       # npm run dream 的无 key e2e 演示
   fixture.ts                    # 默认梦境场景 + 模板提案脚本
-  src/App.tsx                   # 梦境对话台（状态机 UI 编排 + applyModelState 单一入口）
+  src/App.tsx                   # 三栏工作台编排（左文件树 / 中编辑器 / 右梦境对话）+ 模型状态单一入口
   src/provider-store.ts         # providers / selection 持久化 + resolveEffectiveModel
   src/model-picker.ts           # 聚合模型选择器纯函数（按提供商分组列全部模型 + 手动输入项）
+  src/document/DocModel.ts      # 文档模型纯函数（段落 / 草稿层 / 来源锚点，不可变更新）
+  src/db.ts                     # 原生 IndexedDB 持久化（零新依赖；providers 写读双向白名单，密钥不入库）
   src/components/
+    FileTree.tsx                # 左栏文件树（新建/打开/删除/折叠轨）
+    DocumentEditor.tsx          # 中栏 contentEditable 段落编辑器（段落锚定 + 草稿采纳/放弃）
     ChoiceCard.tsx              # 点选即生效卡片
     ConflictCard.tsx            # 极简冲突卡 + 裁决
     WorldFacts.tsx              # 世界事实折叠摘要
@@ -126,6 +100,7 @@ apps/dream-shell/
     SettingsMenu.tsx            # ⚙ 设置模态（外观 / 来源标记 / 关于）
     ModelSettings.tsx           # 当前模型 + 模型提供商卡片列表
     ProviderForm.tsx            # 添加/编辑提供商表单 + 获取可用模型
+  src/styles-workbench.css      # 三栏 Grid / 拖拽 gutter / 响应式抽屉 / 来源色条
   src/theme.ts                  # 明/暗主题偏好（默认暗色、localStorage 持久化、applyTheme）
   src/__tests__/
     theme.test.ts               # 主题默认值/持久化/容错
@@ -153,13 +128,14 @@ packages/dream-core/
 ```bash
 npm run typecheck   # TS 全量类型检查（根 + Shell 独立 tsconfig）
 npm run build       # tsc 构建
-npm test            # 全部单测（217 + AI 体验修复 12，当前 229）
+npm test            # 全部单测（当前 296）
 npm run demo        # 原内核调试壳（不回退）
 npm run dream       # 梦境无 key 完整一轮
 npm run build:dream # 浏览器 Shell 生产构建
+node scripts/scan-secrets.mjs  # 构建产物与跟踪文件的密钥扫描
 ```
 
-## 六、已知边界 / 待验证决策点
+## 五、已知边界 / 待验证决策点
 
 - **平行世界裁决**：当前 `parallel_world` 只把裁决意图写回后果预告，真正 fork 分支依赖版本 DAG（P1 实验能力），本原型不伪造分支已创建。
 - **正文成稿 / provenance / 导出 IR**：属待建服务，本原型聚焦「能对话、能出结构化正文事实」，不含长篇正文排版与合规导出。

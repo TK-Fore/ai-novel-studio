@@ -16,3 +16,10 @@ coverage/
 playwright-report/
 test-results/
 .vite/
+
+# 技术方案 / 原型设计讨论 / 独立复核报告：不随代码仓库提交
+# 这类讨论性产物统一放在工作区根目录（非 git 仓库），代码仓库只留代码、测试、配置与 README
+docs/
+**/*REVISION.md
+**/*validation*.md
+**/*golden-cases*.md

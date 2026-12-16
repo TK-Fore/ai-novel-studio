@@ -1,7 +1,7 @@
 /**
  * HardConstraintEngine —— H1–H7 确定性冲突检测（纯函数，零 IO / 零 UI）。
  *
- * 对齐 QA 基线 docs/H1-H7-golden-cases.md 与 team-lead 4 条口径裁决：
+ * 对齐 H1–H7 验收基线（工作区根目录技术方案文档）与 team-lead 4 条口径裁决：
  *  1) code 优先级：同刻不同 hash → H1_DUPLICATE_AT（不叠加 OVERLAP）；owner 重叠只报 H6。
  *  2) 出生用 type==='birth'；age 单调只对 attribute==='age'；birth.storyTime <= 任何引用事件。
  *  3) 悬空：entityId/timelineId 不存在、causeEventId 不存在 → H7；cause 存在但 storyTime>=自身 → H4。

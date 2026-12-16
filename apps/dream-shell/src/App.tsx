@@ -10,7 +10,12 @@
  * providers/selection 存本机浏览器；secrets 仅本次会话内存，永不落盘。
  */
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import {
+  useCallback, useEffect, useRef, useState,
+  type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
+  type RefObject,
+} from 'react';
 import { createKernel } from '@novel/kernel';
 import {
   DreamMachine,
@@ -42,6 +47,19 @@ import {
   type EffectiveModel,
   type ModelSelection,
 } from './provider-store.js';
+import { NovelDB } from './db.js';
+import {
+  addParagraph,
+  createDocument,
+  type DocumentKind,
+  type NovelDocument,
+} from './document/DocModel.js';
+import { FileTree } from './components/FileTree.js';
+import { DocumentEditor } from './components/DocumentEditor.js';
+import './styles-workbench.css';
+
+/** 文档/偏好持久化单例；无 indexedDB 时内部方法安全降级（见 db.ts）。 */
+const documentDb = new NovelDB();
 
 type UiPhase =
   | 'intro'
@@ -110,6 +128,19 @@ export function App(): JSX.Element {
   /** 选了提供商/模型却仍在跑离线模板时的醒目横幅（最常见：刷新/热更新后内存密钥被清空） */
   const offlineFallback = explainOfflineFallback(selection, providers, secrets);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  // ---- 三栏工作台状态（与梦境逻辑解耦：中栏编辑不自动写入世界，W2 才做联动）----
+  const [docs, setDocs] = useState<NovelDocument[]>([]);
+  const [activeDocId, setActiveDocId] = useState<string | null>(null);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false);
+  const [copilotDrawerOpen, setCopilotDrawerOpen] = useState(false);
+  const [sidebarW, setSidebarW] = useState(260);
+  const [copilotW, setCopilotW] = useState(380);
+  const workbenchRef = useRef<HTMLElement>(null);
+  const saveDocTimer = useRef<number | null>(null);
+  const dragRef = useRef<{ side: 'sidebar' | 'copilot'; startX: number; startW: number } | null>(null);
+  const activeDoc = docs.find((d) => d.id === activeDocId) ?? null;
 
   // 主题：默认暗色；首屏由 index.html 内联脚本先定，这里保持 React 状态与 <html data-theme> 同步
   const [theme, setTheme] = useState<Theme>(() => resolveInitialTheme());
@@ -395,6 +426,127 @@ export function App(): JSX.Element {
     else void startDream();
   }, [started, runPropose, startDream]);
 
+  // ---- 工作台：挂载时载入文档与布局偏好；空库则建第一章 ----
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      await documentDb.open();
+      const prefs = await documentDb.loadPrefs();
+      if (!alive) return;
+      if (prefs) {
+        if (typeof prefs.sidebarW === 'number') setSidebarW(prefs.sidebarW);
+        if (typeof prefs.copilotW === 'number') setCopilotW(prefs.copilotW);
+        if (typeof prefs.sidebarCollapsed === 'boolean') setSidebarCollapsed(prefs.sidebarCollapsed);
+      }
+      const loaded = await documentDb.listDocuments();
+      if (!alive) return;
+      if (loaded.length > 0) {
+        setDocs(loaded);
+        setActiveDocId((prev) => prev && loaded.some((d) => d.id === prev) ? prev : (loaded[0]?.id ?? null));
+      } else {
+        const first = createDocument({ title: '第 1 章 无题', kind: 'chapter', order: 0 });
+        setDocs([first]);
+        setActiveDocId(first.id);
+        await documentDb.putDocument(first);
+      }
+    })();
+    return () => {
+      alive = false;
+      if (saveDocTimer.current !== null) window.clearTimeout(saveDocTimer.current);
+    };
+  }, []);
+
+  /** 文档变更：即时更新内存，300ms 防抖落库（IndexedDB 无 indexedDB 时静默）。 */
+  const onDocChange = useCallback((next: NovelDocument) => {
+    setDocs((prev) => prev.map((d) => d.id === next.id ? next : d));
+    if (saveDocTimer.current !== null) window.clearTimeout(saveDocTimer.current);
+    saveDocTimer.current = window.setTimeout(() => {
+      void documentDb.putDocument(next);
+      saveDocTimer.current = null;
+    }, 300);
+  }, []);
+
+  const onCreateDoc = useCallback((kind: DocumentKind) => {
+    const next = createDocument({
+      title: kind === 'chapter' ? `第 ${docs.length + 1} 章 无题` : '无题',
+      kind,
+      order: docs.length,
+    });
+    setDocs((prev) => [...prev, next]);
+    setActiveDocId(next.id);
+    void documentDb.putDocument(next);
+  }, [docs.length]);
+
+  const onDeleteDoc = useCallback((id: string) => {
+    setDocs((prev) => prev.filter((d) => d.id !== id));
+    setActiveDocId((prev) => prev === id ? null : prev);
+    void documentDb.deleteDocument(id);
+  }, []);
+
+  const onAddParagraph = useCallback(() => {
+    if (!activeDoc) return;
+    onDocChange(addParagraph(activeDoc, '', 'user'));
+  }, [activeDoc, onDocChange]);
+
+  /** 快捷键：Cmd/Ctrl+B 切左栏折叠；Cmd/Ctrl+I 切右栏抽屉；Esc 关闭所有抽屉。 */
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && (e.key === 'b' || e.key === 'B')) {
+        e.preventDefault();
+        setSidebarCollapsed((v) => {
+          const next = !v;
+          void documentDb.savePrefs({ sidebarCollapsed: next });
+          return next;
+        });
+      } else if (mod && (e.key === 'i' || e.key === 'I')) {
+        e.preventDefault();
+        setCopilotDrawerOpen((v) => !v);
+      } else if (e.key === 'Escape') {
+        setCopilotDrawerOpen(false);
+        setSidebarDrawerOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  /** 拖拽 gutter：mousemove 只改 CSS 变量（不触发 React 重渲染），mouseup 落库宽度。 */
+  const onGutterDown = useCallback((side: 'sidebar' | 'copilot') => (e: ReactMouseEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const startW = side === 'sidebar' ? sidebarW : copilotW;
+    dragRef.current = { side, startX: e.clientX, startW };
+    const min = side === 'sidebar' ? 180 : 280;
+    const max = side === 'sidebar' ? 420 : 560;
+    const onMove = (ev: globalThis.MouseEvent): void => {
+      const d = dragRef.current;
+      if (!d) return;
+      // 右栏向左拖 = 变宽，故取反
+      const delta = d.side === 'sidebar' ? (ev.clientX - d.startX) : (d.startX - ev.clientX);
+      const next = Math.max(min, Math.min(max, d.startW + delta));
+      workbenchRef.current?.style.setProperty(
+        d.side === 'sidebar' ? '--sidebar-w' : '--copilot-w', `${next}px`,
+      );
+    };
+    const onUp = (): void => {
+      const d = dragRef.current;
+      dragRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      if (!d) return;
+      const cssVar = d.side === 'sidebar' ? '--sidebar-w' : '--copilot-w';
+      const raw = workbenchRef.current?.style.getPropertyValue(cssVar) ?? '';
+      const finalW = Number.parseInt(raw, 10);
+      if (!Number.isNaN(finalW)) {
+        if (d.side === 'sidebar') setSidebarW(finalW);
+        else setCopilotW(finalW);
+        void documentDb.savePrefs(d.side === 'sidebar' ? { sidebarW: finalW } : { copilotW: finalW });
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [sidebarW, copilotW]);
+
   // 新提案到达时把焦点移到引导句（无障碍：读屏用户知道进入下一轮）
   useEffect(() => {
     if (ui === 'deciding') guideRef.current?.focus();
@@ -412,7 +564,7 @@ export function App(): JSX.Element {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand">🌙 梦境式 AI DM</div>
+        <div className="brand">🌙 AI 小说工坊 · 创作台</div>
         <SettingsMenu
           providers={providers}
           selection={selection}
@@ -426,7 +578,29 @@ export function App(): JSX.Element {
         />
       </header>
 
-      <main className="stage">
+      <main
+        ref={workbenchRef}
+        className={`workbench${copilotDrawerOpen || sidebarDrawerOpen ? ' drawer-open' : ''}`}
+        data-sidebar-collapsed={sidebarCollapsed ? 'true' : undefined}
+        style={{ '--sidebar-w': `${sidebarW}px`, '--copilot-w': `${copilotW}px` } as CSSProperties}
+      >
+        <aside className={`workbench-sidebar workbench-drawer${sidebarDrawerOpen ? ' open' : ''}`} aria-label="作品文件树">
+          <FileTree
+            docs={docs}
+            activeId={activeDocId}
+            onOpen={setActiveDocId}
+            onCreate={onCreateDoc}
+            onDelete={onDeleteDoc}
+            collapsed={sidebarCollapsed}
+          />
+        </aside>
+
+        <section className="workbench-editor" aria-label="正文编辑">
+          <DocumentEditor doc={activeDoc} onChange={onDocChange} onAddParagraph={onAddParagraph} />
+        </section>
+
+        <aside className={`workbench-copilot workbench-drawer${copilotDrawerOpen ? ' open' : ''}`} id="copilot" aria-label="AI 对话副驾">
+          <div className="stage">
         {offlineFallback && (
           <div className={`model-banner model-banner-${offlineFallback.kind}`} id="model-banner" role="alert">
             <span className="model-banner-icon" aria-hidden="true">⚠</span>
@@ -535,6 +709,34 @@ export function App(): JSX.Element {
             )}
           </>
         )}
+          </div>{/* /stage */}
+        </aside>{/* /copilot */}
+
+        {/* 两条可拖拽分隔手柄：绝对定位，不占 grid 列；拖拽只改 CSS 变量 */}
+        <div
+          className="gutter gutter-sidebar" role="separator" aria-orientation="vertical"
+          aria-label="拖动调整文件树宽度" onMouseDown={onGutterDown('sidebar')}
+        />
+        <div
+          className="gutter gutter-copilot" role="separator" aria-orientation="vertical"
+          aria-label="拖动调整 AI 副驾宽度" onMouseDown={onGutterDown('copilot')}
+        />
+
+        {(sidebarDrawerOpen || copilotDrawerOpen) && (
+          <button
+            type="button" className="workbench-backdrop" aria-label="关闭抽屉"
+            onClick={() => { setSidebarDrawerOpen(false); setCopilotDrawerOpen(false); }}
+          />
+        )}
+
+        <button
+          type="button" className="copilot-fab" aria-label="打开 AI 对话"
+          onClick={() => setCopilotDrawerOpen(true)}
+        >💬 AI</button>
+        <button
+          type="button" className="sidebar-fab" aria-label="打开作品文件树"
+          onClick={() => setSidebarDrawerOpen(true)}
+        >📄</button>
       </main>
 
       {toast && (

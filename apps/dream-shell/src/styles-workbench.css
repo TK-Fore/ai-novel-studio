@@ -10,7 +10,50 @@
   min-height: 0;
   background: var(--surface-app);
   color: var(--ink);
+  position: relative;
 }
+
+/* 工作台占满视口（覆盖 styles.css 里 .app 的 820px 居中限制），整体不出现页面级滚动 */
+.app:has(.workbench) {
+  max-width: none;
+  margin: 0;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.app:has(.workbench) .workbench { flex: 1; height: auto; }
+
+/* 拖拽手柄绝对定位，不进入 grid 列；覆盖 W1a 的 flex 定位默认值 */
+.gutter-sidebar,
+.gutter-copilot {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  height: auto;
+  z-index: 30;
+}
+
+.gutter-sidebar { left: calc(var(--sidebar-w, 260px) - 2px); }
+.gutter-copilot { right: calc(var(--copilot-w, 380px) - 2px); }
+
+/* 抽屉悬浮按钮：桌面隐藏，手机显示（fixed 定位不占 grid 列） */
+.copilot-fab,
+.sidebar-fab {
+  display: none;
+  position: fixed;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0));
+  z-index: 60;
+  border: 0;
+  border-radius: 999px;
+  padding: 10px 14px;
+  background: var(--brand-500);
+  color: var(--on-brand);
+  box-shadow: var(--shadow-pop);
+  cursor: pointer;
+}
+
+.copilot-fab { right: 16px; }
+.sidebar-fab { left: 16px; }
 
 .workbench-sidebar,
 .workbench-editor,
@@ -113,6 +156,69 @@
 /* 来源冲突标记（唯一红） */
 .para-conflict { border-left-color: var(--hard); }
 
+/* ---- 左栏文件树 ---- */
+.file-tree { padding: 12px 10px; }
+.file-tree-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 6px 10px; }
+.file-tree-title { font-size: 13px; font-weight: 700; color: var(--ink-soft); margin: 0; letter-spacing: .04em; }
+.file-tree-empty { color: var(--ink-soft); font-size: 13px; padding: 8px 6px; line-height: 1.6; }
+.file-tree-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+
+.file-tree-item[aria-current='true'] { background: var(--brand-100); color: var(--ink); }
+.file-tree-open {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;
+  background: transparent; border: 0; color: inherit; text-align: left;
+  padding: 2px 0; cursor: pointer; font: inherit;
+}
+.file-tree-open:hover,
+.file-tree-open:focus-visible { outline: 0; }
+.file-tree-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kind-badge {
+  flex: 0 0 auto; font-size: 10px; padding: 0 5px; line-height: 16px;
+  border: 1px solid var(--line); border-radius: 8px; color: var(--ink-soft);
+}
+.para-count { flex: 0 0 auto; font-size: 10px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+.file-tree-del {
+  flex: 0 0 auto; background: transparent; border: 0; color: var(--ink-soft);
+  cursor: pointer; font-size: 16px; line-height: 1; padding: 2px 4px; border-radius: 4px;
+}
+.file-tree-del:hover,
+.file-tree-del:focus-visible { color: var(--hard); outline: 1px solid var(--hard); }
+
+/* 折叠图标轨 */
+.file-tree-rail { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0; }
+.file-tree-rail-btn,
+.file-tree-rail-item {
+  background: transparent; border: 1px solid var(--line); color: var(--ink-soft);
+  width: 34px; height: 34px; border-radius: 8px; cursor: pointer; font-size: 15px;
+}
+.file-tree-rail-item.active { background: var(--brand-100); color: var(--ink); border-color: var(--brand-500); }
+
+/* ---- 中栏文档编辑器 ---- */
+.doc-editor { max-width: 760px; margin: 0 auto; padding: 24px 22px 60px; }
+.editor-empty { color: var(--ink-soft); line-height: 1.7; padding: 40px 22px; text-align: center; }
+.doc-title {
+  width: 100%; font-size: 22px; font-weight: 700; color: var(--ink);
+  background: transparent; border: 0; border-bottom: 1px solid var(--line);
+  padding: 8px 0 12px; margin-bottom: 18px; outline: 0;
+}
+.doc-title:focus { border-bottom-color: var(--focus-ring); }
+.doc-body { display: flex; flex-direction: column; gap: 6px; }
+.para-row { position: relative; }
+.para:focus { outline: 1px solid var(--focus-ring); outline-offset: 2px; }
+.para:empty::before { content: '写点什么…'; color: var(--ink-soft); opacity: .55; }
+.para-source-tag {
+  display: inline-block; font-size: 10px; color: var(--ink-soft);
+  padding: 0 10px 4px; font-variant-numeric: tabular-nums;
+}
+.draft-pending {
+  display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap;
+  margin: 4px 0 8px; padding: 8px 10px; border-radius: 6px;
+  border: 1px dashed var(--soft-warn); background: var(--brand-100);
+}
+.draft-pending::after { content: none; }
+.draft-text { flex: 1; min-width: 160px; color: var(--ink-soft); line-height: 1.6; }
+.add-para { margin-top: 14px; }
+
 /* 文件树条目 */
 .file-tree-item {
   display: flex;
@@ -184,6 +290,13 @@
   }
 
   .workbench-drawer.open { transform: translateX(0); }
+
+  .copilot-fab,
+  .sidebar-fab { display: block; }
+
+  /* 抽屉打开时把悬浮按钮退到遮罩下方，避免挡住关闭手势 */
+  .workbench.drawer-open .copilot-fab,
+  .workbench.drawer-open .sidebar-fab { z-index: 30; }
 
   .gutter { display: none; }
 }
