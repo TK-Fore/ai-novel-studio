@@ -95,17 +95,27 @@ export function normalizeProviderBaseUrl(raw: unknown): string | null {
  * 检测 baseUrl 里夹带的凭据（query / userinfo）。这类地址一旦保存到 localStorage 就等于密钥落盘，
  * 必须拦截。返回命中的参数名（如 'api_key'）或 'userinfo'，未命中返回 null。
  * 只做只读检测，绝不回显 URL 原文或凭据值。
+ *
+ * searchParams 只会解码一层，所以 `?%256bey=` 到这里仍是字面量 `%6bey`，会绕过白名单。
+ * 因此对每个参数名再解码一次（非法百分号序列原样退回，不抛）后再匹配 —— 双重编码无法规避拦截。
  */
 export function baseUrlCredentialHint(raw: unknown): string | null {
   const s = text(raw);
   if (!s) return null;
+  const isCredentialName = (name: string): boolean =>
+    /^(api[-_]?key|key|token|access[-_]?token|auth|secret|password|pwd)$/i.test(name);
   try {
     const url = new URL(s.includes('://') ? s : `https://${s}`);
     if (url.username || url.password) return 'userinfo';
     for (const key of url.searchParams.keys()) {
-      if (/^(api[-_]?key|key|token|access[-_]?token|auth|secret|password|pwd)$/i.test(key)) {
-        return key;
+      if (isCredentialName(key)) return key;
+      let decoded = key;
+      try {
+        decoded = decodeURIComponent(key);
+      } catch {
+        // 非法百分号序列（如孤立的 %）：保持原样继续匹配，绝不因脏输入抛错
       }
+      if (decoded !== key && isCredentialName(decoded)) return decoded;
     }
   } catch {
     // URL 无法解析时交由 baseUrlFormat 报错，这里不误报凭据

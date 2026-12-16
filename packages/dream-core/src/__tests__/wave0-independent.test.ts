@@ -85,9 +85,9 @@ describe('K · baseUrl 凭据的百分号编码绕过探针', () => {
     expect(baseUrlCredentialHint('https://api.x.test/v1?%4bey=sk-123')).toBe('Key');
   });
 
-  it('K2 双重编码 %256bey 当前不被识别（见报告 CONCERN-2）', () => {
-    // 解码一次后参数名是字面量 "%6bey"，不匹配凭据参数白名单。
-    expect(baseUrlCredentialHint('https://api.x.test/v1?%256bey=sk-123')).toBeNull();
+  it('K2 双重编码 %256bey 已被识别（CONCERN-2 修复：参数名二次解码后匹配）', () => {
+    // searchParams 只解一层，key 到此处为字面量 "%6bey"，二次 decodeURIComponent 后命中 key 白名单。
+    expect(baseUrlCredentialHint('https://api.x.test/v1?%256bey=sk-123')).toBe('key');
   });
 
   it('K3 validateProvider 对单层编码 key 同样硬拦截', () => {

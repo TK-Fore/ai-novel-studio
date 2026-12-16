@@ -257,12 +257,13 @@ describe('C · splitParagraph 边界与归属', () => {
     expect(right.anchors![0]).not.toBe(anchor);
   });
 
-  it('C6 当前行为记录：草稿只留在左段，右段草稿层丢失（见报告 CONCERN-1）', () => {
+  it('C6 切分后两段都不带草稿层（CONCERN-1 修复：草稿针对整段，切分后语义不再对应）', () => {
     const doc = makeDoc([drafted('p-d', '原正文')]);
     const next = splitParagraph(doc, 'p-d', 1);
 
-    expect(next.paragraphs[0]!.draft).toBeDefined();
+    expect(next.paragraphs[0]!.draft).toBeUndefined();
     expect(next.paragraphs[1]!.draft).toBeUndefined();
+    expect(Object.keys(next.paragraphs[0]!).sort()).toEqual(['id', 'source', 'text']);
     expect(next.paragraphs[0]!.text).toBe('原');
     expect(next.paragraphs[1]!.text).toBe('正文');
   });

@@ -84,7 +84,10 @@ export function createDocument(partial: Partial<NovelDocument> & { title: string
     parentId: partial.parentId ?? null,
     order: partial.order ?? 0,
     updatedAt: partial.updatedAt ?? now(),
-    paragraphs: partial.paragraphs ?? [{ id: uid('para'), text: '', source: 'user' }],
+    // 逐项浅拷贝：调用方传入的数组/对象不与文档共享引用，避免外部改写穿透到文档
+    paragraphs: partial.paragraphs
+      ? partial.paragraphs.map((p) => ({ ...p }))
+      : [{ id: uid('para'), text: '', source: 'user' }],
   };
 }
 
@@ -167,13 +170,20 @@ export function rejectDraft(doc: NovelDocument, paragraphId: string): NovelDocum
   return touched ? { ...doc, paragraphs, updatedAt: now() } : doc;
 }
 
-/** 在 offset 处切分段落：左段保留原 id，右段新建 id；offset 钳制到 [0, text.length]。 */
+/**
+ * 在 offset 处切分段落：左段保留原 id，右段新建 id；offset 钳制到 [0, text.length]。
+ *
+ * 草稿层（DraftLayer）是针对「整段」的改写提案：一旦切分，草稿文本与左/右任何一段都不再
+ * 一一对应（既可能横跨切口，也可能只剩半截语义），继续挂在某一段上会让「采纳」写入错误正文。
+ * 因此两段都不带 draft —— 宁可让用户重新发起改写，也不静默丢失/错配提案。
+ */
 export function splitParagraph(doc: NovelDocument, id: string, offset: number): NovelDocument {
   const index = doc.paragraphs.findIndex((p) => p.id === id);
   if (index < 0) return doc;
   const p = doc.paragraphs[index] as Paragraph;
   const at = Math.max(0, Math.min(p.text.length, offset));
   const left: Paragraph = { ...p, text: p.text.slice(0, at) };
+  delete left.draft;
   const right: Paragraph = {
     id: uid('para'),
     text: p.text.slice(at),
