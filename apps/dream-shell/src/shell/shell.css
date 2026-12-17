@@ -195,7 +195,7 @@
   .para:empty::after { content: '写点什么…'; color: var(--ink-faint); pointer-events: none; }
   .para::selection, .para *::selection { background: var(--selection); }
 
-  .ghost { color: var(--ai); opacity: .82; pointer-events: none; user-select: none; }
+  .ghost { color: var(--ai); pointer-events: none; user-select: none; }
   .ghost-badge {
     display: inline-flex; align-items: center; margin-left: 6px; padding: 0 6px; border-radius: 999px;
     background: var(--ai-soft); color: var(--ai); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -207,7 +207,7 @@
   /* 段尾主动续写入口（不自动触发） */
   .ghost-pill {
     position: fixed; z-index: 28; display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px 0 8px;
-    border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ai); opacity: .8;
+    border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--ai);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif; font-size: 11px; line-height: 1; letter-spacing: .02em;
     box-shadow: 0 2px 10px rgba(0,0,0,.16); transition: opacity .12s, border-color .12s, background .12s;
   }
@@ -326,13 +326,13 @@
   .seg button[aria-pressed='true'] { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
   .pane-count { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .staged-body { flex: 1; overflow: auto; padding: 14px 10px 28px 8px; }
-  .staged-body .sb { position: relative; display: flex; gap: 8px; padding: 5px 8px 5px 4px; border-radius: 8px; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 14px; line-height: 1.9; color: var(--ink-soft); }
+  .staged-body .sb { position: relative; display: flex; gap: 8px; padding: 5px 8px 5px 4px; border-radius: 8px; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 14px; line-height: 1.9; color: var(--ink); }
   .staged-body .sb + .sb { margin-top: 6px; }
   .sb-mark { flex: 0 0 auto; width: 14px; text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 26.6px; color: var(--ink-faint); user-select: none; }
   .sb-text { flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .staged-body .sb.k-added { background: var(--brand-soft); color: var(--ink); }
   .staged-body .sb.k-added .sb-mark { color: var(--brand); }
-  .staged-body .sb.k-removed { color: var(--ink-faint); }
+  .staged-body .sb.k-removed { color: var(--ink); background: var(--hard-soft); }
   .staged-body .sb.k-removed .sb-text { text-decoration: line-through; }
   .staged-body .sb.k-removed .sb-mark { color: var(--ink-faint); }
   .staged-body:not(.diff) .sb.k-added { background: transparent; color: var(--ink); }
@@ -344,7 +344,7 @@
   .origin-pane { display: flex; flex-direction: column; min-height: 0; background: var(--editor); overflow: hidden; }
   .origin-pane .pane-head { border-bottom-color: var(--line-soft); }
   .origin-body { flex: 1; overflow: auto; padding: 22px 34px 40px; }
-  .origin-body .ob { margin: 0; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 16px; line-height: 1.95; color: var(--ink-soft); opacity: .88; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .origin-body .ob { margin: 0; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 16px; line-height: 1.95; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
   .origin-body .ob + .ob { margin-top: 10px; }
   .origin-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; font-size: 10px; color: var(--ink-faint); letter-spacing: .04em; }
 
@@ -367,8 +367,8 @@
   .opt-card:hover { border-color: var(--ai); background: var(--raised); transform: translateY(-1px); }
   .opt-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
   .opt-key { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 5px; background: var(--ai-soft); color: var(--ai); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; flex: 0 0 auto; }
-  .opt-desc { font-size: 11.5px; line-height: 1.65; color: var(--ink-soft); padding-left: 26px; }
-  .opt-hint { padding-left: 26px; font-size: 10.5px; line-height: 1.5; color: var(--ink-faint); letter-spacing: .02em; }
+  .opt-desc { font-size: 12.5px; line-height: 1.7; color: var(--ink); padding-left: 26px; }
+  .opt-hint { padding-left: 26px; font-size: 11px; line-height: 1.5; color: var(--ink-soft); letter-spacing: .02em; }
   .opt-hint .plus { color: var(--brand); }
   .thinking { display: flex; align-items: center; gap: 9px; padding: 14px 4px; font-size: 12px; color: var(--ink-faint); }
   .thinking::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--ai); animation: blink 1s infinite; }
