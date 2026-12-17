@@ -13,7 +13,10 @@ import {
   API_PROTOCOLS,
   baseUrlCredentialHint,
   createModelAdapter,
+  createOllamaAdapter,
   fetchProviderModels,
+  fetchOllamaModels,
+  isLoopbackUrl,
   normalizeProviderBaseUrl,
   protocolLabel,
   removeProvider,
@@ -129,6 +132,14 @@ export function getActiveAdapter(): ModelAdapter | null {
   const eff = currentEffective();
   if (eff.kind !== 'provider') return null;
   try {
+    // 本机 Ollama 走原生通道（NDJSON + 无需密钥），其余协议仍是 BYOK 三协议适配器。
+    if (eff.provider.protocol === 'ollama-native') {
+      return createOllamaAdapter({
+        providerName: eff.provider.name,
+        baseUrl: eff.provider.baseUrl,
+        modelId: eff.modelId,
+      });
+    }
     return createModelAdapter({
       providerName: eff.provider.name,
       baseUrl: eff.provider.baseUrl,
@@ -151,7 +162,7 @@ function statusText(): string {
   const provider = providers.find((p) => p.id === sel.providerId);
   if (!provider) return '所选提供商已不存在，已回到离线模板';
   if (!sel.modelId.trim()) return '请选择或输入模型 ID，当前以离线模板运行';
-  if (!(secrets[provider.id] ?? '').trim()) {
+  if (provider.protocol !== 'ollama-native' && !(secrets[provider.id] ?? '').trim()) {
     return '该提供商尚未填写 API 密钥，当前以离线模板运行；在下方「模型提供商」里编辑并填入密钥后自动生效';
   }
   return '当前生效：离线模板（非 AI 生成）';
@@ -290,7 +301,11 @@ function renderProviders(): void {
     addMeta('协议', protocolLabel(p.protocol));
     addMeta('地址', p.baseUrl, 'mono');
     addMeta('模型', `${p.models.length} 个模型`);
-    addMeta('密钥', hasKey ? '密钥已填（仅内存）' : '未填密钥', hasKey ? 'is-ok' : 'is-missing');
+    if (p.protocol === 'ollama-native') {
+      addMeta('密钥', '本机 Ollama 无需密钥', 'is-ok');
+    } else {
+      addMeta('密钥', hasKey ? '密钥已填（仅内存）' : '未填密钥', hasKey ? 'is-ok' : 'is-missing');
+    }
     li.appendChild(meta);
 
     const actions = make('div', 'ms-actions');
@@ -453,20 +468,34 @@ function renderForm(): void {
   protoSelect.value = editing?.protocol ?? 'openai-chat';
   grid.appendChild(field('API 协议', protoSelect, { errId: 'msPfProtocolErr' }));
 
-  /* ---- 密钥 ---- */
+  /* ---- 密钥（本机 Ollama 无需密钥，选该协议时整块隐藏） ---- */
   const keyInput = make('input', 'ms-input');
   keyInput.id = 'msPfKey';
   keyInput.name = 'apiKey';
   keyInput.type = 'password';
   keyInput.autocomplete = 'off';
   keyInput.placeholder = editing ? '留空表示沿用本次会话已填的密钥' : '输入 API 密钥';
-  grid.appendChild(
-    field('API 密钥', keyInput, {
-      full: true,
-      hint: '仅存本次会话内存，刷新页面需重新填写；不落盘、不回显。',
-      errId: 'msPfKeyErr',
-    }),
-  );
+  const keyBox = field('API 密钥', keyInput, {
+    full: true,
+    hint: '仅存本次会话内存，刷新页面需重新填写；不落盘、不回显。',
+    errId: 'msPfKeyErr',
+  });
+  grid.appendChild(keyBox);
+  const keyHint = keyBox.querySelector<HTMLElement>('.ms-hint');
+
+  /** 协议联动：本机 Ollama 隐藏密钥栏、地址提示改为 loopback 示例。 */
+  const isLocal = (): boolean => protoSelect.value === 'ollama-native';
+  const syncProtocolUi = (): void => {
+    keyBox.hidden = isLocal();
+    baseInput.placeholder = isLocal() ? 'http://127.0.0.1:11434' : 'https://gateway.example/v1';
+    if (keyHint) {
+      keyHint.textContent = isLocal()
+        ? '本机 Ollama 无需 API 密钥，留空即可。'
+        : '仅存本次会话内存，刷新页面需重新填写；不落盘、不回显。';
+    }
+  };
+  protoSelect.addEventListener('change', syncProtocolUi);
+  syncProtocolUi();
 
   /* ---- 模型目录 ---- */
   const modelsBox = make('div', 'ms-field is-full');
@@ -574,19 +603,29 @@ function renderForm(): void {
       fetchErr.hidden = false;
       return;
     }
+    const protocol = protoSelect.value as ApiProtocol;
+    const local = protocol === 'ollama-native';
+    if (local && !isLoopbackUrl(baseInput.value)) {
+      fetchErr.textContent = '本机 Ollama 只支持 loopback 地址，如 http://127.0.0.1:11434';
+      fetchErr.hidden = false;
+      return;
+    }
     const key = effectiveKey();
-    if (!key) {
+    if (!local && !key) {
       fetchErr.textContent = '请先填写 API 密钥';
       fetchErr.hidden = false;
       return;
     }
     fetchBtn.disabled = true;
     fetchBtn.textContent = '获取中…';
-    void fetchProviderModels({
-      baseUrl: baseInput.value,
-      protocol: protoSelect.value as ApiProtocol,
-      apiKey: key,
-    })
+    const task: Promise<ModelEntry[]> = local
+      ? fetchOllamaModels({ baseUrl: baseInput.value })
+      : fetchProviderModels({
+          baseUrl: baseInput.value,
+          protocol,
+          apiKey: key,
+        });
+    void task
       .then((fetched) => {
         if (fetched.length === 0) {
           fetchNotice.textContent = '接口未返回模型，可手动添加模型 ID';

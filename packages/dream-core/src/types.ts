@@ -26,6 +26,12 @@ export interface GenerateRequest {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  /**
+   * 要求模型输出严格 JSON（additive；只有支持的协议会消费）。
+   * 当前仅 ollama-native 映射为 Ollama 的 `format: 'json'`，
+   * openai-chat / anthropic-messages / gemini 一律忽略，保持既有行为。
+   */
+  jsonMode?: boolean;
 }
 
 /** 生成选项：流式 token 回调 + 取消信号。 */

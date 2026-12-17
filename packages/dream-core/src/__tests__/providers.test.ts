@@ -26,13 +26,15 @@ const draft = (over: Partial<ProviderDraft> = {}): ProviderDraft => ({
 });
 
 describe('providers · 常量与工具', () => {
-  it('API_PROTOCOLS 三个枚举与标签齐备；DEEPSEEK_PROVIDER 自身合法', () => {
+  it('API_PROTOCOLS 四个枚举与标签齐备；DEEPSEEK_PROVIDER 自身合法', () => {
     expect(API_PROTOCOLS.map((p) => [p.value, p.label])).toEqual([
       ['openai-chat', 'OpenAI Chat Completions'],
       ['anthropic-messages', 'Anthropic Messages'],
       ['gemini', 'Google Gemini'],
+      ['ollama-native', '本机 Ollama（无需密钥）'],
     ]);
     expect(isApiProtocol('gemini')).toBe(true);
+    expect(isApiProtocol('ollama-native')).toBe(true);
     expect(isApiProtocol('nope')).toBe(false);
     expect(protocolLabel('anthropic-messages')).toBe('Anthropic Messages');
     expect(validateProvider(DEEPSEEK_PROVIDER).ok).toBe(true);

@@ -99,3 +99,58 @@ export function createGeminiDeltaParser(): DeltaParser {
     return out;
   });
 }
+
+/**
+ * Ollama native /api/chat 的 NDJSON 增量解析器。
+ *
+ * 与 SSE 不同：每行就是一个完整 JSON 对象，没有 `data:` 前缀与 [DONE]。
+ * 只取 message.content；推理模型的 message.thinking（思考链）一律忽略，
+ * 绝不混进正文。遇到 {"error": "..."} 立即抛错，交由适配器包装成友好文案。
+ * 跨 chunk 的半行缓存；坏行安全跳过（与上面三个 parser 的容错风格一致）。
+ */
+export interface NdjsonDeltaParser extends DeltaParser {
+  /** 流结束后冲刷尾部（最后一行可能没有换行符）。 */
+  flush(): string[];
+}
+
+export function createOllamaDeltaParser(): NdjsonDeltaParser {
+  let buffer = '';
+  const consume = (line: string, out: string[]): void => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return; // 坏行跳过，不让脏数据中断整条流
+    }
+    if (!parsed || typeof parsed !== 'object') return;
+    const obj = parsed as { error?: unknown; message?: { content?: unknown; thinking?: unknown } };
+    if (obj.error !== undefined && obj.error !== null) {
+      throw new Error(typeof obj.error === 'string' && obj.error ? obj.error : 'Ollama 返回错误');
+    }
+    const content = obj.message?.content;
+    if (typeof content === 'string' && content.length > 0) out.push(content);
+    // message.thinking 故意不读取：思考链不是正文
+  };
+  return {
+    feed(chunk: string): string[] {
+      buffer += chunk;
+      const deltas: string[] = [];
+      let nl: number;
+      while ((nl = buffer.indexOf('\n')) >= 0) {
+        const line = buffer.slice(0, nl);
+        buffer = buffer.slice(nl + 1);
+        consume(line, deltas);
+      }
+      return deltas;
+    },
+    flush(): string[] {
+      const deltas: string[] = [];
+      const tail = buffer;
+      buffer = '';
+      consume(tail, deltas);
+      return deltas;
+    },
+  };
+}

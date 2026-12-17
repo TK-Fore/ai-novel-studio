@@ -1427,7 +1427,9 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
     return {
       messages: [{ role: 'system', content: sys }, { role: 'user', content: body }],
       temperature: 0.9,
-      maxTokens: 700
+      maxTokens: 700,
+      // 本机 Ollama 会映射为 format:'json'；其余 BYOK 协议忽略此字段，保持既有行为。
+      jsonMode: true
     };
   }
 

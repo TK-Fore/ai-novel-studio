@@ -83,6 +83,8 @@ function endpointFor(base: string, protocol: ApiProtocol, modelId: string): stri
       const id = modelId.replace(/^models\//, '');
       return `${base}/models/${encodeURIComponent(id)}:streamGenerateContent?alt=sse`;
     }
+    case 'ollama-native':
+      throw new Error('本机 Ollama 请使用专用适配器（createOllamaAdapter）');
   }
 }
 
@@ -106,6 +108,8 @@ function headersFor(protocol: ApiProtocol, apiKey: string): Record<string, strin
       };
     case 'gemini':
       return { 'content-type': 'application/json', 'x-goog-api-key': apiKey };
+    case 'ollama-native':
+      return { 'Content-Type': 'application/json' };
   }
 }
 
@@ -196,6 +200,9 @@ function buildRequest(
         },
       };
     }
+    case 'ollama-native':
+      // 理论上不会走到这里：Shell 层按协议路由到 createOllamaAdapter。
+      throw new Error('本机 Ollama 请使用专用适配器（createOllamaAdapter）');
   }
 }
 

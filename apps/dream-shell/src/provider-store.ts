@@ -89,7 +89,8 @@ export function saveSelection(sel: ModelSelection, storage?: ProviderStorage | n
 
 /**
  * 由 (selection, providers, secrets) 派生唯一生效模型：
- * provider 不存在 / modelId 空 / apiKey trim 后空 → 离线模板。
+ * provider 不存在 / modelId 空 → 离线模板；
+ * 需要密钥的协议还要求 apiKey trim 后非空，但 ollama-native（本机模型）豁免密钥门槛。
  */
 export function resolveEffectiveModel(
   selection: ModelSelection,
@@ -102,7 +103,8 @@ export function resolveEffectiveModel(
   const modelId = selection.modelId.trim();
   if (!modelId) return { kind: 'mock' };
   const apiKey = (secrets[provider.id] ?? '').trim();
-  if (!apiKey) return { kind: 'mock' };
+  // 本机 Ollama 不需要密钥：即使 secrets 里没有也照常生效。
+  if (provider.protocol !== 'ollama-native' && !apiKey) return { kind: 'mock' };
   return { kind: 'provider', provider, modelId, apiKey };
 }
 
@@ -131,7 +133,8 @@ export function explainOfflineFallback(
   if (!selection.modelId.trim()) {
     return { kind: 'model-missing', text: '还没选模型 ID，现在跑的是离线模板（固定剧本）。点右侧挑一个模型，或直接输入模型 ID。', cta: '去设置' };
   }
-  if (!(secrets[provider.id] ?? '').trim()) {
+  // 本机 Ollama 豁免密钥：不要误报「未填密钥」把 live 状态说成离线模板。
+  if (provider.protocol !== 'ollama-native' && !(secrets[provider.id] ?? '').trim()) {
     return {
       kind: 'key-missing',
       text: `已选「${provider.name} · ${selection.modelId}」，但还没填 API 密钥——密钥只存在本次会话内存，刷新页面或代码热更新会清空，现在跑的是离线模板（固定剧本）。`,

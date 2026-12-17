@@ -4,7 +4,7 @@
  * ProviderConfig 里永远没有密钥字段：配置（本机持久化）与凭据（仅会话内存）严格分离。
  */
 
-export type ApiProtocol = 'openai-chat' | 'anthropic-messages' | 'gemini';
+export type ApiProtocol = 'openai-chat' | 'anthropic-messages' | 'gemini' | 'ollama-native';
 
 export interface ModelEntry {
   id: string;
@@ -23,10 +23,11 @@ export interface ProviderConfig {
   models: ModelEntry[];
 }
 
-export const API_PROTOCOLS: ReadonlyArray<{ value: ApiProtocol; label: string }> = [
+export const API_PROTOCOLS: ReadonlyArray<{ value: ApiProtocol; label: string; noKey?: boolean }> = [
   { value: 'openai-chat', label: 'OpenAI Chat Completions' },
   { value: 'anthropic-messages', label: 'Anthropic Messages' },
   { value: 'gemini', label: 'Google Gemini' },
+  { value: 'ollama-native', label: '本机 Ollama（无需密钥）', noKey: true },
 ];
 
 export const DEEPSEEK_PROVIDER: ProviderConfig = {
@@ -59,6 +60,7 @@ export const ERRORS = {
   baseUrlRequired: '必填：接口地址，如 https://gateway.example/v1',
   baseUrlFormat: '需要以 http:// 或 https:// 开头的完整地址',
   baseUrlCredential: '接口地址里不要放密钥/令牌（?key=、api_key=、token= 等）。请改用下方「API 密钥」输入框——地址会被保存到本机，密钥只会留在本次会话内存。',
+  baseUrlLoopback: '本机 Ollama 只支持 loopback 地址（如 http://127.0.0.1:11434，端口可改），不允许远程地址',
   protocol: '请选择 API 协议',
   models: '模型目录格式不正确',
 } as const;
@@ -88,6 +90,35 @@ export function normalizeProviderBaseUrl(raw: unknown): string | null {
     return url.protocol === 'http:' || url.protocol === 'https:' ? s : null;
   } catch {
     return null;
+  }
+}
+
+/**
+ * 判断地址是否指向本机 loopback（用于 ollama-native 协议的安全门槛）。
+ * 允许 localhost / 127.0.0.0/8 / IPv6 ::1，端口不限（Ollama 不一定在 11434）。
+ * 拒绝其它任何 host（含 0.0.0.0、局域网与公网地址），避免把「本机模型」误接到远程。
+ * 只做只读判断，不回显地址。
+ */
+export function isLoopbackUrl(raw: unknown): boolean {
+  const s = text(raw);
+  if (!s) return false;
+  try {
+    const url = new URL(s.includes('://') ? s : `http://${s}`);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    let host = url.hostname.toLowerCase();
+    // URL.hostname 对 IPv6 保留方括号：'[::1]'
+    if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1);
+    if (host === 'localhost' || host === '::1' || host === '0:0:0:0:0:0:0:1') return true;
+    const m = /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.exec(host);
+    if (m) {
+      return host.split('.').slice(1).every((part) => {
+        const n = Number(part);
+        return Number.isInteger(n) && n >= 0 && n <= 255;
+      });
+    }
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -173,11 +204,12 @@ export function validateProvider(
   else if (name.length > 40) errors.name = ERRORS.nameTooLong;
 
   const baseUrl = normalizeProviderBaseUrl(input.baseUrl);
+  const protocol = input.protocol;
   if (!text(input.baseUrl)) errors.baseUrl = ERRORS.baseUrlRequired;
   else if (baseUrl === null) errors.baseUrl = ERRORS.baseUrlFormat;
   else if (baseUrlCredentialHint(input.baseUrl) !== null) errors.baseUrl = ERRORS.baseUrlCredential;
+  else if (protocol === 'ollama-native' && !isLoopbackUrl(baseUrl)) errors.baseUrl = ERRORS.baseUrlLoopback;
 
-  const protocol = input.protocol;
   if (!isApiProtocol(protocol)) errors.protocol = ERRORS.protocol;
 
   const models = normalizeModels(input.models);

@@ -3,6 +3,7 @@ import { DEEPSEEK_PROVIDER, type ProviderConfig } from '@novel/dream-core';
 import {
   PROVIDERS_STORAGE_KEY,
   SELECTION_STORAGE_KEY,
+  explainOfflineFallback,
   loadProviders,
   loadSelection,
   resolveEffectiveModel,
@@ -123,5 +124,21 @@ describe('provider-store · resolveEffectiveModel 五种分支', () => {
     const r = resolveEffectiveModel({ kind: 'provider', providerId: 'deepseek', modelId: 'anything-else' }, providers, secrets);
     expect(r.kind).toBe('provider');
     if (r.kind === 'provider') expect(r.modelId).toBe('anything-else');
+  });
+
+  it('6) ollama-native 无密钥也生效（豁免密钥门槛）', () => {
+    const local: ProviderConfig = {
+      id: 'ollama',
+      name: '本机 Ollama',
+      baseUrl: 'http://127.0.0.1:11434',
+      protocol: 'ollama-native',
+      models: [{ id: 'llama3.2' }],
+    };
+    const sel: ModelSelection = { kind: 'provider', providerId: 'ollama', modelId: 'llama3.2' };
+    expect(resolveEffectiveModel(sel, [local], {})).toEqual({
+      kind: 'provider', provider: local, modelId: 'llama3.2', apiKey: '',
+    });
+    // 退化说明也不该提示「未填密钥」
+    expect(explainOfflineFallback(sel, [local], {})).toBeNull();
   });
 });

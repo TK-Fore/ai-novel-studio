@@ -12,3 +12,4 @@ export * from './deepseek-adapter.js';
 export * from './dream-machine.js';
 export * from './providers.js';
 export * from './provider-adapters.js';
+export * from './ollama-adapter.js';
