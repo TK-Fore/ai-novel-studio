@@ -41,6 +41,7 @@ import {
 } from '../provider-store.js';
 import { buildModelPicker, decodeModelValue } from '../model-picker.js';
 import { getDesktopFetch } from '../data/desktop-fetch.js';
+import { recordError } from './error-log.js';
 
 /* ================= 模块状态（单例） ================= */
 
@@ -665,8 +666,17 @@ function renderForm(): void {
         fetchNotice.hidden = false;
       })
       .catch((err: unknown) => {
-        fetchErr.textContent = err instanceof Error ? err.message : String(err);
+        const raw = err instanceof Error ? err.message : String(err);
+        // 「请求根本没到模型服务」的几类典型文案：补一句可自查的提示，别让用户只看到通用报错。
+        const unreachable = /error sending request|failed to fetch|ECONNREFUSED|Connection refused/i.test(raw);
+        fetchErr.textContent =
+          raw +
+          (unreachable
+            ? '\n（请求没有到达模型服务：请确认服务已启动、端口正确；若终端设置过 http_proxy / https_proxy，请确认代理可用）'
+            : '');
         fetchErr.hidden = false;
+        // 写入错误日志（模块内脱敏，地址里的凭据不会落盘）；设置 → 错误日志可查看 / 清空
+        recordError('model.fetch', err, 'protocol=' + protocol + ' baseUrl=' + baseInput.value);
       })
       .finally(() => {
         fetchBtn.disabled = false;

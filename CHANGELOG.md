@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- 桌面网络与错误日志（v0.2 第五波收尾）：
+  - 本机模型请求绕过失效环境代理：`tauri-plugin-http` 的 reqwest 默认读取 `http_proxy` / `https_proxy`，终端里若 export 了不可用的代理（如 `127.0.0.1:7897` 并未监听），发往 `127.0.0.1:18900` 的本机请求也会被丢给死代理 → `Connection refused`，界面只看到通用文案 `error sending request for url (...)`。新增 `src/data/desktop-fetch-proxy.ts`（纯逻辑、无 `@tauri-apps/*` 依赖）：对 loopback 目标显式传 `proxy: { all: { url, noProxy: '127.0.0.1,localhost,::1,[::1],127.0.0.0/8' } }`，reqwest 不再探测环境 / 系统代理、loopback 一律直连；非 loopback 目标不注入，仍走系统 / 环境代理；调用方自带 `proxy` 时不覆盖。`getDesktopFetch()` 对每个请求套用该策略，浏览器下仍返回 `undefined`；「获取可用模型」失败且文案属于「请求没到服务」时，错误提示追加自查建议（服务是否启动 / 端口 / 终端 `http_proxy`）
+  - 错误日志：新增 `src/shell/error-log.ts`（脱敏 / 裁剪 / 去重 / 格式化的纯函数 + localStorage 运行时单例，缺存储时退化为纯内存）。捕获点：`model.fetch`（设置里获取可用模型）、`model.generate`（候选抽屉 / ghost 补全 / 梦境）、`persist.local`（localStorage 落盘失败）、`desktop.bootstrap`（桌面启动引导失败）、`window`（全局 error / unhandledrejection）；`AbortError`（用户主动取消）不入库。写入前脱敏 Bearer token、`sk-` 长串、`api_key / apiKey` 键值与 JSON 值、URL 的 `key / token / api_key` 参数；仅保留最近 100 条、7 天，同 scope + 文案 60s 内去重，消息 500 / 详情 2000 字符上限；设置 → 错误日志 可查看（`createElement` + `textContent` 渲染，不用 innerHTML）、复制全部、二次确认清空（同时移除 localStorage 键）
+  - 测试：新增 `apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts`（13 例）与 `error-log.test.ts`（26 例），全量 25 文件 / 402 用例通过
 - 正文栏取消最大宽度限制，铺满编辑区；左右留白随视口弹性伸缩（约 3vw，上限 64px）
 - 桌面端（≥1024）顶栏新增 `☰`：收起 / 展开章节栏，正文区可占满整窗；收起状态存 `localStorage`
 - 宽屏正文字号：≥1600 为 18px

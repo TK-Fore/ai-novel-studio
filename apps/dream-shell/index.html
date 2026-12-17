@@ -363,6 +363,14 @@
         </div>
       </section>
       <section class="set-section">
+        <div class="ms-sec-head">
+          <h3>错误日志</h3>
+          <span class="ms-count" id="logCount">0 条</span>
+        </div>
+        <p class="ms-hint">请求模型、保存稿件等出错时会自动记录（已脱敏，不含 API 密钥）；仅保留最近 100 条、7 天，可随时清空。</p>
+        <button type="button" class="ms-add" id="btnOpenLog">查看日志</button>
+      </section>
+      <section class="set-section">
         <h3>关于</h3>
         <p class="set-about">写稿时一段一行：行尾折行只是软折行，仍属同一段；只有 <kbd>Enter</kbd> 才开新段。<br>梦境（= 抉择模式）里的选项只写进暂存稿，点「确定合并」才会动中栏正文。</p>
       </section>
@@ -386,6 +394,27 @@
     <footer class="modal-foot">
       <span class="meta" id="trashMeta">暂无已删除章节</span>
       <button type="button" class="btn-ghost is-danger" id="trashEmptyBtn" disabled>清空回收站</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 错误日志弹窗 ============ -->
+<div class="modal" id="logModal" hidden role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
+  <div class="modal-backdrop" data-close="log"></div>
+  <div class="modal-panel">
+    <header class="modal-head">
+      <h2 id="logModalTitle">错误日志</h2>
+      <span class="grow"></span>
+      <button type="button" class="icon-btn" data-close="log" aria-label="关闭错误日志">×</button>
+    </header>
+    <div class="modal-body">
+      <ul class="log-list" id="logList"></ul>
+      <p class="log-empty" id="logEmpty" hidden>暂无错误日志</p>
+    </div>
+    <footer class="modal-foot log-foot">
+      <span class="meta" id="logMeta">暂无记录</span>
+      <button type="button" class="btn-ghost" id="logCopyBtn" disabled>复制全部</button>
+      <button type="button" class="btn-ghost is-danger" id="logClearBtn" disabled>清空日志</button>
     </footer>
   </div>
 </div>

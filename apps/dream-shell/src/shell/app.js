@@ -6,6 +6,14 @@
  * 未配置或调用失败时自动退回本文件内的离线模板脚本。
  */
 import { initModelSettings, getActiveAdapter, getModelSummary } from './model-settings.ts';
+import {
+  initErrorLog,
+  recordError,
+  getErrorLog,
+  getErrorLogText,
+  clearErrorLog,
+  formatLogTime,
+} from './error-log.ts';
 import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
 import { createIdSeq, healDocumentIds } from './id-seq.ts';
 import {
@@ -18,6 +26,9 @@ import {
 
 (function () {
   'use strict';
+
+  // 错误日志先就位：后面所有 catch 与设置弹窗里的「错误日志」都依赖它
+  initErrorLog();
 
   /* ================= 工具 ================= */
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -315,7 +326,10 @@ import {
       // 桌面（Tauri）下额外异步写 SQLite（fire-and-forget，内部按 JSON 去重 + 失败在下次 tick 重试）；
       // 浏览器下为 no-op，行为完全不变。
       saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
-    } catch (e) {}
+    } catch (e) {
+      // 落盘失败（配额满 / 隐私模式）不打断写稿，但要有据可查；60s 内同文案去重，不会刷屏
+      recordError('persist.local', e, 'localStorage');
+    }
   }
 
   function activeDoc() { return state.docs.filter(function (d) { return d.id === state.activeId; })[0] || null; }
@@ -708,6 +722,7 @@ import {
         .catch(function (err) {
           if (seq !== drawerSeq || !drawerState.live) return;
           if (err && err.name === 'AbortError') return;
+          recordError('model.generate', err, 'drawer:' + action);
           toast('模型调用失败，已退回离线模板：' + shortErr(err));
           var cands = candidatesFor(action, sel.text, paraFull);
           drawerState.loading = false;
@@ -864,7 +879,7 @@ import {
       document.documentElement.style.setProperty('--dockh', '0px');
       return;
     }
-    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || !trashModal || !trashModal.hidden ||
+    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || !trashModal || !trashModal.hidden || !logModal || !logModal.hidden ||
       drawer.classList.contains('open') || (actionSheet && !actionSheet.hidden) || (sidebar && sidebar.classList.contains('open'));
     var paneR = editorPane.getBoundingClientRect();
     var fabPara = null, pendingFab = false;
@@ -921,7 +936,7 @@ import {
     if (isMobile()) { updateMobileBar(); return; }
     if (mDock && !mDock.hidden) { mDock.hidden = true; document.documentElement.style.setProperty('--dockh', '0px'); }
     if (paraFab && !paraFab.hidden) paraFab.hidden = true;
-    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || !trashModal || !trashModal.hidden || drawer.classList.contains('open');
+    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || !trashModal || !trashModal.hidden || !logModal || !logModal.hidden || drawer.classList.contains('open');
     var paneR = editorPane.getBoundingClientRect();
     if (ghost && ghost.state === 'ready') {
       ghostPill.hidden = true;
@@ -1039,6 +1054,7 @@ import {
       if (!ghost || ghost.reqId !== reqId) return;
       removeGhost();
       if (err && err.name === 'AbortError') return;
+      recordError('model.generate', err, 'ghost');
       toast('模型调用失败，已退回离线模板：' + shortErr(err));
       startGhostFlowScripted(el, base);
     });
@@ -1551,6 +1567,7 @@ import {
       return step;
     }).catch(function (err) {
       if (!dream || dream.genSeq !== seq || (err && err.name === 'AbortError')) return undefined;
+      recordError('model.generate', err, 'dream');
       toast('模型调用失败，已退回离线模板：' + shortErr(err));
       return null;
     });
@@ -1635,7 +1652,7 @@ import {
     dream = null;
     dreamLayer.hidden = true;
     document.documentElement.removeAttribute('data-dream');
-    if (exportModal.hidden && settingsModal.hidden && trashModal.hidden) document.body.style.overflow = '';
+    if (exportModal.hidden && settingsModal.hidden && trashModal.hidden && (!logModal || logModal.hidden)) document.body.style.overflow = '';
     if (!fromPop) closeLayer('dream');
     updateGhostPill();
   }
@@ -1920,6 +1937,7 @@ import {
 
   /* ================= 导出 ================= */
   var exportModal = $('#exportModal'), settingsModal = $('#settingsModal'), trashModal = $('#trashModal');
+  var logModal = $('#logModal');
   var exFmtSeg = $('#exFmtSeg');
   var exPreview = $('#exPreview'), exRaw = $('#exRaw'), exFileName = $('#exFileName');
   var exSheetMeta = $('#exSheetMeta'), exMeta = $('#exMeta'), exWarn = $('#exWarn');
@@ -2173,6 +2191,91 @@ import {
     });
   });
 
+  /* ================= 错误日志 =================
+   * 捕获点（model.fetch / model.generate / persist.local / desktop.bootstrap / window）
+   * 把错误写进 error-log.ts 的内存 + localStorage；这里只负责渲染、复制与主动清空。
+   * 渲染一律 createElement + textContent，绝不用 innerHTML：错误文案来自外部接口，不能当 HTML 解析。 */
+  var logListEl = $('#logList'), logEmptyEl = $('#logEmpty'), logMetaEl = $('#logMeta');
+  var logCopyBtn = $('#logCopyBtn'), logClearBtn = $('#logClearBtn'), logCountEl = $('#logCount');
+  var btnOpenLog = $('#btnOpenLog');
+
+  function renderLogUi() {
+    var list = getErrorLog();
+    var n = list.length;
+    if (logCountEl) logCountEl.textContent = n + ' 条';
+    if (logMetaEl) logMetaEl.textContent = n ? ('共 ' + n + ' 条') : '暂无记录';
+    if (logCopyBtn) logCopyBtn.disabled = n === 0;
+    if (logClearBtn) logClearBtn.disabled = n === 0;
+    if (logEmptyEl) logEmptyEl.hidden = n !== 0;
+    if (!logListEl) return;
+    logListEl.textContent = '';
+    list.forEach(function (e) {
+      var li = document.createElement('li');
+      li.className = 'log-item';
+      var head = document.createElement('div');
+      head.className = 'log-head';
+      var time = document.createElement('time');
+      time.className = 'log-time';
+      time.textContent = formatLogTime(e.t);
+      var scope = document.createElement('span');
+      scope.className = 'log-scope';
+      scope.textContent = e.scope;
+      head.appendChild(time); head.appendChild(scope);
+      var msg = document.createElement('div');
+      msg.className = 'log-msg';
+      msg.textContent = e.message;
+      li.appendChild(head); li.appendChild(msg);
+      if (e.detail) {
+        var pre = document.createElement('pre');
+        pre.className = 'log-detail';
+        pre.textContent = String(e.detail);
+        li.appendChild(pre);
+      }
+      logListEl.appendChild(li);
+    });
+    logListEl.hidden = n === 0;
+  }
+
+  function openLog() {
+    if (!logModal || !logModal.hidden) return;
+    renderLogUi();
+    logModal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    pushLayer('log', function () { closeLog(true); });
+    updateGhostPill();
+  }
+  function closeLog(fromPop) {
+    if (!logModal || logModal.hidden) return;
+    logModal.hidden = true;
+    if (exportModal.hidden && settingsModal.hidden && trashModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    if (!fromPop) closeLayer('log');
+    updateGhostPill();
+  }
+  if (btnOpenLog) btnOpenLog.addEventListener('click', openLog);
+  if (logClearBtn) logClearBtn.addEventListener('click', function () {
+    if (getErrorLog().length === 0) return;
+    showSheet({
+      title: '清空错误日志？',
+      items: [
+        { label: '取消', onPick: function () {} },
+        { label: '清空日志', sub: '清空后无法恢复', danger: true, onPick: function () {
+            clearErrorLog();
+            renderLogUi();
+            toast('错误日志已清空');
+          } }
+      ]
+    });
+  });
+  if (logCopyBtn) logCopyBtn.addEventListener('click', function () {
+    var text = getErrorLogText();
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('已复制错误日志'); }, function () { toast('复制失败，请手动选择文本'); });
+    } else {
+      toast('复制失败，请手动选择文本');
+    }
+  });
+
   /* ================= 设置 / 主题 ================= */
   function applyTheme() {
     var info = themeInfo(state.theme);
@@ -2269,6 +2372,7 @@ import {
     document.body.style.overflow = 'hidden';
     syncSwitches();
     applyTheme();
+    renderLogUi();
     pushLayer('settings', function () { closeSettings(true); });
     updateGhostPill();
   }
@@ -2288,6 +2392,7 @@ import {
       if (which === 'export') closeExport();
       if (which === 'settings') closeSettings();
       if (which === 'trash') closeTrash();
+      if (which === 'log') closeLog();
     });
   });
 
@@ -2298,6 +2403,7 @@ import {
     if (e.key === 'Escape') {
       if (!actionSheet.hidden) { hideSheet(); return; }
       if (!trashModal.hidden) { closeTrash(); return; }
+      if (logModal && !logModal.hidden) { closeLog(); return; }
       if (!exportModal.hidden) { closeExport(); return; }
       if (!settingsModal.hidden) { closeSettings(); return; }
       if (drawer.classList.contains('open')) { closeDrawer(); return; }
@@ -2503,6 +2609,7 @@ import {
   renderDocList();
   renderEditor();
   renderTrashUi();
+  renderLogUi();
   syncSwitches();
   persistNow();
   setInterval(persistNow, 800);
