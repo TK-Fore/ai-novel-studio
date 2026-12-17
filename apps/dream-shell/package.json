@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "梦境模式可点击浏览器界面（React + Vite），无 key 时走模板提案离线演示",
+  "description": "AI 小说工坊 Web 外壳（Vite）：写稿 + 梦境双模式创作工作台",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -23,5 +23,6 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.2",
     "vite": "^5.4.21"
-  }
+  },
+  "license": "MIT"
 }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "AI 小说工坊 · 稳定领域内核 + 梦境模式端到端原型",
+  "description": "AI 小说工坊 · 双模式创作工作台（写稿 + 梦境）+ 故事内核与梦境编排",
   "workspaces": [
     "packages/*",
     "apps/*"
@@ -37,5 +37,14 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/TK-Fore/ai-novel-studio.git"
+  },
+  "homepage": "https://tk-fore.github.io/ai-novel-studio/",
+  "bugs": {
+    "url": "https://github.com/TK-Fore/ai-novel-studio/issues"
   }
 }

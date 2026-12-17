@@ -1,15 +1,16 @@
 <!doctype html>
 <html lang="zh-CN" data-theme="dark">
   <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>梦境式 AI DM · 原型</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="AI 小说工坊 · 双模式创作工作台：写稿时一段一行，梦境（抉择）里把选项写进暂存稿再合并。" />
+    <title>AI 小说工坊 · 创作台</title>
     <script>
       // 首屏前定主题：默认暗色，只认用户显式选过的值，避免先白后黑
       (function () {
         var theme = 'dark';
         try {
-          var saved = localStorage.getItem('dream-shell.theme');
+          var saved = localStorage.getItem('ai-novel-studio:theme');
           if (saved === 'light' || saved === 'dark') theme = saved;
         } catch (e) {}
         document.documentElement.dataset.theme = theme;
@@ -18,7 +19,311 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/main.tsx"></script>
+
+
+<header class="topbar">
+  <button type="button" class="icon-btn m-menu" id="mMenuBtn" aria-label="打开章节列表">☰</button>
+  <div class="brand">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4 14.6A8.6 8.6 0 1 1 9.4 3.6a7 7 0 0 0 11 11Z" fill="currentColor"/></svg>
+    <b>AI 小说工坊</b>
+    <span class="sub">创作台</span>
+    <span class="proto-chip" title="v0.1 初版">v0.1</span>
+  </div>
+  <button type="button" class="m-title" id="mTitle" aria-label="当前章节，点击改标题">第 1 章 雨夜</button>
+  <div class="top-right">
+    <button type="button" class="top-btn" id="btnExport">导出 <kbd>⌘E</kbd></button>
+    <button type="button" class="top-btn export-m" id="btnExportM">导出</button>
+    <button type="button" class="dream-entry" id="btnDream"><span class="star">✦</span> 梦境 <kbd>⌘⇧D</kbd></button>
+    <button type="button" class="icon-btn" id="themeBtn" aria-label="切换明暗主题">☀</button>
+    <button type="button" class="icon-btn" id="settingsBtn" aria-label="设置" aria-haspopup="dialog">⚙</button>
+  </div>
+  <button type="button" class="icon-btn m-only" id="mDreamBtn" aria-label="进入梦境">✦</button>
+  <button type="button" class="icon-btn m-only" id="mMoreBtn" aria-label="更多">⋯</button>
+</header>
+
+<main class="workbench" id="workbench">
+  <aside class="sidebar" aria-label="作品文件树">
+    <div class="side-head">
+      <span class="side-title">作品</span>
+      <button type="button" class="mini-btn" id="btnNewDoc">＋ 新建章</button>
+    </div>
+    <ul class="doc-list" id="docList"></ul>
+    <details class="side-note">
+      <summary>3 个手势提示</summary>
+      <div class="side-note-body">
+        选中一句 → 出工具条 → 改写 / 扩写 / 精简 / 续写 → 右侧候选，选完直接进正文<br>
+        光标停在任一段里 → 段尾出现「✦ 续写」，点它或按 <kbd>⌘↵</kbd> → 等它想、流式出补全；<kbd>Tab</kbd> 采纳 · <kbd>⇧Tab</kbd> 换一版 · <kbd>Esc</kbd> 忽略<br>
+        右上角「✦ 梦境」→ 抉择模式：带入正文、一步步选、看 diff、确定才合并
+      </div>
+    </details>
+  </aside>
+  <div class="side-scrim" id="sideScrim"></div>
+
+  <section class="editor-pane" id="editorPane" aria-label="正文编辑">
+    <div class="editor-inner">
+      <textarea class="doc-title" id="docTitle" rows="1" aria-label="章节标题" spellcheck="false"></textarea>
+      <div class="prose" id="prose" contenteditable="true" spellcheck="false" role="textbox" aria-multiline="true" aria-label="正文"></div>
+      <div class="editor-foot">
+        <span class="legend">
+          <span><kbd>Enter</kbd> 新段（行尾折行只是软折行，仍是同一段）</span>
+          <span class="ai-dot">✦ 紫色段号 = AI 写入</span>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <aside class="drawer" id="drawer" aria-label="候选抽屉" aria-hidden="true">
+    <div class="drawer-grabber" id="drawerGrabber" aria-hidden="true"><span></span></div>
+    <div class="drawer-head">
+      <div class="drawer-title"><span class="star">✦</span><span id="drawerTitle">改写 · 4 个写法</span></div>
+      <button type="button" class="icon-btn" id="drawerClose" aria-label="收起候选">×</button>
+    </div>
+    <div class="drawer-context" id="drawerContext">带入：—</div>
+    <div class="cand-list" id="candList"></div>
+    <div class="drawer-foot">↑ ↓ 换高亮 · <kbd>↵</kbd> 采纳 · <kbd>Esc</kbd> 收起 · 点卡片也能采纳</div>
+    <div class="drawer-apply" id="drawerApply">
+      <button type="button" class="btn drawer-apply-btn" id="drawerApplyBtn">采纳这一版</button>
+    </div>
+  </aside>
+  <div class="drawer-scrim" id="drawerScrim"></div>
+</main>
+
+<!-- ============ 底部状态条（VSCode 式） ============ -->
+<footer class="statusbar" id="statusBar" aria-label="状态条">
+  <div class="sb-group">
+    <span class="sb-item sb-doc" id="sbDoc">第 1 章 雨夜</span>
+    <span class="sb-item" id="stats">0 段 · 0 字</span>
+    <span class="sb-item sb-saved" title="作品与设置自动保存在本机浏览器（localStorage），不联网、不上传"><i class="sb-dot"></i>已自动保存</span>
+  </div>
+  <div class="sb-group">
+    <span class="sb-item sb-ai" id="sbAi">✦ 暂无 AI 写入</span>
+    <button type="button" class="sb-item" id="sbExport" title="导出格式与排版设置（⌘E）">TXT · 缩进 · 空行</button>
+    <button type="button" class="sb-item" id="sbTheme" title="切换明暗主题">暗色</button>
+    <span class="sb-item sb-proto" title="v0.1 初版">v0.1</span>
+  </div>
+</footer>
+
+<div class="scrim" id="scrim"></div>
+
+<button type="button" class="para-fab" id="paraFab" hidden aria-label="续写这一段"><span>✦</span></button>
+<div class="m-dock" id="mDock" hidden data-state="idle" role="group" aria-label="续写">
+  <button type="button" class="m-dock-idle" id="dockGhost">✦ 续写这一段</button>
+  <div class="m-dock-ready" id="dockReady">
+    <button type="button" class="m-dock-act m-primary" data-dgb="accept">✓ 采纳</button>
+    <button type="button" class="m-dock-act" data-dgb="cycle">↻ 换一版</button>
+    <button type="button" class="m-dock-act" data-dgb="dismiss">✕ 忽略</button>
+  </div>
+  <button type="button" class="m-dock-kb" id="dockKb" aria-label="收起键盘">⌨</button>
+</div>
+
+<div class="sel-toolbar" id="selToolbar" hidden role="toolbar" aria-label="选中内容的操作">
+  <button type="button" class="sel-act" data-act="改写">改写</button>
+  <button type="button" class="sel-act" data-act="扩写">扩写</button>
+  <button type="button" class="sel-act" data-act="精简">精简</button>
+  <button type="button" class="sel-act" data-act="续写">续写</button>
+  <span class="sel-sep" aria-hidden="true"></span>
+  <button type="button" class="sel-close" id="selClose" aria-label="取消选中">×</button>
+</div>
+
+<!-- 段尾主动续写入口（不自动触发） -->
+<button type="button" class="ghost-pill" id="ghostPill" hidden title="让 AI 接着这一段写下去（⌘↵）">
+  <span class="gp-ico" aria-hidden="true">✦</span><span class="gp-txt" id="ghostPillTxt">续写</span>
+</button>
+<div class="ghost-bar" id="ghostBar" hidden role="group" aria-label="补全操作">
+  <button type="button" class="gb-btn gb-primary" data-gb="accept">采纳 <kbd>Tab</kbd></button>
+  <button type="button" class="gb-btn" data-gb="cycle">换一版 <kbd>⇧Tab</kbd></button>
+  <button type="button" class="gb-btn" data-gb="dismiss">忽略 <kbd>Esc</kbd></button>
+</div>
+
+<!-- ============ 梦境（= 抉择模式） ============ -->
+<section class="dream-layer" id="dreamLayer" hidden data-tab="steps" aria-label="梦境（抉择模式）">
+  <header class="dream-top">
+    <button type="button" class="dream-back" id="dreamBack" aria-label="退出梦境">‹</button>
+    <div class="title"><span class="star">✦</span> 梦境 <span class="doc" id="dreamDocTitle"></span></div>
+    <div class="grow"></div>
+    <span class="esc"><kbd>Esc</kbd> 退出梦境 · <kbd>⌘↵</kbd> 确定合并</span>
+    <button type="button" class="btn-ghost" id="dreamExit">退出梦境</button>
+  </header>
+  <nav class="dream-tabs" id="dreamTabs" role="tablist" aria-label="梦境视图">
+    <button type="button" role="tab" data-dtab="steps" aria-selected="true">步骤</button>
+    <button type="button" role="tab" data-dtab="staged" aria-selected="false">暂存稿<span id="dreamTabStaged"></span></button>
+    <button type="button" role="tab" data-dtab="origin" aria-selected="false">原文</button>
+  </nav>
+  <div class="dream-grid">
+    <aside class="staged-pane" aria-label="暂存稿">
+      <div class="pane-head">
+        <h3>暂存稿</h3>
+        <span class="grow"></span>
+        <div class="seg" id="stagedDiffSeg" role="group" aria-label="全文或 diff">
+          <button type="button" data-view="full" aria-pressed="true">全文</button>
+          <button type="button" data-view="diff" aria-pressed="false">diff</button>
+        </div>
+      </div>
+      <div class="pane-head" style="border-bottom:1px solid var(--line-soft); padding-top:8px; padding-bottom:8px;">
+        <span class="pane-count" id="stagedCount">全文 · 3 段</span>
+        <span class="grow"></span>
+        <span class="pane-count" id="stagedDelta">+0 字</span>
+      </div>
+      <div class="staged-body" id="stagedBody"></div>
+    </aside>
+
+    <section class="origin-pane" aria-label="原文只读">
+      <div class="pane-head">
+        <h3>原文</h3>
+        <span class="origin-tag">只读 · 合并前一个字都不动</span>
+        <span class="grow"></span>
+        <span class="pane-count" id="originCount"></span>
+      </div>
+      <div class="origin-body" id="originBody"></div>
+    </section>
+
+    <aside class="dream-pane" aria-label="梦境步骤">
+      <div class="pane-head">
+        <h3>✦ 梦境</h3>
+        <span class="grow"></span>
+        <span class="pane-count" id="dreamStepMeta">第 1 步</span>
+      </div>
+      <div class="dream-body" id="dreamBody"></div>
+      <div class="dream-bar">
+        <span class="meta" id="dreamBarMeta">0 步 · 暂存稿 +0 字</span>
+        <button type="button" class="btn-ghost" id="dreamDiscard">丢弃</button>
+        <button type="button" class="btn" id="dreamMerge" disabled>确定合并 <kbd>⌘↵</kbd></button>
+      </div>
+    </aside>
+  </div>
+  <div class="dream-mbar" id="dreamMBar">
+    <span class="meta" id="dreamMBMeta">0 步 · 暂存稿 +0 字</span>
+    <button type="button" class="btn-ghost" id="dreamMDiscard">丢弃</button>
+    <button type="button" class="btn" id="dreamMMerge" disabled>确定合并</button>
+  </div>
+</section>
+
+<!-- ============ 导出弹窗 ============ -->
+<div class="modal" id="exportModal" hidden role="dialog" aria-modal="true" aria-labelledby="exportTitle">
+  <div class="modal-backdrop" data-close="export"></div>
+  <div class="modal-panel wide">
+    <header class="modal-head">
+      <h2 id="exportTitle">导出</h2>
+      <div class="seg" id="exFmtSeg" role="group" aria-label="导出格式">
+        <button type="button" data-fmt="txt" aria-pressed="true">TXT</button>
+        <button type="button" data-fmt="md" aria-pressed="false">Markdown</button>
+      </div>
+      <span class="grow"></span>
+      <button type="button" class="icon-btn" data-close="export" aria-label="关闭导出">×</button>
+    </header>
+    <div class="modal-body export-body">
+      <div>
+        <div class="where"><span class="path">⚙ 设置</span><span>›</span><b>导出排版</b><span style="margin-left:auto">三个开关独立生效</span></div>
+        <div class="opts">
+          <div class="opt-row">
+            <div>
+              <div class="t">首行缩进 2 字符</div>
+              <div class="d">每段开头补两个全角空格（　　）；只在导出时加，编辑器里保持顶格</div>
+            </div>
+            <button type="button" class="switch" data-opt="indent" role="switch" aria-checked="true" aria-label="首行缩进 2 字符"><span></span></button>
+          </div>
+          <div class="opt-row">
+            <div>
+              <div class="t">段与段之间空一行</div>
+              <div class="d">导出文本里两段之间多留一个空行，读起来不挤</div>
+            </div>
+            <button type="button" class="switch" data-opt="blank" role="switch" aria-checked="true" aria-label="段与段之间空一行"><span></span></button>
+          </div>
+          <div class="opt-row">
+            <div>
+              <div class="t">忽略空段</div>
+              <div class="d">连按 Enter 留下的空段（没有字的段）导出时跳过；关掉则这些空段会作为空行写进文件</div>
+            </div>
+            <button type="button" class="switch" data-opt="skipEmpty" role="switch" aria-checked="true" aria-label="忽略空段"><span></span></button>
+          </div>
+        </div>
+        <p class="ex-tip">写稿时输入到行尾只是软折行，仍在同一段；只有主动按 <kbd>Enter</kbd> 才开新段，导出时才会得到一个新的首行缩进。</p>
+        <details class="raw">
+          <summary>看导出的原始文本（\n 与全角空格都在）</summary>
+          <pre id="exRaw"></pre>
+        </details>
+      </div>
+      <div>
+        <div class="sheet">
+          <div class="sheet-bar">
+            <span class="file" id="exFileName">第 1 章 雨夜.txt</span>
+            <span id="exSheetMeta">3 段 · 缩进开 · 空行开</span>
+          </div>
+          <div class="sheet-body" id="exPreview"></div>
+          <p class="sheet-warn" id="exWarn" hidden></p>
+        </div>
+      </div>
+    </div>
+    <footer class="modal-foot">
+      <span class="meta" id="exMeta">导出的内容就是上面预览，所见即所得</span>
+      <button type="button" class="btn-ghost" id="exCopy">复制文本</button>
+      <button type="button" class="btn" id="exDownload">下载 TXT</button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 设置弹窗 ============ -->
+<div class="modal" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+  <div class="modal-backdrop" data-close="settings"></div>
+  <div class="modal-panel">
+    <header class="modal-head">
+      <h2 id="settingsTitle">设置</h2>
+      <span class="grow"></span>
+      <button type="button" class="icon-btn" data-close="settings" aria-label="关闭设置">×</button>
+    </header>
+    <div class="modal-body">
+      <section class="set-section">
+        <h3>外观</h3>
+        <div class="seg" id="setThemeSeg" role="group" aria-label="主题">
+          <button type="button" data-theme-opt="dark" aria-pressed="true">暗色</button>
+          <button type="button" data-theme-opt="light" aria-pressed="false">明色</button>
+        </div>
+      </section>
+      <section class="set-section">
+        <h3>导出排版</h3>
+        <div class="opts">
+          <div class="opt-row">
+            <div>
+              <div class="t">首行缩进 2 字符</div>
+              <div class="d">导出时每段开头直接写入两个全角空格（　　）；连按 Enter 留下的空段（没有字的段）导出时忽略</div>
+            </div>
+            <button type="button" class="switch" data-opt="indent" role="switch" aria-checked="true" aria-label="首行缩进 2 字符"><span></span></button>
+          </div>
+          <div class="opt-row">
+            <div>
+              <div class="t">段与段之间空一行</div>
+              <div class="d">导出文本里两段之间多留一个空行</div>
+            </div>
+            <button type="button" class="switch" data-opt="blank" role="switch" aria-checked="true" aria-label="段与段之间空一行"><span></span></button>
+          </div>
+          <div class="opt-row">
+            <div>
+              <div class="t">忽略空段</div>
+              <div class="d">连按 Enter 留下的空段导出时跳过；关掉则写成空行</div>
+            </div>
+            <button type="button" class="switch" data-opt="skipEmpty" role="switch" aria-checked="true" aria-label="忽略空段"><span></span></button>
+          </div>
+        </div>
+      </section>
+      <section class="set-section">
+        <h3>关于</h3>
+        <p class="set-about">写稿时一段一行：行尾折行只是软折行，仍属同一段；只有 <kbd>Enter</kbd> 才开新段。<br>梦境（= 抉择模式）里的选项只写进暂存稿，点「确定合并」才会动中栏正文。</p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="action-sheet" id="actionSheet" hidden role="dialog" aria-modal="true" aria-label="操作">
+  <div class="action-scrim" id="actionScrim"></div>
+  <div class="action-panel">
+    <div class="action-title" id="actionTitle"></div>
+    <div class="action-list" id="actionList"></div>
+    <button type="button" class="action-cancel" id="actionCancel">取消</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
+
+    <script type="module" src="/src/main.js"></script>
   </body>
 </html>

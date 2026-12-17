@@ -6,6 +6,8 @@ const fromRoot = (p: string): string => fileURLToPath(new URL(`../../${p}`, impo
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
+  // 相对基址：dist 可部署到任意子路径（如 GitHub Pages 的 /<repo>/）
+  base: './',
   plugins: [react()],
   resolve: {
     alias: {

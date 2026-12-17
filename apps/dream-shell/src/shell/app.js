@@ -1,0 +1,1861 @@
+/* AI 小说工坊 · 双模式创作工作台（v0.1）
+ * 行为来源：设计原型《双模式工作台_全交互》；单文件自包含，不依赖框架与网络。
+ * 段落编辑（一段一行 / Enter 才开新段）· 段尾主动续写 ghost · 选中工具条
+ * · 梦境（抉择）暂存稿与确定合并 · 导出 TXT/Markdown 排版 · 移动端抽屉/底栏/软键盘。
+ */
+(function () {
+  'use strict';
+
+  /* ================= 工具 ================= */
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var uidN = 0;
+  function uid(p) { uidN += 1; return (p || 'id') + uidN; }
+  function textLen(s) { return Array.from(String(s).replace(/\s/g, '')).length; }
+
+  var toastEl = $('#toast'), toastMsg = $('#toastMsg'), toastAct = $('#toastAct'), toastTimer = null, toastCb = null;
+  function toast(msg, actLabel, cb) {
+    toastMsg.textContent = msg;
+    toastCb = cb || null;
+    if (actLabel) { toastAct.hidden = false; toastAct.textContent = actLabel; } else { toastAct.hidden = true; }
+    toastEl.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toastEl.hidden = true; toastCb = null; }, actLabel ? 5200 : 2600);
+  }
+  toastAct.addEventListener('click', function () {
+    toastEl.hidden = true;
+    if (toastTimer) clearTimeout(toastTimer);
+    var cb = toastCb; toastCb = null;
+    if (cb) cb();
+  });
+
+  /* ================= 数据 ================= */
+  var P1 = '雨夜。林澈推开废弃实验室的门，冷气扑面而来。';
+  var P2 = '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮。他记得这枚钥匙——十二年前，母亲把它系在他颈上，说「别弄丢」。';
+  var P3 = '他伸手，指尖碰到冰凉的柜面。';
+  var Q1 = '走廊尽头的灯坏了，只剩一截忽明忽暗的光。';
+  var Q2 = '钥匙在掌心硌出一道红印。';
+
+  var SCRIPTED = {};
+  SCRIPTED[P1] = {
+    '改写': [
+      '雨声砸在铁皮棚上。林澈推开废弃实验室的门，一股冷气迎面扑来。',
+      '夜雨未停。林澈推门走进废弃的实验室，冷气霎时裹住全身。',
+      '门轴吱呀一声。林澈踏进废弃实验室，雨夜的冷气扑面而来。',
+      '雨夜。林澈推开那扇生锈的门，冷气像一堵墙撞在他脸上。'
+    ],
+    '扩写': [
+      '雨夜。林澈推开废弃实验室的门，生锈的合页吱呀作响，冷气扑面而来，灯管在他头顶闪了一下。',
+      '雨夜。林澈推开废弃实验室的门，雨水顺着屋檐滴在他肩上，冷气扑面而来，像有人从里面推了他一把。',
+      '雨夜，风从走廊尽头灌进来。林澈推开废弃实验室的门，冷气扑面而来，灰尘在门缝里打着旋。'
+    ],
+    '精简': [
+      '雨夜。林澈推开实验室的门，冷气扑面。',
+      '雨夜，林澈推门，冷气扑面。',
+      '雨夜里，林澈推开了废弃实验室的门。'
+    ],
+    '续写': [
+      P1 + '门缝里透出一线冷光，落在他的鞋尖上。',
+      P1 + '他下意识屏住呼吸，听见自己的心跳。',
+      P1 + '远处传来拖椅子的声音，一下，又一下。'
+    ]
+  };
+  SCRIPTED[P2] = {
+    '改写': [
+      '展柜里躺着一枚刻着林家纹章的钥匙，铜面磨得发亮。他认得它——十二年前，母亲亲手把它系在他颈上，只说了一句「别弄丢」。',
+      '玻璃柜里搁着一枚钥匙，铜面上刻着林家的纹章，被摩挲得温润发亮。十二年前母亲把它系在他颈上，说过「别弄丢」。',
+      '那是一枚黄铜钥匙，纹章属于林家，边缘已被摩挲得发亮。他记得十二年前母亲把它系在他颈上时说的那句「别弄丢」。'
+    ],
+    '扩写': [
+      '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮，齿口却磨得有些秃了。他记得这枚钥匙——十二年前，母亲把它系在他颈上，系的是红绳，说「别弄丢」。',
+      '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮，像被人攥在手心许多年。他记得这枚钥匙——十二年前，母亲把它系在他颈上，说「别弄丢」，那时他刚过完七岁生日。',
+      '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮，罩着一层薄灰。他记得这枚钥匙——十二年前，母亲把它系在他颈上，手指是抖的，说「别弄丢」。'
+    ],
+    '精简': [
+      '展柜里躺着一枚林家纹章的钥匙。十二年前，母亲把它系在他颈上。',
+      '一枚铜钥匙躺在展柜里，他记得它，也记得那句「别弄丢」。',
+      '钥匙上的纹章属于林家，十二年前母亲亲手替他系上。'
+    ],
+    '续写': [
+      P2 + '后来他确实没弄丢，却先弄丢了母亲。',
+      P2 + '那年冬天之后，他再没见过这枚钥匙。',
+      P2 + '他以为自己早就忘了它的样子。'
+    ]
+  };
+  SCRIPTED[P3] = {
+    '改写': [
+      '他伸出手，指尖轻轻抵上冰凉的柜面。',
+      '指尖触到柜面的那一刻，凉意顺着指节爬了上来。',
+      '他抬手探过去，柜面冷得像一块冰。'
+    ],
+    '扩写': [
+      '他伸手，指尖碰到冰凉的柜面，一层薄灰沾在指腹上，凉意顺着指节往上爬。',
+      '他伸手，指尖碰到冰凉的柜面，灯管在头顶闪了一下，影子跟着晃了晃。',
+      '他伸手，指尖碰到冰凉的柜面，玻璃上映出半张模糊的脸。'
+    ],
+    '精简': [
+      '他伸手碰到柜面，一片冰凉。',
+      '指尖触到柜面，凉得刺骨。',
+      '他抬手，触到冰凉的柜面。'
+    ],
+    '续写': [
+      P3 + '那层凉意顺着指尖钻上来，像一只手从里面按住了他。',
+      P3 + '他在玻璃上看见自己的脸，模糊得像另一个人。',
+      P3 + '柜里的钥匙，忽然轻轻震了一下。'
+    ]
+  };
+  SCRIPTED[Q1] = {
+    '改写': [
+      '走廊尽头的灯坏了，只剩一截光忽明忽暗地悬在头顶。',
+      '尽头的灯管早坏了，一截忽明忽暗的光勉强撑着走廊。',
+      '走廊尽头那盏灯坏了，光一截一截地闪。'
+    ],
+    '扩写': [
+      '走廊尽头的灯坏了，只剩一截忽明忽暗的光，把墙上的裂纹照得像一张蛛网。',
+      '走廊尽头的灯坏了，只剩一截忽明忽暗的光，时不时发出电流的轻响。',
+      '走廊尽头的灯坏了，只剩一截忽明忽暗的光，在积水的瓷砖上碎成几片。'
+    ],
+    '精简': ['走廊尽头的灯只剩一截微光。', '尽头的灯坏了，光忽明忽暗。'],
+    '续写': [Q1 + '他数着脚下的地砖，一步一步往前走。', Q1 + '风声从楼梯间灌上来，吹得灯影乱晃。']
+  };
+  SCRIPTED[Q2] = {
+    '改写': [
+      '钥匙在他掌心压出一道红印。',
+      '掌心里，钥匙的齿口硌出一道通红。',
+      '那枚钥匙在他手里攥得太久，留下一道红印。'
+    ],
+    '扩写': [
+      '钥匙在掌心硌出一道红印，带着一点发麻的钝痛。',
+      '钥匙在掌心硌出一道红印，他却攥得更紧了些。'
+    ],
+    '精简': ['钥匙硌红了掌心。', '掌心被钥匙硌出一道红印。'],
+    '续写': [Q2 + '他把手插回口袋，没再摊开来看。', Q2 + '他松开手，红印过了好一会儿才消下去。']
+  };
+
+  var GHOSTS = {};
+  GHOSTS[P1] = ['门缝里透出一线冷光，落在他的鞋尖上。', '他下意识屏住呼吸，听见自己的心跳声。', '远处传来拖椅子的声音，一下，又一下。'];
+  GHOSTS[P2] = ['后来他确实没弄丢，却先弄丢了母亲。', '他以为自己早就忘了它的样子。', '那年冬天之后，他再没见过它。'];
+  GHOSTS[P3] = ['那层凉意顺着指尖钻上来，像一只手从里面按住了他。', '他在玻璃上看见自己的脸，模糊得像另一个人。', '柜里的钥匙，忽然轻轻震了一下。'];
+  GHOSTS[Q1] = ['他数着脚下的地砖，一步一步往前走。', '风声从楼梯间灌上来，吹得灯影乱晃。'];
+  GHOSTS[Q2] = ['他把手插回口袋，没再摊开来看。', '他松开手，红印过了好一会儿才消下去。'];
+
+  function fallbackCandidates(action, text) {
+    var t = text.trim().replace(/[。！？…]+$/, '');
+    if (action === '续写') {
+      return [t + '。空气忽然安静下来，像有人按下了暂停。', t + '。他停了一下，还是把手伸了过去。', t + '。远处传来一声轻响，再没有别的动静。'];
+    }
+    if (action === '扩写') {
+      return [t + '，空气里有股铁锈味。', t + '，灯管在头顶闪了一下，又暗下去。', t + '，他的呼吸在冷空气里散成一团白雾。'];
+    }
+    if (action === '精简') {
+      var parts = t.split('，');
+      return [parts[0] + '。', parts.slice(0, 2).join('，') + '。', t.replace(/忽然|缓缓|轻轻|微微/g, '') + '。'];
+    }
+    return [t + '——那一刻，他忽然意识到有什么不对。', '后来他才明白，' + t + '。', t + '，只是当时谁也没有说破。'];
+  }
+  function candidatesFor(action, selText, paraFull) {
+    var s = selText.trim();
+    var full = String(paraFull || '').trim();
+    if (full && SCRIPTED[full] && SCRIPTED[full][action] && s.length >= full.length * 0.5) {
+      return SCRIPTED[full][action].slice();
+    }
+    if (SCRIPTED[s] && SCRIPTED[s][action]) return SCRIPTED[s][action].slice();
+    return fallbackCandidates(action, s);
+  }
+  function ghostCandidates(text) {
+    var t = text.trim();
+    if (GHOSTS[t]) return GHOSTS[t].slice();
+    return ['空气忽然安静下来，像有人按下了暂停。他停了一下，还是把手伸了过去。', '远处传来一声轻响，再没有别的动静。', '他下意识屏住呼吸，听见自己的心跳声一下比一下重。'];
+  }
+
+  var DREAM_STEPS_D1 = [
+    { narration: '他站在展柜前。下一步往哪推？', options: [
+      { title: '发现钥匙不见了', desc: '柜门虚掩，里面空了', effects: [{ type: 'add', texts: ['柜门虚掩着，玻璃后面空空如也。钥匙不在了。', '林澈怔在原地，耳边只剩下自己粗重的呼吸。'] }] },
+      { title: '展柜自己锁死', desc: '柜门「咔」一声扣紧', effects: [{ type: 'add', texts: ['「咔」的一声，柜门自己扣紧了。林澈伸手去掰，纹丝不动。'] }] },
+      { title: '把第 2 段改写得更旧', desc: '钥匙上添一道干涸的暗红', effects: [{ type: 'replace', srcId: 'p2', text: '展柜里躺着一枚刻着林家纹章的钥匙，铜面磨得发乌，齿口沾着干涸的暗红。他确信自己从没见过这枚钥匙。' }] }
+    ]},
+    { narration: '钥匙的来历还悬着。下一步？', options: [
+      { title: '门外有人走近', desc: '脚步声停在门口', effects: [{ type: 'add', texts: ['走廊尽头传来脚步声，不急不缓，停在了门外。', '门把被人从外面轻轻拧了一下。'] }] },
+      { title: '他喊出母亲的名字', desc: '没有人应', effects: [{ type: 'add', texts: ['「妈？」他听见自己的声音在空屋子里散开，没有人应。'] }] },
+      { title: '删掉第 3 段', desc: '去掉「指尖碰到柜面」', effects: [{ type: 'remove', srcId: 'p3' }] }
+    ]},
+    { narration: '脚步停下了。这一下要怎么接？', options: [
+      { title: '把门拉开', desc: '走廊里空无一人', effects: [{ type: 'add', texts: ['他猛地拉开门。走廊里空无一人，只有一盏感应灯亮着。'] }] },
+      { title: '先躲到实验台后', desc: '门被推开一条缝', effects: [{ type: 'add', texts: ['他矮身躲到实验台后，手心全是汗。', '门被推开了一条缝。'] }] },
+      { title: '让感应灯熄灭', desc: '黑暗里有人笑了一声', effects: [{ type: 'add', texts: ['感应灯闪了两下，灭了。黑暗里，有人轻轻笑了一声。'] }] }
+    ]},
+    { narration: '这一段该收在哪儿？', options: [
+      { title: '收在一句话', desc: '把意思点破', effects: [{ type: 'add', texts: ['他忽然明白，钥匙从来就不是用来开这扇门的。'] }] },
+      { title: '收在一个动作', desc: '转身走进雨里', effects: [{ type: 'add', texts: ['林澈把钥匙攥进掌心，转身走进了雨里。'] }] },
+      { title: '收在一个悬念', desc: '展柜里又响了一声', effects: [{ type: 'add', texts: ['身后，展柜里传来一声轻响，像有什么东西又回到了原位。'] }] }
+    ]}
+  ];
+  function genericSteps() {
+    return [
+      { narration: '从这里往下推，往哪个方向走？', options: [
+        { title: '推进一个动作', desc: '让他先动起来', effects: [{ type: 'add', texts: ['他停下手里的动作，转过身。', '窗外有车驶过，灯光在墙上一扫而过。'] }] },
+        { title: '加一个阻碍', desc: '事情没那么顺', effects: [{ type: 'add', texts: ['门在这时响了一声——不是风。'] }] },
+        { title: '改写最后一段', desc: '换个收法', effects: [{ type: 'replaceLast', text: '他站在原处，很久没有动。' }] }
+      ]},
+      { narration: '还差一个落点。', options: [
+        { title: '收在一句话', desc: '把意思点破', effects: [{ type: 'add', texts: ['他忽然明白，有些门推开之后，就再也关不上了。'] }] },
+        { title: '收在一个声音', desc: '留个余味', effects: [{ type: 'add', texts: ['身后传来一声轻响。'] }] },
+        { title: '收在一个决定', desc: '让这一步落地', effects: [{ type: 'add', texts: ['他把门带上，转身往楼下走。'] }] }
+      ]}
+    ];
+  }
+
+  /* ================= 全局状态 ================= */
+  var state = {
+    docs: [
+      { id: 'd1', title: '第 1 章 雨夜', paras: [
+        { id: 'p1', text: P1, ai: false },
+        { id: 'p2', text: P2, ai: false },
+        { id: 'p3', text: P3, ai: false }
+      ]},
+      { id: 'd2', title: '第 2 章 钥匙', paras: [
+        { id: 'p4', text: Q1, ai: false },
+        { id: 'p5', text: Q2, ai: false }
+      ]}
+    ],
+    activeId: 'd1',
+    theme: 'dark',
+    exportOpts: { indent: true, blank: true, skipEmpty: true }
+  };
+  var exFormat = 'txt';
+  var undoStack = [];
+
+  /* ================= 本地持久化（v0.1） =================
+   * 作品、当前章节、导出排版与主题保存在 localStorage；
+   * 首屏主题由 index.html 内联脚本预置，避免先白后黑。
+   * 不联网、不上传；清除浏览器站点数据即清空。 */
+  var LS_THEME = 'ai-novel-studio:theme';
+  var LS_WS = 'ai-novel-studio:workspace';
+  try {
+    var savedTheme = localStorage.getItem(LS_THEME);
+    if (savedTheme === 'light' || savedTheme === 'dark') state.theme = savedTheme;
+    var savedWs = JSON.parse(localStorage.getItem(LS_WS) || 'null');
+    if (savedWs && Object.prototype.toString.call(savedWs.docs) === '[object Array]' && savedWs.docs.length) {
+      var okDocs = savedWs.docs.filter(function (d) {
+        return d && typeof d.id === 'string' && typeof d.title === 'string' &&
+          Object.prototype.toString.call(d.paras) === '[object Array]';
+      });
+      if (okDocs.length) {
+        state.docs = okDocs.map(function (d) {
+          return { id: d.id, title: d.title, paras: d.paras.filter(function (p) {
+            return p && typeof p.text === 'string';
+          }).map(function (p) { return { id: String(p.id || uid('p')), text: p.text, ai: !!p.ai }; }) };
+        });
+        var hasActive = state.docs.some(function (d) { return d.id === savedWs.activeId; });
+        state.activeId = hasActive ? savedWs.activeId : state.docs[0].id;
+        if (savedWs.exportOpts) {
+          ['indent', 'blank', 'skipEmpty'].forEach(function (k) {
+            if (typeof savedWs.exportOpts[k] === 'boolean') state.exportOpts[k] = savedWs.exportOpts[k];
+          });
+        }
+      }
+    }
+  } catch (e) {}
+  var lastSavedSnap = '';
+  function persistNow() {
+    try {
+      if (typeof syncActiveFromDom === 'function' && activeDoc()) syncActiveFromDom();
+      var snap = JSON.stringify({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts });
+      if (snap !== lastSavedSnap) {
+        lastSavedSnap = snap;
+        localStorage.setItem(LS_WS, snap);
+      }
+      localStorage.setItem(LS_THEME, state.theme);
+    } catch (e) {}
+  }
+
+  function activeDoc() { return state.docs.filter(function (d) { return d.id === state.activeId; })[0] || null; }
+  function docById(id) { return state.docs.filter(function (d) { return d.id === id; })[0] || null; }
+
+  /* ================= DOM 引用 ================= */
+  var prose = $('#prose'), docTitle = $('#docTitle'), statsEl = $('#stats');
+  var sbDoc = $('#sbDoc'), sbAi = $('#sbAi'), sbExport = $('#sbExport'), sbTheme = $('#sbTheme');
+  var editorPane = $('#editorPane'), drawer = $('#drawer'), candList = $('#candList');
+  var drawerTitle = $('#drawerTitle'), drawerContext = $('#drawerContext');
+  var selToolbar = $('#selToolbar');
+  var docListEl = $('#docList');
+  var workbench = $('#workbench'), sidebar = $('.sidebar'), sideScrim = $('#sideScrim'), drawerScrim = $('#drawerScrim');
+  var scrim = $('#scrim'), mTitle = $('#mTitle');
+  var paraFab = $('#paraFab'), mDock = $('#mDock'), dockGhost = $('#dockGhost'), dockKb = $('#dockKb'), dockReady = $('#dockReady');
+  var actionSheet = $('#actionSheet'), actionTitle = $('#actionTitle'), actionList = $('#actionList'), actionScrim = $('#actionScrim'), actionCancel = $('#actionCancel');
+  var dreamTabs = $('#dreamTabs'), dreamBack = $('#dreamBack'), dreamMBar = $('#dreamMBar'), dreamMBMeta = $('#dreamMBMeta'), dreamMMerge = $('#dreamMMerge'), dreamMDiscard = $('#dreamMDiscard'), dreamTabStaged = $('#dreamTabStaged');
+  var drawerApplyBtn = $('#drawerApplyBtn'), drawerGrabber = $('#drawerGrabber');
+
+  var mqXS = window.matchMedia('(max-width: 767px)');
+  function isMobile() { return mqXS.matches; }
+  function bindTap(el, fn) {
+    if (!el) return;
+    var lastTouch = 0;
+    el.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    el.addEventListener('touchstart', function (e) { e.preventDefault(); }, { passive: false });
+    el.addEventListener('touchend', function (e) { e.preventDefault(); lastTouch = Date.now(); fn(e); }, { passive: false });
+    el.addEventListener('click', function (e) { if (Date.now() - lastTouch < 700) return; fn(e); });
+  }
+
+  /* ---- 视口 / 软键盘：--vvh / --kb / --vvt 唯一真源 ---- */
+  var vv = window.visualViewport, vp = { vh: window.innerHeight, kb: 0 };
+  function syncViewport() {
+    var vh = vv ? vv.height : window.innerHeight;
+    var top = vv ? (vv.offsetTop || 0) : 0;
+    var kb = vv ? Math.max(0, window.innerHeight - vv.height - top) : 0;
+    if (kb < 80) kb = 0;
+    vp.vh = vh; vp.kb = kb;
+    var root = document.documentElement;
+    root.style.setProperty('--vvh', Math.round(vh) + 'px');
+    root.style.setProperty('--vvt', Math.round(top) + 'px');
+    root.style.setProperty('--kb', Math.round(kb) + 'px');
+    if (kb > 120) root.setAttribute('data-kb', '1'); else root.removeAttribute('data-kb');
+    if (isMobile()) updateGhostPill();
+  }
+
+  /* ---- 浮层返回栈：打开 pushState，系统返回关闭最上层 ---- */
+  var layerStack = [], skipPop = 0;
+  function pushLayer(name, closeFn) {
+    layerStack.push({ name: name, close: closeFn });
+    try { history.pushState({ layer: name }, ''); } catch (e) {}
+  }
+  function closeLayer(name) {
+    for (var i = layerStack.length - 1; i >= 0; i--) {
+      if (layerStack[i].name === name) {
+        var wasTop = i === layerStack.length - 1;
+        layerStack.splice(i, 1);
+        if (wasTop) { skipPop += 1; try { history.back(); } catch (e) { skipPop -= 1; } }
+        return;
+      }
+    }
+  }
+  window.addEventListener('popstate', function () {
+    if (skipPop > 0) { skipPop -= 1; return; }
+    var top = layerStack.pop();
+    if (top && top.close) top.close();
+  });
+
+  /* ================= 编辑器 ================= */
+  function paraText(el) {
+    var c = el.cloneNode(true);
+    $$('.ghost', c).forEach(function (n) { n.remove(); });
+    return (c.textContent || '').replace(/\u00a0/g, '').replace(/\s+$/, '');
+  }
+
+  function buildPara(p) {
+    var el = document.createElement('p');
+    el.className = 'para' + (p.ai ? ' is-ai' : '');
+    el.dataset.id = p.id;
+    el.textContent = p.text || '';
+    return el;
+  }
+
+  function renderEditor() {
+    var doc = activeDoc();
+    if (!doc) return;
+    if (!doc.paras.length) doc.paras.push({ id: uid('p'), text: '', ai: false });
+    docTitle.value = doc.title;
+    autoGrowTitle();
+    prose.innerHTML = '';
+    doc.paras.forEach(function (p) { prose.appendChild(buildPara(p)); });
+    syncStats();
+    hideToolbar();
+    closeDrawer();
+    removeGhost();
+    lastAccept = null;
+  }
+
+  function autoGrowTitle() {
+    if (!docTitle || docTitle.tagName !== 'TEXTAREA') return;
+    docTitle.style.height = 'auto';
+    docTitle.style.height = Math.max(34, docTitle.scrollHeight) + 'px';
+  }
+
+  function syncActiveFromDom() {
+    var doc = activeDoc();
+    if (!doc) return;
+    // 把散落的裸文本节点收进段落
+    Array.prototype.slice.call(prose.childNodes).forEach(function (n) {
+      if (n.nodeType === 3 && n.textContent.trim()) {
+        var p = document.createElement('p'); p.className = 'para';
+        prose.insertBefore(p, n); p.appendChild(n);
+      }
+    });
+    var els = Array.prototype.slice.call(prose.children);
+    if (!els.length) {
+      els = [buildPara({ id: uid('p'), text: '', ai: false })];
+      prose.appendChild(els[0]);
+    }
+    doc.paras = els.map(function (el) {
+      el.classList.add('para');
+      if (!el.dataset.id) el.dataset.id = uid('p');
+      return { id: el.dataset.id, text: paraText(el), ai: el.classList.contains('is-ai') };
+    });
+  }
+
+  function syncStats() {
+    var doc = activeDoc();
+    if (!doc) return;
+    var ps = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
+    var chars = 0;
+    ps.forEach(function (p) { chars += textLen(p.text); });
+    statsEl.textContent = ps.length + ' 段 · ' + chars + ' 字';
+    var item = docListEl.querySelector('[data-doc-id="' + doc.id + '"] .doc-count');
+    if (item) item.textContent = ps.length + ' 段';
+    updateStatusBar();
+  }
+  function updateStatusBar() {
+    var doc = activeDoc(); if (!doc) return;
+    var ps = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
+    var chars = 0, aiN = 0, aiChars = 0;
+    ps.forEach(function (p) { var n = textLen(p.text); chars += n; if (p.ai) { aiN++; aiChars += n; } });
+    sbDoc.textContent = doc.title || '未命名';
+    sbDoc.setAttribute('title', doc.title || '未命名');
+    if (mTitle) mTitle.textContent = doc.title || '未命名';
+    var pct = chars ? Math.round(aiChars / chars * 100) : 0;
+    sbAi.textContent = aiN ? ('✦ AI ' + aiN + ' 段 · ' + pct + '%') : '✦ 暂无 AI 写入';
+    sbAi.classList.toggle('is-on', aiN > 0);
+    sbAi.setAttribute('title', aiN ? ('AI 写入 ' + aiN + ' 段 / 共 ' + ps.length + ' 段，占 ' + pct + '% 字数') : '正文里还没有 AI 写入的内容');
+    var o = state.exportOpts;
+    sbExport.textContent = (exFormat === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段');
+    sbTheme.textContent = state.theme === 'dark' ? '暗色' : '亮色';
+  }
+
+  function pushUndo() {
+    var doc = activeDoc();
+    if (!doc) return;
+    undoStack.push({ docId: doc.id, title: doc.title, paras: JSON.parse(JSON.stringify(doc.paras)) });
+    if (undoStack.length > 30) undoStack.shift();
+  }
+  function undo() {
+    var snap = undoStack.pop();
+    if (!snap) return;
+    var doc = docById(snap.docId);
+    if (!doc) return;
+    doc.title = snap.title;
+    doc.paras = snap.paras;
+    if (state.activeId !== snap.docId) state.activeId = snap.docId;
+    renderDocList();
+    renderEditor();
+    toast('已撤销');
+  }
+
+  function placeCaretEnd(el) {
+    var sel = window.getSelection(); if (!sel) return;
+    var r = document.createRange();
+    var last = el.lastChild;
+    if (last && last.nodeType === 3) r.setStart(last, last.textContent.length);
+    else r.selectNodeContents(el);
+    r.collapse(false);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+
+  function paraOf(node) {
+    var el = node && node.nodeType === 3 ? node.parentElement : node;
+    return el && el.closest ? el.closest('.para') : null;
+  }
+
+  /* ---- 选区工具条 ---- */
+  var savedSel = null;
+  function boundaryPara(node, offset, isEnd) {
+    if (!node) return null;
+    if (node.nodeType === 1 && node.classList && node.classList.contains('para')) {
+      // 三击/整段选中时，Chrome 会把结束点落在下一段元素的 (para, 0)：归回上一段
+      if (isEnd && offset === 0) {
+        var prev = node.previousElementSibling;
+        if (prev && prev.classList && prev.classList.contains('para')) return prev;
+      }
+      // 起点落在某段元素末尾：归到下一段
+      if (!isEnd && offset >= node.childNodes.length) {
+        var next = node.nextElementSibling;
+        if (next && next.classList && next.classList.contains('para')) return next;
+      }
+      return node;
+    }
+    var p = paraOf(node);
+    if (p) return p;
+    // 选区边界在 #prose 这类容器上（如选中最后一段到末尾）
+    if (node.childNodes && node.childNodes.length) {
+      var idx = isEnd ? offset - 1 : offset;
+      idx = Math.max(0, Math.min(node.childNodes.length - 1, idx));
+      var child = node.childNodes[idx];
+      if (child) { var cp = paraOf(child); if (cp) return cp; }
+    }
+    return null;
+  }
+  function offsetsInPara(para, range) {
+    var full = paraText(para);
+    var base = document.createRange();
+    base.selectNodeContents(para);
+    var cs = base.cloneRange();
+    try { cs.setEnd(range.startContainer, range.startOffset); } catch (e) {}
+    var ce = base.cloneRange();
+    try { ce.setEnd(range.endContainer, range.endOffset); } catch (e) {}
+    var from = Math.max(0, Math.min(full.length, cs.toString().length));
+    var to = Math.max(0, Math.min(full.length, ce.toString().length));
+    if (to < from) to = from;
+    return { from: from, to: to };
+  }
+  function selectionInsideProse() {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
+    var r = sel.getRangeAt(0);
+    var sp = boundaryPara(r.startContainer, r.startOffset, false);
+    var ep = boundaryPara(r.endContainer, r.endOffset, true);
+    if (!sp || !ep || sp !== ep || !sp.isConnected) return null;
+    var off = offsetsInPara(sp, r);
+    if (off.to <= off.from) return null;
+    return { range: r, para: sp, from: off.from, to: off.to };
+  }
+  function updateToolbar() {
+    var s = selectionInsideProse();
+    if (!s) { savedSel = null; hideToolbar(); return; }
+    var text = paraText(s.para).slice(s.from, s.to);
+    if (!text.trim()) { savedSel = null; hideToolbar(); return; }
+    savedSel = { para: s.para, from: s.from, to: s.to, text: text, range: s.range.cloneRange() };
+    selToolbar.hidden = false;
+    if (isMobile()) { selToolbar.style.left = ''; selToolbar.style.top = ''; return; }
+    var rect = s.range.getBoundingClientRect();
+    var tw = selToolbar.offsetWidth || 220, th = selToolbar.offsetHeight || 38;
+    var left = Math.max(10, Math.min(window.innerWidth - tw - 10, rect.left + rect.width / 2 - tw / 2));
+    var top = rect.bottom + 8;
+    if (top + th > window.innerHeight - 10) top = Math.max(10, rect.top - th - 8);
+    selToolbar.style.left = left + 'px';
+    selToolbar.style.top = top + 'px';
+  }
+  function hideToolbar() { selToolbar.hidden = true; }
+
+  var selTimer = null;
+  document.addEventListener('selectionchange', function () {
+    if (isMobile()) {
+      if (selTimer) clearTimeout(selTimer);
+      selTimer = setTimeout(function () {
+        selTimer = null;
+        if (!drawer.classList.contains('open')) updateToolbar();
+        updateGhostPill();
+      }, 220);
+      return;
+    }
+    if (!drawer.classList.contains('open')) updateToolbar();
+    updateGhostPill();
+  });
+  prose.addEventListener('mouseup', function () { setTimeout(updateToolbar, 0); });
+  prose.addEventListener('keyup', function (e) {
+    if (e.shiftKey || (e.key && e.key.indexOf('Arrow') === 0)) setTimeout(updateToolbar, 0);
+  });
+  function doSelAct(act) {
+    if (act === 'close') { clearSelection(); hideToolbar(); return; }
+    if (!savedSel) return;
+    if (isMobile()) { try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {} }
+    openDrawer(act);
+  }
+  selToolbar.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  var selTouchAt = 0, selTouchAct = null;
+  selToolbar.addEventListener('touchstart', function (e) {
+    var b = e.target.closest('.sel-act, #selClose');
+    if (!b) return;
+    e.preventDefault();
+    selTouchAct = b.id === 'selClose' ? 'close' : b.getAttribute('data-act');
+  }, { passive: false });
+  selToolbar.addEventListener('touchend', function (e) {
+    if (!selTouchAct) return;
+    e.preventDefault();
+    var act = selTouchAct; selTouchAct = null; selTouchAt = Date.now();
+    doSelAct(act);
+  }, { passive: false });
+  selToolbar.addEventListener('click', function (e) {
+    if (Date.now() - selTouchAt < 700) return;
+    var b = e.target.closest('.sel-act');
+    if (!b) { if (e.target.closest('#selClose')) doSelAct('close'); return; }
+    doSelAct(b.getAttribute('data-act'));
+  });
+  function clearSelection() {
+    var sel = window.getSelection();
+    if (sel) sel.removeAllRanges();
+    savedSel = null;
+  }
+
+  /* ---- 候选抽屉 ---- */
+  var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false };
+  function openDrawer(action) {
+    if (!savedSel) return;
+    removeGhost();
+    var sel = savedSel;
+    var cands = candidatesFor(action, sel.text, paraText(sel.para));
+    drawerState = { action: action, cands: cands, idx: 0, sel: sel, touched: false };
+    if (isMobile() && cands.length === 1) { applyCandidate(); return; }
+    drawerTitle.textContent = action + ' · ' + cands.length + ' 个写法';
+    drawerContext.innerHTML = '带入：<b>' + (activeDoc().title || '未命名') + '</b> · 选区 ' + textLen(sel.text) + ' 字';
+    renderCands();
+    var wasOpen = drawer.classList.contains('open');
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    workbench.classList.add('drawer-open');
+    syncScrim();
+    if (!wasOpen) pushLayer('cand', function () { closeDrawer(true); });
+    hideToolbar();
+  }
+  function renderCands() {
+    candList.innerHTML = '';
+    drawerState.cands.forEach(function (c, i) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'cand'; b.dataset.idx = String(i);
+      b.dataset.active = i === drawerState.idx ? 'true' : 'false';
+      var head = document.createElement('span'); head.className = 'cand-head';
+      var idx = document.createElement('span'); idx.className = 'cand-idx'; idx.textContent = String(i + 1);
+      var delta = document.createElement('span'); delta.className = 'cand-delta';
+      var d = textLen(c) - textLen(drawerState.sel.text);
+      delta.textContent = (d >= 0 ? '+' : '') + d + ' 字';
+      head.appendChild(idx); head.appendChild(delta);
+      var txt = document.createElement('span'); txt.className = 'cand-text'; txt.textContent = c;
+      b.appendChild(head); b.appendChild(txt);
+      b.addEventListener('click', function () {
+        if (isMobile()) {
+          if (drawerState.idx === i && drawerState.touched) { applyCandidate(); return; }
+          drawerState.idx = i; drawerState.touched = true;
+          Array.prototype.forEach.call(candList.children, function (c) { c.dataset.active = c === b ? 'true' : 'false'; });
+          return;
+        }
+        drawerState.idx = i; applyCandidate();
+      });
+      candList.appendChild(b);
+    });
+  }
+  function moveCand(d) {
+    var n = drawerState.cands.length; if (!n) return;
+    drawerState.idx = (drawerState.idx + d + n) % n;
+    renderCands();
+    var active = candList.querySelector('[data-active="true"]');
+    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
+  }
+  function closeDrawer(fromPop) {
+    if (!drawer.classList.contains('open')) return;
+    drawer.classList.remove('open', 'dragging');
+    drawer.style.transform = '';
+    drawer.setAttribute('aria-hidden', 'true');
+    workbench.classList.remove('drawer-open');
+    drawerState.touched = false;
+    syncScrim();
+    if (!fromPop) closeLayer('cand');
+    setTimeout(updateToolbar, 0);
+  }
+  function applyCandidate() {
+    var st = drawerState;
+    if (!st.sel || !st.cands.length) return;
+    var el = st.sel.para;
+    if (!el.isConnected) { closeDrawer(); return; }
+    pushUndo();
+    var base = paraText(el);
+    var next = base.slice(0, st.sel.from) + st.cands[st.idx] + base.slice(st.sel.to);
+    el.textContent = next;
+    el.classList.add('is-ai');
+    el.classList.add('cycling');
+    setTimeout(function () { el.classList.remove('cycling'); }, 520);
+    lastAccept = null;
+    closeDrawer();
+    clearSelection();
+    hideToolbar();
+    placeCaretEnd(el);
+    if (isMobile()) {
+      el.classList.add('just-applied');
+      setTimeout(function () { el.classList.remove('just-applied'); }, 1200);
+      try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    }
+    syncActiveFromDom();
+    syncStats();
+    toast('已写入 · ' + (st.action === '续写' ? '接在后面' : '替换了选区'), '撤销', undo);
+  }
+
+  /* ---- AI 补全（主动触发：段尾「✦ 续写」/ ⌘↵） ---- */
+  var ghost = null, lastAccept = null;
+  var ghostPill = $('#ghostPill'), ghostPillTxt = $('#ghostPillTxt'), ghostBar = $('#ghostBar');
+
+  function removeGhost() {
+    if (ghost) {
+      if (ghost.span && ghost.span.parentNode) ghost.span.parentNode.removeChild(ghost.span);
+      if (ghost.timer) clearTimeout(ghost.timer);
+      if (ghost.streamTimer) clearInterval(ghost.streamTimer);
+      ghost = null;
+    }
+    ghostBar.hidden = true;
+    updateGhostPill();
+  }
+
+  function endRectOf(el) {
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var last = null, n;
+    while ((n = walker.nextNode())) { if (n.textContent.length) last = n; }
+    var er = el.getBoundingClientRect();
+    if (!last) return { left: er.left + 36, right: er.left + 36, top: er.top, bottom: er.bottom, height: Math.max(er.height, 30) };
+    var r = document.createRange();
+    r.setStart(last, Math.max(0, last.textContent.length - 1));
+    r.setEnd(last, last.textContent.length);
+    var rect = r.getBoundingClientRect();
+    if (!rect || (!rect.width && !rect.height)) return { left: er.left + 36, right: er.left + 36, top: er.top, bottom: er.bottom, height: Math.max(er.height, 30) };
+    return rect;
+  }
+
+  function placeAfter(rect, box, gap) {
+    var paneR = editorPane.getBoundingClientRect();
+    var w = box.offsetWidth || 90, h = box.offsetHeight || 26;
+    var left = rect.right + gap, below = false;
+    if (left + w > paneR.right - 10) { left = Math.max(paneR.left + 10, paneR.right - w - 10); below = true; }
+    var top = below ? rect.bottom + 4 : rect.top + (rect.height - h) / 2;
+    if (top < paneR.top + 4) top = paneR.top + 4;
+    if (top + h > paneR.bottom - 4) top = Math.max(paneR.top + 4, paneR.bottom - h - 4);
+    box.style.left = Math.round(left) + 'px';
+    box.style.top = Math.round(top) + 'px';
+  }
+
+  var fabTarget = null, fabMute = { el: null, until: 0 };
+  function updateMobileBar() {
+    if (!mDock) return;
+    ghostPill.hidden = true;
+    ghostBar.hidden = true;
+    if (!isMobile()) {
+      mDock.hidden = true; paraFab.hidden = true;
+      document.documentElement.style.setProperty('--dockh', '0px');
+      return;
+    }
+    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden ||
+      drawer.classList.contains('open') || (actionSheet && !actionSheet.hidden) || (sidebar && sidebar.classList.contains('open'));
+    var paneR = editorPane.getBoundingClientRect();
+    var fabPara = null, pendingFab = false;
+    if (!blocked) {
+      if (ghost && ghost.state !== 'ready' && ghost.el && ghost.el.isConnected) { fabPara = ghost.el; pendingFab = true; }
+      else if (!ghost && document.activeElement === prose) {
+        var sn = window.getSelection();
+        var hasSel = sn && sn.rangeCount && !sn.isCollapsed;
+        if (!hasSel) {
+          var cp = caretPara();
+          if (cp && cp.isConnected && paraText(cp).trim().length >= 4 && selToolbar.hidden) {
+            if (!(fabMute.el === cp && Date.now() < fabMute.until)) fabPara = cp;
+          }
+        }
+      }
+    }
+    fabTarget = fabPara;
+    if (fabPara) {
+      var pr = fabPara.getBoundingClientRect();
+      if (pr.bottom < paneR.top + 4 || pr.top > paneR.bottom - 4) { paraFab.hidden = true; }
+      else {
+        var fr = endRectOf(fabPara), size = 44, left, top;
+        if (fr.right + 8 + size <= paneR.right - 4) { left = fr.right + 8; top = fr.top + fr.height / 2 - size / 2; }
+        else { left = paneR.right - size - 8; top = fr.bottom + 6; }
+        if (top + size > paneR.bottom - 6) top = Math.max(paneR.top + 6, paneR.bottom - size - 6);
+        if (top < paneR.top + 6) top = paneR.top + 6;
+        if (left + size > paneR.right - 4) left = paneR.right - size - 4;
+        if (left < paneR.left + 4) left = paneR.left + 4;
+        paraFab.style.left = Math.round(left) + 'px';
+        paraFab.style.top = Math.round(top) + 'px';
+        paraFab.classList.toggle('is-pending', pendingFab);
+        paraFab.setAttribute('aria-label', pendingFab ? '点击取消这次续写' : '续写这一段');
+        paraFab.textContent = pendingFab ? '…' : '✦';
+        paraFab.hidden = false;
+      }
+    } else if (paraFab) { paraFab.hidden = true; }
+
+    var showDock = false, state = 'idle';
+    if (!blocked && selToolbar.hidden) {
+      if (ghost) { showDock = true; state = ghost.state === 'ready' ? 'ready' : 'pending'; }
+      else if (document.activeElement === prose && vp.kb > 120) { showDock = true; state = 'idle'; }
+    }
+    if (showDock) {
+      mDock.hidden = false;
+      mDock.dataset.state = state;
+      dockGhost.classList.toggle('is-pending', state === 'pending');
+      dockGhost.textContent = state === 'pending' ? '✦ 正在写…（点一下取消）' : '✦ 续写这一段';
+    } else { mDock.hidden = true; }
+    document.documentElement.style.setProperty('--dockh', showDock ? '48px' : '0px');
+  }
+
+  function updateGhostPill() {
+    if (!ghostPill) return;
+    if (isMobile()) { updateMobileBar(); return; }
+    if (mDock && !mDock.hidden) { mDock.hidden = true; document.documentElement.style.setProperty('--dockh', '0px'); }
+    if (paraFab && !paraFab.hidden) paraFab.hidden = true;
+    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || drawer.classList.contains('open');
+    var paneR = editorPane.getBoundingClientRect();
+    if (ghost && ghost.state === 'ready') {
+      ghostPill.hidden = true;
+      if (blocked || !ghost.el.isConnected) { ghostBar.hidden = true; return; }
+      var gr = endRectOf(ghost.el);
+      if (gr.bottom < paneR.top + 4 || gr.top > paneR.bottom - 4) { ghostBar.hidden = true; return; }
+      ghostBar.hidden = false;
+      placeAfter(gr, ghostBar, 6);
+      return;
+    }
+    ghostBar.hidden = true;
+    if (blocked) { ghostPill.hidden = true; return; }
+    var anchor = null, pending = !!ghost;
+    if (pending) anchor = ghost.el;
+    else {
+      if (document.activeElement !== prose) { ghostPill.hidden = true; return; }
+      var selNow = window.getSelection();
+      if (selNow && selNow.rangeCount && !selNow.isCollapsed) { ghostPill.hidden = true; return; }
+      anchor = caretPara();
+    }
+    if (!anchor || !anchor.isConnected) { ghostPill.hidden = true; return; }
+    if (!pending && paraText(anchor).trim().length < 4) { ghostPill.hidden = true; return; }
+    var rect = endRectOf(anchor);
+    if (rect.bottom < paneR.top + 4 || rect.top > paneR.bottom - 4) { ghostPill.hidden = true; return; }
+    ghostPill.classList.toggle('is-pending', pending);
+    ghostPill.setAttribute('title', pending ? '点击取消这次续写' : '让 AI 接着这一段写下去（⌘↵）');
+    ghostPillTxt.textContent = pending ? '正在续写…' : '续写';
+    ghostPill.hidden = false;
+    placeAfter(rect, ghostPill, 8);
+  }
+
+  function placeCaretBeforeGhost(el) {
+    var sel = window.getSelection(); if (!sel) return;
+    var r = document.createRange();
+    var g = el.querySelector('.ghost');
+    if (g) r.setStartBefore(g); else { r.selectNodeContents(el); r.collapse(false); }
+    r.collapse(true);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+  function maybePlaceCaret(el) {
+    if (document.activeElement !== prose) return;
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    var r = sel.getRangeAt(0);
+    if (r.startContainer !== el && !el.contains(r.startContainer)) return;
+    placeCaretBeforeGhost(el);
+  }
+
+  function startGhostFlow(el) {
+    if (!el || !el.isConnected) return;
+    var base = paraText(el);
+    if (base.trim().length < 4) { toast('这一段还太短，再写几个字'); return; }
+    removeGhost();
+    lastAccept = null;
+    hideToolbar();
+    var cands = ghostCandidates(base);
+    ghost = { el: el, state: 'pending', base: base, candidates: cands, idx: 0, span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null };
+    updateGhostPill();
+    ghost.timer = setTimeout(function () {
+      if (!ghost) return;
+      ghost.timer = null;
+      if (!el.isConnected || paraText(el) !== base) {
+        removeGhost();
+        toast('这一段的文字变了，补全已取消');
+        return;
+      }
+      var span = document.createElement('span');
+      span.className = 'ghost is-streaming'; span.contentEditable = 'false';
+      var t = document.createElement('span'); t.className = 'ghost-text';
+      var badge = document.createElement('span'); badge.className = 'ghost-badge'; badge.textContent = '1/' + cands.length; badge.hidden = true;
+      span.appendChild(t); span.appendChild(badge);
+      el.appendChild(span);
+      ghost.span = span; ghost.textEl = t; ghost.badgeEl = badge; ghost.state = 'streaming';
+      maybePlaceCaret(el);
+      updateGhostPill();
+      var full = cands[0], i = 0;
+      ghost.streamTimer = setInterval(function () {
+        if (!ghost) return;
+        i = Math.min(full.length, i + 2);
+        t.textContent = full.slice(0, i);
+        maybePlaceCaret(el);
+        if (i >= full.length) {
+          clearInterval(ghost.streamTimer); ghost.streamTimer = null;
+          ghost.state = 'ready';
+          span.classList.remove('is-streaming');
+          badge.hidden = false;
+          maybePlaceCaret(el);
+          updateGhostPill();
+        }
+      }, 34);
+    }, 900 + Math.random() * 700);
+  }
+
+  function cancelGhost() {
+    if (!ghost) return;
+    if (ghost.state === 'ready') { dismissGhost(); return; }
+    removeGhost();
+  }
+
+  function cycleGhost(dir) {
+    if (!ghost || ghost.state !== 'ready') return;
+    var n = ghost.candidates.length;
+    ghost.idx = (ghost.idx + (dir || 1) + n) % n;
+    ghost.textEl.textContent = ghost.candidates[ghost.idx];
+    ghost.badgeEl.textContent = (ghost.idx + 1) + '/' + n;
+    placeCaretBeforeGhost(ghost.el);
+    updateGhostPill();
+  }
+  function dismissGhost() {
+    if (!ghost) return;
+    var el = ghost.el;
+    var wasReady = ghost.state === 'ready';
+    if (isMobile()) { fabMute.el = el; fabMute.until = Date.now() + 3000; }
+    removeGhost();
+    if (wasReady && el.isConnected) placeCaretEnd(el);
+  }
+  function acceptGhost() {
+    if (!ghost || ghost.state !== 'ready') return;
+    var g = ghost;
+    var el = g.el, cands = g.candidates, idx = g.idx, base = g.base;
+    pushUndo();
+    removeGhost();
+    el.textContent = base + cands[idx];
+    el.classList.add('is-ai', 'cycling');
+    setTimeout(function () { el.classList.remove('cycling'); }, 520);
+    placeCaretEnd(el);
+    lastAccept = null;
+    syncActiveFromDom();
+    syncStats();
+    hideToolbar();
+    toast('已补全 · 段落标为 ✦ AI 写入', '撤销', undo);
+  }
+
+  function caretPara() {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    return paraOf(sel.getRangeAt(0).startContainer);
+  }
+
+  /* ---- 编辑器事件 ---- */
+  prose.addEventListener('keydown', function (e) {
+    if (drawer.classList.contains('open')) return;
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      var shift = e.shiftKey;
+      if (ghost && ghost.state === 'ready') { if (shift) cycleGhost(-1); else acceptGhost(); return; }
+      if (ghost) { toast('还在续写，稍等一下'); return; }
+      toast('还没续写呢：点段落末尾的「✦ 续写」，或按 ⌘↵');
+      return;
+    }
+    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      removeGhost();
+      lastAccept = null;
+      var sel = window.getSelection();
+      if (!sel || !sel.rangeCount) return;
+      var r = sel.getRangeAt(0);
+      var para = paraOf(r.startContainer);
+      if (!para) return;
+      r.deleteContents();
+      var tail = document.createRange();
+      tail.setStart(r.startContainer, r.startOffset);
+      tail.setEnd(para, para.childNodes.length);
+      var frag = tail.extractContents();
+      var np = document.createElement('p');
+      np.className = 'para';
+      np.dataset.id = uid('p');
+      np.appendChild(frag);
+      para.after(np);
+      placeCaretEnd(np);
+      if (!paraText(np)) np.textContent = '';
+      syncActiveFromDom();
+      syncStats();
+      hideToolbar();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (ghost) { e.preventDefault(); e.stopPropagation(); cancelGhost(); return; }
+      if (lastAccept) { lastAccept = null; }
+    }
+  });
+
+  prose.addEventListener('input', function () {
+    if (ghost && (ghost.state !== 'pending' || ghost.el === caretPara())) removeGhost();
+    lastAccept = null;
+    undoStack = [];
+    syncActiveFromDom();
+    syncStats();
+    hideToolbar();
+    updateGhostPill();
+  });
+
+  prose.addEventListener('paste', function (e) {
+    e.preventDefault();
+    var txt = ((e.clipboardData || window.clipboardData).getData('text/plain') || '').replace(/\r/g, '');
+    var parts = txt.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!parts.length) return;
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    var range = sel.getRangeAt(0);
+    var para = paraOf(range.startContainer);
+    if (!para) return;
+    removeGhost();
+    range.deleteContents();
+    range.insertNode(document.createTextNode(parts[0]));
+    var cur = para;
+    for (var i = 1; i < parts.length; i++) {
+      var np = document.createElement('p');
+      np.className = 'para'; np.dataset.id = uid('p'); np.textContent = parts[i];
+      cur.after(np); cur = np;
+    }
+    placeCaretEnd(cur);
+    undoStack = [];
+    syncActiveFromDom();
+    syncStats();
+  });
+
+  prose.addEventListener('blur', function () {
+    if (ghost && ghost.state !== 'pending') removeGhost();
+    updateGhostPill();
+  });
+
+  prose.addEventListener('click', function () { setTimeout(updateGhostPill, 0); });
+  prose.addEventListener('touchend', function () { setTimeout(updateGhostPill, 60); setTimeout(updateGhostPill, 320); });
+
+  /* 手机：段落 ✦ 浮标 + 键盘 dock */
+  bindTap(paraFab, function () {
+    if (ghost) { cancelGhost(); return; }
+    var el = (fabTarget && fabTarget.isConnected) ? fabTarget : caretPara();
+    if (!el || !el.isConnected) { toast('先点一下要续写的那一段'); return; }
+    startGhostFlow(el);
+  });
+  bindTap(dockGhost, function () {
+    if (ghost) { cancelGhost(); return; }
+    var el = caretPara();
+    if (!el) { toast('先点一下要续写的那一段'); return; }
+    startGhostFlow(el);
+  });
+  bindTap(dockKb, function () { try { prose.blur(); } catch (e) {} });
+  $$('#dockReady [data-dgb]').forEach(function (b) {
+    bindTap(b, function () {
+      var act = b.getAttribute('data-dgb');
+      if (act === 'accept') acceptGhost();
+      else if (act === 'cycle') cycleGhost(1);
+      else dismissGhost();
+    });
+  });
+
+  /* 主动触发入口：段尾 «✦ 续写» 与 完成后的操作条 */
+  ghostPill.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  ghostPill.addEventListener('click', function () {
+    if (ghost) { cancelGhost(); return; }
+    var el = caretPara();
+    if (!el) { toast('先把光标放进一段正文里'); return; }
+    startGhostFlow(el);
+  });
+  ghostBar.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  ghostBar.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-gb]'); if (!b) return;
+    var act = b.getAttribute('data-gb');
+    if (act === 'accept') acceptGhost();
+    else if (act === 'cycle') cycleGhost(1);
+    else dismissGhost();
+  });
+
+  /* ================= 手机壳层：章节抽屉 / 底部 sheet ================= */
+  function syncScrim() {
+    if (!scrim) return;
+    scrim.classList.toggle('show', isMobile() && drawer.classList.contains('open'));
+  }
+  function openSide() {
+    if (sidebar.classList.contains('open')) return;
+    sidebar.classList.add('open');
+    sideScrim.classList.add('show');
+    updateGhostPill();
+    pushLayer('side', function () { closeSide(true); });
+  }
+  function closeSide(fromPop) {
+    if (!sidebar.classList.contains('open')) return;
+    sidebar.classList.remove('open');
+    sideScrim.classList.remove('show');
+    if (!fromPop) closeLayer('side');
+    updateGhostPill();
+  }
+  function showSheet(opts) {
+    var already = !actionSheet.hidden;
+    actionTitle.textContent = opts.title || '';
+    actionTitle.hidden = !opts.title;
+    actionList.innerHTML = '';
+    (opts.items || []).forEach(function (it) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'action-item' + (it.danger ? ' is-danger' : '');
+      var lab = document.createElement('span'); lab.textContent = it.label; b.appendChild(lab);
+      if (it.sub) { var sub = document.createElement('span'); sub.className = 'action-sub'; sub.textContent = it.sub; b.appendChild(sub); }
+      b.addEventListener('click', function () {
+        hideSheet();
+        if (it.onPick) setTimeout(function () { it.onPick(); }, 70);
+      });
+      actionList.appendChild(b);
+    });
+    actionSheet.hidden = false;
+    if (!already) pushLayer('sheet', function () { hideSheet(true); });
+  }
+  function hideSheet(fromPop) {
+    if (actionSheet.hidden) return;
+    actionSheet.hidden = true;
+    if (!fromPop) closeLayer('sheet');
+  }
+  function openDocActions(id) {
+    var d = docById(id); if (!d) return;
+    showSheet({
+      title: d.title || '无题',
+      items: [
+        { label: '重命名', sub: '改这一章的标题', onPick: function () {
+            closeSide();
+            switchDoc(id);
+            setTimeout(function () {
+              editorPane.scrollTo({ top: 0, behavior: 'smooth' });
+              docTitle.focus();
+              try { docTitle.select(); } catch (e) {}
+            }, 240);
+          } },
+        { label: '删除这一章', sub: '删除后不可恢复', danger: true, onPick: function () {
+            showSheet({
+              title: '删除「' + (d.title || '无题') + '」？',
+              items: [
+                { label: '取消', onPick: function () {} },
+                { label: '删除后不可恢复', sub: '这一步没法撤销', danger: true, onPick: function () {
+                    deleteDoc(id);
+                    closeSide();
+                  } }
+              ]
+            });
+          } }
+      ]
+    });
+  }
+
+  /* ================= 文件树 ================= */
+  function renderDocList() {
+    docListEl.innerHTML = '';
+    state.docs.forEach(function (d) {
+      var li = document.createElement('li');
+      li.className = 'doc-item';
+      li.dataset.docId = d.id;
+      li.setAttribute('aria-current', d.id === state.activeId ? 'true' : 'false');
+      var open = document.createElement('button');
+      open.type = 'button'; open.className = 'doc-open';
+      var g = document.createElement('span'); g.className = 'doc-glyph'; g.setAttribute('aria-hidden', 'true');
+      var label = document.createElement('span'); label.className = 'doc-label'; label.textContent = d.title || '无题';
+      var cnt = document.createElement('span'); cnt.className = 'doc-count';
+      cnt.textContent = d.paras.filter(function (p) { return p.text.trim() !== ''; }).length + ' 段';
+      open.appendChild(g); open.appendChild(label); open.appendChild(cnt);
+      open.addEventListener('click', function () { switchDoc(d.id); });
+      var del = document.createElement('button');
+      del.type = 'button'; del.className = 'doc-del'; del.setAttribute('aria-label', '删除 ' + d.title); del.textContent = '×';
+      del.addEventListener('click', function (e) { e.stopPropagation(); deleteDoc(d.id); });
+      var more = document.createElement('button');
+      more.type = 'button'; more.className = 'doc-more'; more.setAttribute('aria-label', '更多操作 ' + (d.title || ''));
+      more.textContent = '⋯';
+      more.addEventListener('click', function (e) { e.stopPropagation(); openDocActions(d.id); });
+      li.appendChild(open); li.appendChild(more); li.appendChild(del);
+      docListEl.appendChild(li);
+    });
+  }
+  function switchDoc(id) {
+    if (id === state.activeId) return;
+    syncActiveFromDom();
+    state.activeId = id;
+    undoStack = [];
+    hideToolbar(); closeDrawer(); closeSide(); removeGhost(); lastAccept = null;
+    renderDocList();
+    renderEditor();
+  }
+  function deleteDoc(id) {
+    if (state.docs.length <= 1) { toast('至少得留一章'); return; }
+    var idx = state.docs.findIndex(function (d) { return d.id === id; });
+    if (idx < 0) return;
+    state.docs.splice(idx, 1);
+    if (state.activeId === id) {
+      state.activeId = state.docs[Math.max(0, idx - 1)].id;
+      undoStack = [];
+      renderEditor();
+    }
+    renderDocList();
+    toast('已删除一章');
+  }
+  $('#btnNewDoc').addEventListener('click', function () {
+    syncActiveFromDom();
+    var n = state.docs.length + 1;
+    var d = { id: uid('d'), title: '第 ' + n + ' 章 无题', paras: [{ id: uid('p'), text: '', ai: false }] };
+    state.docs.push(d);
+    state.activeId = d.id;
+    undoStack = [];
+    renderDocList();
+    renderEditor();
+    closeSide();
+    docTitle.focus();
+    try { docTitle.select(); } catch (e) {}
+  });
+  docTitle.addEventListener('input', function () {
+    var doc = activeDoc(); if (!doc) return;
+    doc.title = docTitle.value;
+    autoGrowTitle();
+    var label = docListEl.querySelector('[data-doc-id="' + doc.id + '"] .doc-label');
+    if (label) label.textContent = doc.title || '无题';
+    updateStatusBar();
+  });
+
+  /* ================= 梦境（= 抉择模式） ================= */
+  var dream = null;
+  var dreamLayer = $('#dreamLayer');
+  var dreamBody = $('#dreamBody');
+  var stagedBody = $('#stagedBody');
+  var originBody = $('#originBody');
+  var stagedCountEl = $('#stagedCount');
+  var stagedDeltaEl = $('#stagedDelta');
+  var originCountEl = $('#originCount');
+  var dreamStepMeta = $('#dreamStepMeta');
+  var dreamBarMeta = $('#dreamBarMeta');
+  var dreamMergeBtn = $('#dreamMerge');
+  var dreamTitleEl = $('#dreamDocTitle');
+  var stagedDiffSeg = $('#stagedDiffSeg');
+
+  function openDream() {
+    syncActiveFromDom();
+    var doc = activeDoc();
+    if (!doc) return;
+    var paras = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
+    if (!paras.length) { toast('先写两句，再进梦境'); return; }
+    removeGhost(); closeDrawer(); clearSelection(); hideToolbar();
+    var steps = doc.id === 'd1' ? DREAM_STEPS_D1 : genericSteps();
+    dream = {
+      docId: doc.id,
+      steps: steps,
+      stepIdx: 0,
+      history: [],
+      blocks: paras.map(function (p) { return { bid: uid('b'), srcId: p.id, text: p.text, kind: 'orig', ai: !!p.ai }; }),
+      view: 'full',
+      busy: false,
+      tab: 'steps'
+    };
+    dreamTitleEl.textContent = '· ' + doc.title;
+    dreamLayer.dataset.tab = 'steps';
+    if (dreamTabs) $$('#dreamTabs button').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-dtab') === 'steps' ? 'true' : 'false'); });
+    dreamLayer.hidden = false;
+    document.documentElement.setAttribute('data-dream', '1');
+    document.body.style.overflow = 'hidden';
+    renderStaged();
+    renderOrigin();
+    renderDream();
+    pushLayer('dream', function () { closeDream(true); });
+    updateGhostPill();
+  }
+  function closeDream(fromPop) {
+    if (!dream) return;
+    dream = null;
+    dreamLayer.hidden = true;
+    document.documentElement.removeAttribute('data-dream');
+    document.body.style.overflow = '';
+    if (!fromPop) closeLayer('dream');
+    updateGhostPill();
+  }
+  function discardDream() {
+    closeDream();
+    toast('已丢弃暂存稿 · 原文没变');
+  }
+
+  function effectHint(effects) {
+    return effects.map(function (e) {
+      if (e.type === 'add') return '追加 ' + e.texts.length + ' 段';
+      if (e.type === 'replace') return '改写 1 段';
+      if (e.type === 'replaceLast') return '改写末段';
+      if (e.type === 'remove') return '删除 1 段';
+      return '';
+    }).join(' · ');
+  }
+  function visibleBlocks() {
+    return dream.blocks.filter(function (b) { return b.kind !== 'removed'; });
+  }
+  function addedChars() {
+    var n = 0;
+    dream.blocks.forEach(function (b) { if (b.kind === 'added') n += textLen(b.text); });
+    return n;
+  }
+
+  function applyEffects(effects) {
+    effects.forEach(function (e) {
+      if (e.type === 'add') {
+        e.texts.forEach(function (t) {
+          dream.blocks.push({ bid: uid('b'), srcId: null, text: t, kind: 'added', ai: true });
+        });
+      } else if (e.type === 'replace') {
+        var i = dream.blocks.findIndex(function (b) { return b.kind === 'orig' && b.srcId === e.srcId; });
+        if (i >= 0) {
+          dream.blocks[i].kind = 'removed';
+          dream.blocks.splice(i + 1, 0, { bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
+        } else {
+          dream.blocks.push({ bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
+        }
+      } else if (e.type === 'replaceLast') {
+        var idx = -1;
+        for (var k = dream.blocks.length - 1; k >= 0; k--) { if (dream.blocks[k].kind === 'orig') { idx = k; break; } }
+        if (idx >= 0) {
+          dream.blocks[idx].kind = 'removed';
+          dream.blocks.splice(idx + 1, 0, { bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
+        } else {
+          dream.blocks.push({ bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
+        }
+      } else if (e.type === 'remove') {
+        var j = dream.blocks.findIndex(function (b) { return b.kind === 'orig' && b.srcId === e.srcId; });
+        if (j >= 0) dream.blocks[j].kind = 'removed';
+      }
+    });
+  }
+
+  function renderStaged() {
+    if (!dream) return;
+    var diff = dream.view === 'diff';
+    stagedBody.className = 'staged-body' + (diff ? ' diff' : '');
+    Array.prototype.forEach.call(stagedDiffSeg.children, function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-view') === dream.view ? 'true' : 'false');
+    });
+    stagedBody.innerHTML = '';
+    dream.blocks.forEach(function (b) {
+      var row = document.createElement('div');
+      row.className = 'sb k-' + b.kind;
+      var mark = document.createElement('span'); mark.className = 'sb-mark';
+      mark.textContent = b.kind === 'added' ? '+' : (b.kind === 'removed' ? '−' : '');
+      var text = document.createElement('span'); text.className = 'sb-text'; text.textContent = b.text;
+      row.appendChild(mark); row.appendChild(text);
+      stagedBody.appendChild(row);
+    });
+    var vis = visibleBlocks();
+    stagedCountEl.textContent = (diff ? 'diff · ' : '全文 · ') + vis.length + ' 段';
+    stagedDeltaEl.textContent = '+' + addedChars() + ' 字';
+    var barTxt = dream.history.length + ' 步 · 暂存稿 +' + addedChars() + ' 字';
+    dreamBarMeta.textContent = barTxt;
+    if (dreamMBMeta) dreamMBMeta.textContent = barTxt;
+    dreamMergeBtn.disabled = dream.history.length === 0 || dream.busy;
+    if (dreamMMerge) dreamMMerge.disabled = dreamMergeBtn.disabled;
+    if (dreamTabStaged) dreamTabStaged.textContent = ' · ' + vis.length + ' 段';
+    if (dreamTabs && isMobile()) {
+      $$('#dreamTabs button').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-dtab') === (dreamLayer.dataset.tab || 'steps') ? 'true' : 'false'); });
+    }
+  }
+
+  function renderOrigin() {
+    if (!dream) return;
+    var doc = docById(dream.docId);
+    originBody.innerHTML = '';
+    var ps = doc ? doc.paras.filter(function (p) { return p.text.trim() !== ''; }) : [];
+    ps.forEach(function (p) {
+      var el = document.createElement('p'); el.className = 'ob'; el.textContent = p.text;
+      originBody.appendChild(el);
+    });
+    originCountEl.textContent = ps.length + ' 段 · 只读';
+  }
+
+  function renderDream() {
+    if (!dream) return;
+    dreamBody.innerHTML = '';
+
+    var chipText = '已带入：<b>' + ((docById(dream.docId) || {}).title || '') + '</b> · ' + dream.blocks.filter(function (b) { return b.kind === 'orig'; }).length + ' 段。想改就逐项勾选或直接往下推。';
+    var chip = document.createElement('div');
+    chip.className = 'intro-chip';
+    chip.innerHTML = '<span class="star">✦</span><span>' + chipText + '</span>';
+    dreamBody.appendChild(chip);
+
+    if (dream.history.length) {
+      var rail = document.createElement('ul'); rail.className = 'rail';
+      dream.history.forEach(function (h, i) {
+        var li = document.createElement('li');
+        li.innerHTML = '第 ' + (i + 1) + ' 步 · <b></b>';
+        li.querySelector('b').textContent = h.title;
+        rail.appendChild(li);
+      });
+      dreamBody.appendChild(rail);
+    }
+
+    var total = dream.steps.length;
+    dreamStepMeta.textContent = dream.stepIdx >= total ? '已完成' : '第 ' + (dream.stepIdx + 1) + ' 步 / 共 ' + total + ' 步';
+
+    if (dream.busy) {
+      var th = document.createElement('div'); th.className = 'thinking';
+      th.textContent = '正在推演下一步…';
+      dreamBody.appendChild(th);
+      dreamBody.scrollTop = dreamBody.scrollHeight;
+      renderStaged();
+      return;
+    }
+
+    if (dream.stepIdx >= total) {
+      var ex = document.createElement('div'); ex.className = 'exhausted';
+      ex.innerHTML = '<b>这段梦境先到这儿。</b><br>已经写下 ' + dream.history.length + ' 步。左边可以点 <b>diff</b> 看改了哪儿；满意就点「确定合并」，不满意可以「丢弃」。';
+      dreamBody.appendChild(ex);
+      renderStaged();
+      return;
+    }
+
+    var step = dream.steps[dream.stepIdx];
+    var tag = document.createElement('span'); tag.className = 'step-tag';
+    tag.textContent = '第 ' + (dream.stepIdx + 1) + ' 步 · 等你选';
+    dreamBody.appendChild(tag);
+
+    var narr = document.createElement('p'); narr.className = 'step-narr'; narr.textContent = step.narration;
+    dreamBody.appendChild(narr);
+
+    var list = document.createElement('div'); list.className = 'opt-list';
+    step.options.forEach(function (opt, i) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'opt-card';
+      var title = document.createElement('span'); title.className = 'opt-title';
+      var key = document.createElement('span'); key.className = 'opt-key'; key.textContent = String.fromCharCode(65 + i);
+      title.appendChild(key); title.appendChild(document.createTextNode(opt.title));
+      var desc = document.createElement('span'); desc.className = 'opt-desc'; desc.textContent = opt.desc || '';
+      var hint = document.createElement('span'); hint.className = 'opt-hint';
+      hint.textContent = '选了之后：' + effectHint(opt.effects) + '（只写进暂存稿）';
+      b.appendChild(title); b.appendChild(desc); b.appendChild(hint);
+      b.addEventListener('click', function () { chooseOption(opt); });
+      list.appendChild(b);
+    });
+    dreamBody.appendChild(list);
+
+    if (isMobile()) {
+      var toggle = document.createElement('button');
+      toggle.type = 'button'; toggle.className = 'idea-toggle'; toggle.textContent = '＋ 说点别的';
+      var box = document.createElement('div'); box.className = 'idea-mobile'; box.hidden = true;
+      box.innerHTML = '<textarea id="ideaInput" placeholder="例如：让他发现钥匙上有一道新鲜的划痕…"></textarea>' +
+        '<button type="button" class="btn idea-send" id="ideaSend">发送</button>';
+      toggle.addEventListener('click', function () {
+        box.hidden = !box.hidden;
+        toggle.textContent = box.hidden ? '＋ 说点别的' : '－ 收起';
+        if (!box.hidden) { var t0 = $('#ideaInput', box); if (t0) t0.focus(); }
+      });
+      dreamBody.appendChild(toggle); dreamBody.appendChild(box);
+      var mt = $('#ideaInput', box), ms = $('#ideaSend', box);
+      ms.addEventListener('click', function () { submitIdea(mt.value); });
+      mt.addEventListener('keydown', function (e) {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submitIdea(mt.value); }
+      });
+    } else {
+      var idea = document.createElement('div'); idea.className = 'idea-box';
+      idea.innerHTML = '<label for="ideaInput">也可以写下你的想法后提交</label>' +
+        '<div class="idea-row"><textarea id="ideaInput" placeholder="例如：让他发现钥匙上有一道新鲜的划痕…"></textarea>' +
+        '<button type="button" class="idea-send" id="ideaSend">提交</button></div>';
+      dreamBody.appendChild(idea);
+      var ta = $('#ideaInput', idea), send = $('#ideaSend', idea);
+      send.addEventListener('click', function () { submitIdea(ta.value); });
+      ta.addEventListener('keydown', function (e) {
+        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submitIdea(ta.value); }
+      });
+    }
+    renderStaged();
+    dreamBody.scrollTop = dreamBody.scrollHeight;
+  }
+
+  function chooseOption(opt) {
+    if (!dream || dream.busy) return;
+    applyEffects(opt.effects);
+    dream.history.push({ title: opt.title });
+    dream.stepIdx += 1;
+    dream.busy = true;
+    renderDream();
+    stagedBody.scrollTop = stagedBody.scrollHeight;
+    setTimeout(function () {
+      if (!dream) return;
+      dream.busy = false;
+      renderDream();
+    }, 520);
+  }
+  function submitIdea(raw) {
+    if (!dream || dream.busy) return;
+    var idea = (raw || '').trim();
+    if (!idea) { toast('先写一句你的想法'); return; }
+    var text = /[。！？…」』）)]$/.test(idea) ? idea : idea + '。';
+    dream.blocks.push({ bid: uid('b'), srcId: null, text: text, kind: 'added', ai: true });
+    dream.history.push({ title: '你的想法：' + (idea.length > 14 ? idea.slice(0, 14) + '…' : idea) });
+    dream.stepIdx += 1;
+    dream.busy = true;
+    renderDream();
+    stagedBody.scrollTop = stagedBody.scrollHeight;
+    setTimeout(function () {
+      if (!dream) return;
+      dream.busy = false;
+      renderDream();
+    }, 520);
+  }
+
+  function mergeDream() {
+    if (!dream || dream.busy) return;
+    if (!dream.history.length) { toast('还没有可合并的步骤'); return; }
+    var stepsN = dream.history.length;
+    pushUndo();
+    var doc = docById(dream.docId);
+    doc.paras = visibleBlocks().map(function (b) {
+      return { id: b.srcId || uid('p'), text: b.text, ai: b.kind === 'added' ? true : !!b.ai };
+    });
+    if (state.activeId !== dream.docId) {
+      state.activeId = dream.docId;
+      renderDocList();
+    } else {
+      renderDocList();
+    }
+    renderEditor();
+    closeDream();
+    toast('已合并 ' + stepsN + ' 步到正文 · 一条 ⌘Z 可退回', '撤销', undo);
+  }
+
+  stagedDiffSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-view]');
+    if (!b || !dream) return;
+    dream.view = b.getAttribute('data-view');
+    renderStaged();
+  });
+  function requestCloseDream() {
+    if (!dream) return;
+    if (isMobile() && dream.history.length) {
+      showSheet({
+        title: '还有 ' + dream.history.length + ' 步没有合并',
+        items: [
+          { label: '存进提案箱', sub: '以后再回来接着改（后续版本开放）', onPick: function () { closeDream(); toast('已存进提案箱 · 正文没变'); } },
+          { label: '丢弃这次梦境', sub: '步骤清空，正文一个字都不动', danger: true, onPick: function () { discardDream(); } },
+          { label: '继续编辑', onPick: function () {} }
+        ]
+      });
+      return;
+    }
+    closeDream();
+  }
+  $('#dreamExit').addEventListener('click', function () { closeDream(); });
+  if (dreamBack) dreamBack.addEventListener('click', requestCloseDream);
+  $('#dreamDiscard').addEventListener('click', function () { discardDream(); });
+  dreamMergeBtn.addEventListener('click', function () { mergeDream(); });
+  if (dreamMMerge) dreamMMerge.addEventListener('click', function () { mergeDream(); });
+  if (dreamMDiscard) dreamMDiscard.addEventListener('click', function () { discardDream(); });
+  if (dreamTabs) dreamTabs.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-dtab]'); if (!b || !dream) return;
+    dream.tab = b.getAttribute('data-dtab');
+    dreamLayer.dataset.tab = dream.tab;
+    renderStaged();
+  });
+  $('#btnDream').addEventListener('click', openDream);
+
+  /* ================= 导出 ================= */
+  var exportModal = $('#exportModal'), settingsModal = $('#settingsModal');
+  var exFmtSeg = $('#exFmtSeg');
+  var exPreview = $('#exPreview'), exRaw = $('#exRaw'), exFileName = $('#exFileName');
+  var exSheetMeta = $('#exSheetMeta'), exMeta = $('#exMeta'), exWarn = $('#exWarn');
+  var exDownload = $('#exDownload');
+
+  function allParas() {
+    syncActiveFromDom();
+    var doc = activeDoc();
+    if (!doc) return [];
+    return doc.paras.map(function (p) { return p.text.trim() === '' ? '' : p.text; });
+  }
+  function exportParas(doc) {
+    var all = doc.paras.map(function (p) { return p.text.trim() === '' ? '' : p.text; });
+    return state.exportOpts.skipEmpty ? all.filter(function (t) { return t !== ''; }) : all;
+  }
+  function buildExportText(fmt, doc) {
+    var o = state.exportOpts;
+    var ps = exportParas(doc);
+    var body = ps.map(function (p) { return (o.indent && p !== '' ? '\u3000\u3000' : '') + p; }).join(o.blank ? '\n\n' : '\n');
+    if (fmt === 'md') return '# ' + ((doc.title || '').trim() || '未命名') + '\n\n' + body + '\n';
+    return body + '\n';
+  }
+  function syncSwitches() {
+    $$('.switch[data-opt]').forEach(function (sw) {
+      sw.setAttribute('aria-checked', state.exportOpts[sw.getAttribute('data-opt')] ? 'true' : 'false');
+    });
+  }
+  function renderExport() {
+    var doc = activeDoc(); if (!doc) return;
+    var all = allParas();
+    var emptyN = all.filter(function (t) { return t === ''; }).length;
+    var o = state.exportOpts;
+    var ps = o.skipEmpty ? all.filter(function (t) { return t !== ''; }) : all;
+    Array.prototype.forEach.call(exFmtSeg.children, function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-fmt') === exFormat ? 'true' : 'false');
+    });
+    syncSwitches();
+    exPreview.className = 'sheet-body' + (o.indent ? ' indent' : '') + (o.blank ? ' gap' : '');
+    exPreview.innerHTML = '';
+    if (exFormat === 'md') {
+      var h = document.createElement('div'); h.className = 'md-h';
+      h.textContent = '# ' + ((doc.title || '').trim() || '未命名');
+      exPreview.appendChild(h);
+    }
+    if (!ps.length) {
+      var e = document.createElement('p'); e.className = 'p empty'; e.textContent = '正文还是空的，先在左边写两句。';
+      exPreview.appendChild(e);
+    } else {
+      ps.forEach(function (t) {
+        var p = document.createElement('p');
+        if (t === '') { p.className = 'p blank'; }
+        else { p.className = 'p'; p.textContent = t; }
+        exPreview.appendChild(p);
+      });
+    }
+    var warnMd = exFormat === 'md' && !o.blank;
+    exWarn.hidden = !warnMd;
+    if (warnMd) exWarn.textContent = 'Markdown 靠空行分段：关掉「段间空行」后，预览里两段会连成一段，导出到 Markdown 渲染器里也会如此。';
+    var base = ((doc.title || '').trim() || '未命名') + (exFormat === 'md' ? '.md' : '.txt');
+    exFileName.textContent = base;
+    exSheetMeta.textContent = ps.length + ' 段 · 缩进' + (o.indent ? '开' : '关') + ' · 空行' + (o.blank ? '开' : '关') + ' · 空段' + (o.skipEmpty ? '忽略' : '保留') + (emptyN ? '（' + emptyN + '）' : '');
+    exRaw.textContent = buildExportText(exFormat, doc);
+    exDownload.textContent = exFormat === 'md' ? '下载 MD' : '下载 TXT';
+    exMeta.textContent = '导出的内容就是上面预览 · ' + base;
+  }
+  function openExport() {
+    if (!exportModal.hidden) return;
+    syncActiveFromDom();
+    exportModal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    pushLayer('export', function () { closeExport(true); });
+    updateGhostPill();
+    renderExport();
+  }
+  function closeExport(fromPop) {
+    if (exportModal.hidden) return;
+    exportModal.hidden = true;
+    if (settingsModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    if (!fromPop) closeLayer('export');
+    updateGhostPill();
+  }
+  $('#btnExport').addEventListener('click', openExport);
+  $('#btnExportM').addEventListener('click', openExport);
+  sbExport.addEventListener('click', openExport);
+  exFmtSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-fmt]');
+    if (!b) return;
+    exFormat = b.getAttribute('data-fmt');
+    renderExport();
+    updateStatusBar();
+  });
+  $$('.switch[data-opt]').forEach(function (sw) {
+    sw.addEventListener('click', function () {
+      var key = sw.getAttribute('data-opt');
+      state.exportOpts[key] = !state.exportOpts[key];
+      syncSwitches();
+      updateStatusBar();
+      if (!exportModal.hidden) renderExport();
+    });
+  });
+  $$('.opt-row').forEach(function (row) {
+    row.addEventListener('click', function (e) {
+      if (!isMobile() || e.target.closest('.switch')) return;
+      var sw = row.querySelector('.switch[data-opt]');
+      if (sw) sw.click();
+    });
+  });
+  exDownload.addEventListener('click', function () {
+    var doc = activeDoc(); if (!doc) return;
+    var text = buildExportText(exFormat, doc);
+    var name = ((doc.title || '').trim() || '未命名') + (exFormat === 'md' ? '.md' : '.txt');
+    var blob = new Blob([text], { type: exFormat === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    toast('已下载 ' + name);
+  });
+  $('#exCopy').addEventListener('click', function () {
+    var doc = activeDoc(); if (!doc) return;
+    var text = buildExportText(exFormat, doc);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('已复制导出文本'); }, function () { toast('复制失败，展开「看导出的原始文本」手动复制'); });
+    } else {
+      toast('这个环境不支持自动复制，展开「看导出的原始文本」手动复制');
+    }
+  });
+
+  /* ================= 设置 / 主题 ================= */
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+    $('#themeBtn').textContent = state.theme === 'dark' ? '☀' : '☾';
+    $$('#setThemeSeg button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-opt') === state.theme ? 'true' : 'false');
+    });
+    if (typeof updateStatusBar === 'function') updateStatusBar();
+  }
+  function toggleTheme() {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    applyTheme();
+  }
+  $('#themeBtn').addEventListener('click', toggleTheme);
+  sbTheme.addEventListener('click', toggleTheme);
+  $('#setThemeSeg').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-theme-opt]');
+    if (!b) return;
+    state.theme = b.getAttribute('data-theme-opt');
+    applyTheme();
+  });
+  function openSettings() {
+    if (!settingsModal.hidden) return;
+    settingsModal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    syncSwitches();
+    applyTheme();
+    pushLayer('settings', function () { closeSettings(true); });
+    updateGhostPill();
+  }
+  function closeSettings(fromPop) {
+    if (settingsModal.hidden) return;
+    settingsModal.hidden = true;
+    if (exportModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    if (!fromPop) closeLayer('settings');
+    updateGhostPill();
+  }
+  $('#settingsBtn').addEventListener('click', openSettings);
+
+  $$('[data-close]').forEach(function (el) {
+    el.addEventListener('click', function () {
+      var which = el.getAttribute('data-close');
+      if (which === 'export') closeExport();
+      if (which === 'settings') closeSettings();
+    });
+  });
+
+  /* ================= 全局键盘 ================= */
+  document.addEventListener('keydown', function (e) {
+    var mod = e.metaKey || e.ctrlKey;
+
+    if (e.key === 'Escape') {
+      if (!actionSheet.hidden) { hideSheet(); return; }
+      if (!exportModal.hidden) { closeExport(); return; }
+      if (!settingsModal.hidden) { closeSettings(); return; }
+      if (drawer.classList.contains('open')) { closeDrawer(); return; }
+      if (sidebar.classList.contains('open')) { closeSide(); return; }
+      if (ghost) { cancelGhost(); return; }
+      if (!selToolbar.hidden) { clearSelection(); hideToolbar(); return; }
+      if (dream) { closeDream(); return; }
+      return;
+    }
+
+    if (drawer.classList.contains('open')) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); moveCand(1); return; }
+      if (e.key === 'ArrowUp') { e.preventDefault(); moveCand(-1); return; }
+      if (e.key === 'Enter') { e.preventDefault(); applyCandidate(); return; }
+      if (e.key === 'Tab') { e.preventDefault(); moveCand(e.shiftKey ? -1 : 1); return; }
+    }
+
+    if (mod && e.key === '\\') {
+      e.preventDefault();
+      if (drawer.classList.contains('open')) { closeDrawer(); return; }
+      if (savedSel && !selToolbar.hidden) { openDrawer('改写'); return; }
+      toast('先选中一句，再按 ⌘\\ 或点工具条');
+      return;
+    }
+    if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (dream) closeDream(); else openDream(); return; }
+    if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); if (exportModal.hidden) openExport(); else closeExport(); return; }
+    if (mod && e.key === 'Enter') {
+      if (dream) { e.preventDefault(); mergeDream(); return; }
+      if (!exportModal.hidden || !settingsModal.hidden) return;
+      if (!e.shiftKey) {
+        if (ghost && ghost.state === 'ready') { e.preventDefault(); acceptGhost(); return; }
+        if (ghost) { e.preventDefault(); return; }
+        if (document.activeElement === prose) {
+          var cpara = caretPara();
+          if (cpara) { e.preventDefault(); startGhostFlow(cpara); return; }
+        }
+      }
+      return;
+    }
+    if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
+      var ae = document.activeElement;
+      var inField = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+      if (inField) return;
+      if (!dreamLayer.hidden) return;
+      e.preventDefault();
+      undo();
+      return;
+    }
+  });
+
+  $('#docTitle').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); prose.focus(); }
+  });
+
+  /* ================= 手机壳层绑定 ================= */
+  var mMenuBtn = $('#mMenuBtn'), mDreamBtn = $('#mDreamBtn'), mMoreBtn = $('#mMoreBtn');
+  if (mMenuBtn) mMenuBtn.addEventListener('click', function () { if (sidebar.classList.contains('open')) closeSide(); else openSide(); });
+  if (mDreamBtn) mDreamBtn.addEventListener('click', openDream);
+  if (mMoreBtn) mMoreBtn.addEventListener('click', function () {
+    showSheet({
+      title: '更多',
+      items: [
+        { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { openExport(); } },
+        { label: '设置', sub: '主题与导出默认值', onPick: function () { openSettings(); } },
+        { label: '切换主题', sub: '现在是' + (state.theme === 'dark' ? '暗色' : '亮色'), onPick: function () { toggleTheme(); } },
+        { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } }
+      ]
+    });
+  });
+  if (mTitle) mTitle.addEventListener('click', function () {
+    try { editorPane.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    docTitle.focus();
+    try { docTitle.select(); } catch (e) {}
+  });
+  sideScrim.addEventListener('click', function () { closeSide(); });
+  drawerScrim.addEventListener('click', function () { closeDrawer(); });
+  scrim.addEventListener('click', function () { if (drawer.classList.contains('open')) closeDrawer(); });
+  actionScrim.addEventListener('click', function () { hideSheet(); });
+  actionCancel.addEventListener('click', function () { hideSheet(); });
+  bindTap(drawerApplyBtn, function () { applyCandidate(); });
+  $('#drawerClose').addEventListener('click', function () { closeDrawer(); });
+
+  /* 候选 sheet：拖 grabber 下拉关闭 */
+  var dragS = null;
+  drawerGrabber.addEventListener('touchstart', function (e) {
+    if (!isMobile() || !drawer.classList.contains('open')) return;
+    var t = e.touches[0]; if (!t) return;
+    dragS = { y: t.clientY, t: Date.now(), dy: 0 };
+    drawer.classList.add('dragging');
+    drawer.style.transform = 'translateY(0px)';
+  }, { passive: true });
+  drawerGrabber.addEventListener('touchmove', function (e) {
+    if (!dragS) return;
+    var t = e.touches[0]; if (!t) return;
+    dragS.dy = Math.max(0, t.clientY - dragS.y);
+    drawer.style.transform = 'translateY(' + dragS.dy + 'px)';
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  function endDrawerDrag() {
+    if (!dragS) return;
+    var dy = dragS.dy, dt = Math.max(1, Date.now() - dragS.t), v = dy / dt;
+    dragS = null;
+    drawer.classList.remove('dragging');
+    drawer.style.transform = '';
+    if (dy > 80 || v > 0.6) closeDrawer();
+  }
+  drawerGrabber.addEventListener('touchend', endDrawerDrag);
+  drawerGrabber.addEventListener('touchcancel', endDrawerDrag);
+
+  /* 视口 / 软键盘事件 */
+  if (vv) {
+    vv.addEventListener('resize', syncViewport);
+    vv.addEventListener('scroll', function () { if (isMobile()) updateGhostPill(); });
+  }
+  window.addEventListener('orientationchange', function () { setTimeout(syncViewport, 120); });
+  window.addEventListener('focusin', function (e) {
+    if (!isMobile()) return;
+    if (e.target === prose) {
+      var p = caretPara();
+      if (p) {
+        requestAnimationFrame(function () { try { p.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (err) {} });
+        setTimeout(function () {
+          var p2 = caretPara() || p;
+          if (p2 && p2.isConnected) { try { p2.scrollIntoView({ block: 'center' }); } catch (err) {} }
+          syncViewport();
+        }, 320);
+      }
+    }
+    setTimeout(syncViewport, 300);
+  });
+  window.addEventListener('focusout', function () { if (isMobile()) setTimeout(syncViewport, 120); });
+
+  /* ================= 启动 ================= */
+  document.addEventListener('mousedown', function (e) {
+    if (selToolbar.hidden) return;
+    if (e.target.closest('#selToolbar')) return;
+    if (e.target.closest('#prose')) return;
+    hideToolbar();
+  });
+  editorPane.addEventListener('scroll', function () { if (!selToolbar.hidden) updateToolbar(); updateGhostPill(); });
+  window.addEventListener('resize', function () {
+    hideToolbar();
+    if (isMobile()) { if (selTimer) { clearTimeout(selTimer); selTimer = null; } }
+    syncViewport();
+    updateGhostPill();
+  });
+
+  syncViewport();
+  applyTheme();
+  renderDocList();
+  renderEditor();
+  syncSwitches();
+  persistNow();
+  setInterval(persistNow, 800);
+  window.addEventListener('beforeunload', persistNow);
+})();
