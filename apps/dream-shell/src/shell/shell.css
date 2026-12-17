@@ -10,8 +10,8 @@
     --line-soft: #1b2130;
     --hover: rgba(255,255,255,.05);
     --ink: #e9e7e1;
-    --ink-soft: #98a0b0;
-    --ink-faint: #7c8291;
+    --ink-soft: #aab2c2;
+    --ink-faint: #8f97a8;
     --selection: rgba(121,210,196,.28);
     --hard-soft: rgba(240,128,111,.14);
     --shadow-sm: 0 6px 18px rgba(0,0,0,.26);
@@ -195,7 +195,7 @@
   .para:empty::after { content: '写点什么…'; color: var(--ink-faint); pointer-events: none; }
   .para::selection, .para *::selection { background: var(--selection); }
 
-  .ghost { color: var(--ai); opacity: .62; pointer-events: none; user-select: none; }
+  .ghost { color: var(--ai); opacity: .82; pointer-events: none; user-select: none; }
   .ghost-badge {
     display: inline-flex; align-items: center; margin-left: 6px; padding: 0 6px; border-radius: 999px;
     background: var(--ai-soft); color: var(--ai); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -306,7 +306,8 @@
   .drawer-foot { padding: 10px 14px 14px; border-top: 1px solid var(--line-soft); font-size: 11px; line-height: 1.8; color: var(--ink-faint); }
 
   /* ============ 梦境（= 抉择模式） ============ */
-  .dream-layer { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; }
+  /* 底部让出状态条高度：梦境打开时状态条仍可见 */
+  .dream-layer { position: fixed; inset: 0 0 var(--sbh, 0px) 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; }
   .dream-layer[hidden] { display: none; }
   .dream-top { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--line); flex: 0 0 auto; }
   .dream-top .title { display: flex; align-items: center; gap: 8px; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 15px; font-weight: 600; letter-spacing: .02em; }
@@ -343,7 +344,7 @@
   .origin-pane { display: flex; flex-direction: column; min-height: 0; background: var(--editor); overflow: hidden; }
   .origin-pane .pane-head { border-bottom-color: var(--line-soft); }
   .origin-body { flex: 1; overflow: auto; padding: 22px 34px 40px; }
-  .origin-body .ob { margin: 0; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 16px; line-height: 1.95; color: var(--ink-soft); opacity: .62; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .origin-body .ob { margin: 0; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 16px; line-height: 1.95; color: var(--ink-soft); opacity: .88; white-space: pre-wrap; overflow-wrap: anywhere; }
   .origin-body .ob + .ob { margin-top: 10px; }
   .origin-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 5px; font-size: 10px; color: var(--ink-faint); letter-spacing: .04em; }
 
@@ -626,7 +627,8 @@
     .drawer .drawer-apply-btn { min-height: 48px; }
 
     /* —— 梦境：单页三 tab + 固定底栏 —— */
-    .dream-layer { height: var(--vvh, 100dvh); }
+    .dream-layer { height: calc(var(--vvh, 100dvh) - var(--sbh, 0px)); }
+    html[data-kb='1'] .dream-layer { bottom: 0; height: var(--vvh, 100dvh); }
     .dream-top { height: calc(48px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 10px 0 4px; gap: 4px; }
     .dream-top .title { font-size: 14px; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }
     .dream-top .doc, .dream-top .esc { display: none; }
