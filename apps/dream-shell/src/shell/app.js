@@ -7,6 +7,7 @@
  */
 import { initModelSettings, getActiveAdapter, getModelSummary } from './model-settings.ts';
 import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
+import { createIdSeq, healDocumentIds } from './id-seq.ts';
 
 (function () {
   'use strict';
@@ -14,8 +15,10 @@ import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
   /* ================= 工具 ================= */
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var uidN = 0;
-  function uid(p) { uidN += 1; return (p || 'id') + uidN; }
+  // id 序号全局分配器：重载存档时会把已有序号吸收进来（见下方 healDocumentIds），
+  // 避免新 id 与既有 d1 / p1… 相撞。
+  var idSeq = createIdSeq();
+  function uid(p) { return idSeq.next(p); }
   function textLen(s) { return Array.from(String(s).replace(/\s/g, '')).length; }
 
   var toastEl = $('#toast'), toastMsg = $('#toastMsg'), toastAct = $('#toastAct'), toastTimer = null, toastCb = null;
@@ -270,6 +273,9 @@ import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
             return p && typeof p.text === 'string';
           }).map(function (p) { return { id: String(p.id || uid('p')), text: p.text, ai: !!p.ai }; }) };
         });
+        // 先把存档里已有的 id 序号吸收进 idSeq（新 id 不再撞 d1 / p1…），并把重复 / 空 id 去重；
+        // 重复 doc 的后出现者换新 id，activeId 仍指向第一个，与修复前编辑器实际作用的那个一致。
+        healDocumentIds(state.docs, idSeq);
         var hasActive = state.docs.some(function (d) { return d.id === savedWs.activeId; });
         state.activeId = hasActive ? savedWs.activeId : state.docs[0].id;
         if (savedWs.exportOpts) {
