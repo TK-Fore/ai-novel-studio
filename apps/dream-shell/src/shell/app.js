@@ -1850,6 +1850,27 @@
     updateGhostPill();
   });
 
+  /* ================= 桌面侧栏收起（≥1024） ================= */
+  var sideToggle = $('#sideToggle'), LS_SIDE = 'ai-novel-studio:sidebar-collapsed';
+  var sideCollapsed = false;
+  try { sideCollapsed = localStorage.getItem(LS_SIDE) === '1'; } catch (e) {}
+  function applySideCollapsed(v) {
+    sideCollapsed = !!v;
+    workbench.classList.toggle('side-collapsed', sideCollapsed);
+    if (sideToggle) {
+      sideToggle.setAttribute('aria-expanded', sideCollapsed ? 'false' : 'true');
+      sideToggle.setAttribute('aria-label', sideCollapsed ? '展开章节列表' : '收起章节列表');
+      sideToggle.title = sideCollapsed ? '展开章节列表' : '收起章节列表（让正文区更大）';
+    }
+  }
+  if (sideToggle) {
+    applySideCollapsed(sideCollapsed);
+    sideToggle.addEventListener('click', function () {
+      applySideCollapsed(!sideCollapsed);
+      try { localStorage.setItem(LS_SIDE, sideCollapsed ? '1' : '0'); } catch (e) {}
+    });
+  }
+
   syncViewport();
   applyTheme();
   renderDocList();

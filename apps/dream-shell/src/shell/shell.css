@@ -124,6 +124,18 @@
     .workbench .drawer { position: relative; inset: auto; width: 336px; transform: none; transition: none; box-shadow: none; border-left-color: transparent; }
     .workbench.drawer-open .drawer { border-left-color: var(--line); }
   }
+  /* 桌面端（≥1024）章节栏可收起：正文区占满剩余宽度 */
+  @media (min-width: 1024px) {
+    .workbench.side-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+    .workbench.side-collapsed .sidebar { padding-left: 0; padding-right: 0; border-right-width: 0; overflow: hidden; visibility: hidden; }
+  }
+  /* ≥1240 抽屉占栅格第三列（<1240 是覆盖式浮层），收起侧栏时只留抽屉一列 */
+  @media (min-width: 1240px) {
+    .workbench.side-collapsed { grid-template-columns: 0 minmax(0, 1fr) 0px; }
+    .workbench.side-collapsed.drawer-open { grid-template-columns: 0 minmax(0, 1fr) 336px; }
+  }
+  .side-toggle { display: none; }
+  @media (min-width: 1024px) { .side-toggle { display: inline-flex; } }
   .drawer-scrim { display: none; }
   @media (max-width: 1239px) {
     .workbench.drawer-open .drawer-scrim { display: block; position: absolute; inset: 0; z-index: 24; background: var(--backdrop); opacity: .32; }
@@ -151,8 +163,8 @@
   .side-note b { color: var(--ink-soft); font-weight: 500; }
 
   .editor-pane { position: relative; background: var(--editor); overflow: auto; min-width: 0; }
-  /* 正文栏：桌面按视口放宽（原 760px 在 1440+ 会显得空），行宽控制在约 40–48 字 */
-  .editor-inner { max-width: 860px; margin: 0 auto; padding: 48px 48px 104px; }
+  /* 正文栏：不设最大宽度，铺满编辑区；左右留白随视口弹性伸缩 */
+  .editor-inner { max-width: none; width: 100%; margin: 0 auto; padding: 44px clamp(24px, 3vw, 64px) 104px; }
   .doc-title {
     display: block; width: 100%; margin: 0 0 26px; padding: 0 0 6px; border: 0; border-bottom: 1px solid transparent; background: transparent; outline: 0;
     resize: none; overflow: hidden;
@@ -168,9 +180,8 @@
     font-size: 17.5px; line-height: 1.95; letter-spacing: .01em; color: var(--ink);
   }
   .para { position: relative; margin: 0; padding: 3px 30px 3px 36px; counter-increment: para; white-space: pre-wrap; overflow-wrap: anywhere; }
-  /* 超宽桌面：正文栏再放宽一档，字号随之 +0.5px，保持约 46 字/行 */
+  /* 超宽桌面：字号 +0.5px，正文栏仍铺满 */
   @media (min-width: 1600px) {
-    .editor-inner { max-width: 980px; padding: 56px 56px 112px; }
     .prose { font-size: 18px; }
   }
   .para + .para { margin-top: 7px; }
