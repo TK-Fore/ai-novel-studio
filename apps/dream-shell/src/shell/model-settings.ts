@@ -441,6 +441,18 @@ function renderForm(): void {
   nameInput.value = editing?.name ?? '';
   grid.appendChild(field('显示名称', nameInput, { errId: 'msPfNameErr' }));
 
+  // 显示名称默认跟随 Provider ID（输入 ID 时同步刷进名称框；清空 ID 也会清空名称）。
+  // 一旦用户自己输入 / 粘贴 / 删除了名称，nameEdited 置真，之后改 ID 不再覆盖手改的名字。
+  // 编辑已有提供商时名称早已定好（且 ID 是 readOnly），直接视为已手动命名。
+  let nameEdited = Boolean(editing && editing.name);
+  idInput.addEventListener('input', () => {
+    if (nameEdited) return;
+    nameInput.value = idInput.value;
+  });
+  nameInput.addEventListener('input', () => {
+    nameEdited = true;
+  });
+
   /* ---- API 地址 ---- */
   const baseInput = make('input', 'ms-input');
   baseInput.id = 'msPfBase';
