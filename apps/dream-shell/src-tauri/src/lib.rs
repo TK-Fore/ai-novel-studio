@@ -1,0 +1,97 @@
+//! Tauri 2 桌面端入口：注册插件、打开本地 SQLite、暴露语义化命令。
+//!
+//! 命令是「语义化 invoke」而非通用 SQL 透传：前端通过 WorkspacePort（tauri-store.ts）调用，
+//! 与浏览器版 LocalStorageStore 同接口，未来替换存储不影响 UI。
+
+mod db;
+
+use db::{Database, LegacyImportInput, ModelSelection, ProviderConfig, WorkspaceSnapshot};
+use std::sync::Mutex;
+use tauri::{Manager, State};
+
+/// 全局数据库句柄（Connection 非 Sync，用 Mutex 包裹供 Tauri State 共享）。
+pub struct AppDb(pub Mutex<Database>);
+
+fn db_err(e: impl std::fmt::Display) -> String {
+    format!("数据库错误：{e}")
+}
+
+fn lock_err() -> String {
+    "数据库正忙，请稍后重试".to_string()
+}
+
+#[tauri::command]
+fn workspace_load(db: State<'_, AppDb>) -> Result<Option<WorkspaceSnapshot>, String> {
+    let guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.workspace_load().map_err(db_err)
+}
+
+#[tauri::command]
+fn workspace_save(db: State<'_, AppDb>, snapshot: WorkspaceSnapshot) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.workspace_save(&snapshot).map_err(db_err)
+}
+
+#[tauri::command]
+fn providers_list(db: State<'_, AppDb>) -> Result<Vec<ProviderConfig>, String> {
+    let guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.providers_list().map_err(db_err)
+}
+
+#[tauri::command]
+fn providers_save(db: State<'_, AppDb>, list: Vec<ProviderConfig>) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.providers_save(&list).map_err(db_err)
+}
+
+#[tauri::command]
+fn selection_get(db: State<'_, AppDb>) -> Result<ModelSelection, String> {
+    let guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.selection_get().map_err(db_err)
+}
+
+#[tauri::command]
+fn selection_set(db: State<'_, AppDb>, selection: ModelSelection) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.selection_set(&selection).map_err(db_err)
+}
+
+#[tauri::command]
+fn legacy_import(
+    db: State<'_, AppDb>,
+    raw: LegacyImportInput,
+) -> Result<Option<WorkspaceSnapshot>, String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.legacy_import(&raw).map_err(db_err)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        // plugin-http：走 Rust 网络栈绕开 WebView CORS；其 fetch 支持流式响应体，
+        // 前端把它作为 fetchImpl 注入 Ollama / BYOK 适配器（见 desktop-fetch.ts）。
+        .plugin(tauri_plugin_http::init())
+        .setup(|app| {
+            let dir = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| format!("无法获取应用数据目录：{e}"))?;
+            std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建应用数据目录：{e}"))?;
+            let db_path = dir.join("workspace.sqlite3");
+            let database =
+                Database::open(&db_path).map_err(|e| format!("无法打开本地数据库：{e}"))?;
+            app.manage(AppDb(Mutex::new(database)));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            workspace_load,
+            workspace_save,
+            providers_list,
+            providers_save,
+            selection_get,
+            selection_set,
+            legacy_import
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}
