@@ -2,26 +2,27 @@
  * 样式来源：设计原型《双模式工作台_全交互》；语义 token 双主题，断点 L/M/S/XS。 */
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --bg: #0b0e14;
-    --panel: #11151d;
-    --editor: #141922;
-    --raised: #1a202c;
-    --line: #232a38;
-    --line-soft: #1b2130;
-    --hover: rgba(255,255,255,.05);
-    --ink: #e9e7e1;
-    --ink-soft: #aab2c2;
-    --ink-faint: #8f97a8;
-    --selection: rgba(121,210,196,.28);
-    --hard-soft: rgba(240,128,111,.14);
-    --shadow-sm: 0 6px 18px rgba(0,0,0,.26);
-    --brand: #79d2c4;
+    /* 石墨靛 Graphite Indigo：面按 1.12/1.14/1.18 阶梯抬升，边线 1.55，正文 13.15:1 */
+    --bg: #0d1016;
+    --panel: #171c27;
+    --editor: #202733;
+    --raised: #2a3341;
+    --line: #333d4d;
+    --line-soft: #242c39;
+    --hover: rgba(255,255,255,.06);
+    --ink: #f1f0eb;
+    --ink-soft: #c1c9d6;
+    --ink-faint: #9ba4b6;
+    --selection: rgba(127,216,201,.30);
+    --hard-soft: rgba(245,134,111,.14);
+    --shadow-sm: 0 6px 18px rgba(0,0,0,.30);
+    --brand: #7fd8c9;
     --brand-ink: #08171a;
-    --brand-soft: rgba(121,210,196,.13);
-    --ai: #b4a4ee;
-    --ai-soft: rgba(180,164,238,.14);
-    --warn: #e2a659;
-    --hard: #f0806f;
+    --brand-soft: rgba(127,216,201,.14);
+    --ai: #bcaef8;
+    --ai-soft: rgba(188,174,248,.15);
+    --warn: #e9af62;
+    --hard: #f5866f;
     --shadow: 0 18px 44px rgba(0,0,0,.45);
     --backdrop: rgba(4,6,10,.62);
   }
@@ -31,12 +32,12 @@
     --panel: #fbfaf6;
     --editor: #fffefb;
     --raised: #ffffff;
-    --line: #e7e2d6;
+    --line: #ded7c6;
     --line-soft: #f0ebe0;
     --hover: rgba(43,36,20,.045);
     --ink: #23211d;
-    --ink-soft: #6d6a61;
-    --ink-faint: #78756b;
+    --ink-soft: #514e45;
+    --ink-faint: #6d6960;
     --selection: rgba(42,106,99,.16);
     --hard-soft: #f7e6e2;
     --shadow-sm: 0 6px 18px rgba(40,32,15,.10);
@@ -45,7 +46,7 @@
     --brand-soft: #e4f0ee;
     --ai: #6b5aa8;
     --ai-soft: #efecf9;
-    --warn: #b0701a;
+    --warn: #8d5a0c;
     --hard: #bd3a2b;
     --shadow: 0 18px 44px rgba(40,32,15,.14);
     --backdrop: rgba(32,27,16,.38);
