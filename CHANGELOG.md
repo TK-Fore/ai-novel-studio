@@ -21,6 +21,10 @@
 - 数据层接口与迁移（v0.2 第三波）：新增 `WorkspacePort` 接口与 `LocalStorageStore`（沿用全部 9 个历史存储键，行为与 v0.1 一致）、`buildLegacySnapshot/applyLegacySnapshot` 纯函数（供 SQLite 迁移归档）、`SecretVaultPort` + `MemoryVault`（密钥仅会话内存）；新增 12 条单测（21 文件 / 343 用例全绿）
 - Tauri 2 桌面 App 与 SQLite 本地库（v0.2 第四波）：`apps/dream-shell/src-tauri/` 桌面壳（Rust，identifier `com.ainovelstudio.desktop`，最小权限 capabilities + CSP）；rusqlite（bundled）本地 SQLite 库 `workspace.sqlite3` 存作品 / 章节 / 段落 / 模型提供商配置 / 当前模型选择 / 迁移归档，`workspace_save` 单事务整树保存，启动以 SQLite 为权威来源，首次启动自动迁移并归档浏览器旧数据；TS 侧 `TauriWorkspaceStore` 实现同一 `WorkspacePort`，`main.js` 启动引导 + `persistNow` 异步落库；桌面网络请求走 `plugin-http`（Rust 网络栈、支持流式响应体）绕开 CORS，Ollama 与外部 BYOK 模型在 App 内均可用；新增 Rust 8 条单测，`cargo test` 全绿
 
+- 修复重启后新建章节时两章同时被选中：id 序号计数器每次启动从 0 开始，已有的 `d1` / `d2`（以及首次启动的默认示例章节）未同步进计数器，新建章节再次拿到 `d1` 与第一章撞 id（`activeId='d1'` 两项同时高亮，且编辑器实际读写第一章）。新增 `shell/id-seq.ts`（`createIdSeq` / `healDocumentIds`）：加载存档（浏览器 localStorage 与桌面 SQLite 共用路径）及首次启动默认文档均先把已有章节 / 段落 id 的序号吸收进分配器，再把旧存档里已重复或为空的 id 自动重分配，并对悬空的 `activeId` 兜底回退首章；新增 10 条 id-seq 单测
+- 章节回收站：删除章节改为移入回收站（可随时恢复），不再直接销毁；侧栏底部新增「回收站（数量）」入口与弹窗，列出标题、移入时间、段数，支持恢复（按删除前位置插回并切换到该章）与彻底删除；仅回收站内「彻底删除 / 清空回收站」并二次确认后才真正删除；删除后 toast 提供「撤销」。数据模型新增 `WorkspaceSnapshot.trash`（`deletedAt` / `origIndex`），浏览器 localStorage 与桌面 SQLite 双侧持久化；SQLite schema 升至 v2，新增 `trash_chapters` / `trash_paragraphs` 表（`CREATE TABLE IF NOT EXISTS`，旧库打开自动升级，旧快照缺 `trash` 字段按空处理）；`deleteDoc` 等纯逻辑抽到 `shell/trash.ts`（8 条单测），Rust 新增 4 条单测（含带回收站往返、旧 JSON 兼容、v1 老库升级）。另将操作确认条 `action-sheet` 的层级提到弹窗之上（`z-index` 90），保证回收站弹窗内的彻底删除 / 清空确认可正常点击
+- 模型设置：新增自定义模型提供商时，输入 Provider ID 会自动同步到「显示名称」；手动修改过显示名称后不再被后续 ID 输入覆盖（编辑已有提供商时视为已手动命名）
+
 ## v0.1.0 — 2026-12-17
 
 初版发布：把「双模式创作工作台」落地为可构建、可部署的 Web 外壳。
