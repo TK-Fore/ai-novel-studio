@@ -51,6 +51,32 @@ describe('healDocumentIds', () => {
     expect(newParaId).toBe('p5');
   });
 
+  it('回归：首次启动的硬编码默认文档（d1/d2 + p1..p5）同样不撞号', () => {
+    const docs: Doc[] = [
+      { id: 'd1', paras: [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }] },
+      { id: 'd2', paras: [{ id: 'p4' }, { id: 'p5' }] },
+    ];
+    const seq = createIdSeq();
+
+    expect(healDocumentIds(docs, seq)).toBe(0);
+    expect(seq.next('d')).toBe('d6'); // 已吸收 p5，序号顶到 5，再自增得 6
+    expect(seq.next('p')).toBe('p7');
+  });
+
+  it('对已 heal 的文档再调用一次是幂等的：返回 0 且 id 不变', () => {
+    const docs: Doc[] = [
+      { id: 'd1', paras: [{ id: 'p1' }, { id: 'p2' }] },
+      { id: 'd1', paras: [{ id: 'p1' }] },
+    ];
+    const seq = createIdSeq();
+
+    expect(healDocumentIds(docs, seq)).toBe(2); // 重复的 d1 与 p1 各重分配一次
+    const snapshot = JSON.stringify(docs);
+
+    expect(healDocumentIds(docs, seq)).toBe(0);
+    expect(JSON.stringify(docs)).toBe(snapshot);
+  });
+
   it('重复的章节 id 去重：保留第一个，后出现者换新 id，顺序不变', () => {
     const docs: Doc[] = [
       { id: 'd1', paras: [{ id: 'p1' }] },

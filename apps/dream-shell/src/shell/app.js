@@ -273,9 +273,6 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
             return p && typeof p.text === 'string';
           }).map(function (p) { return { id: String(p.id || uid('p')), text: p.text, ai: !!p.ai }; }) };
         });
-        // 先把存档里已有的 id 序号吸收进 idSeq（新 id 不再撞 d1 / p1…），并把重复 / 空 id 去重；
-        // 重复 doc 的后出现者换新 id，activeId 仍指向第一个，与修复前编辑器实际作用的那个一致。
-        healDocumentIds(state.docs, idSeq);
         var hasActive = state.docs.some(function (d) { return d.id === savedWs.activeId; });
         state.activeId = hasActive ? savedWs.activeId : state.docs[0].id;
         if (savedWs.exportOpts) {
@@ -286,6 +283,9 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
       }
     }
   } catch (e) {}
+  // 加载存档或首次启动的默认文档都先吸收既有 id 序号并去重（对已 heal 的存档幂等）：
+  // 新 id 不再撞 d1 / p1…；重复 doc 的后出现者换新 id，activeId 仍指向第一个。
+  healDocumentIds(state.docs, idSeq);
   var lastSavedSnap = '';
   function persistNow() {
     try {
