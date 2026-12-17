@@ -157,8 +157,10 @@ describe('A · 不可变性：deepFreeze 入参后调用不得改写原对象', 
 
   it('A8 toPlainText 对冻结文档只读不抛', () => {
     const doc = deepFreeze(makeDoc());
+    // 快照取自同一份文档：makeDoc() 每次调用都会刷新 updatedAt，跨调用比较会偶发不等
+    const before = JSON.stringify(doc);
     expect(toPlainText(doc)).toBe('甲\n乙\n丙');
-    expect(JSON.stringify(doc)).toBe(JSON.stringify(makeDoc()));
+    expect(JSON.stringify(doc)).toBe(before);
   });
 
   it('A9 createDocument 不改写 partial（冻结 partial 亦可调用）', () => {
