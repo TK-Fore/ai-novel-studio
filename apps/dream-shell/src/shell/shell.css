@@ -151,7 +151,8 @@
   .side-note b { color: var(--ink-soft); font-weight: 500; }
 
   .editor-pane { position: relative; background: var(--editor); overflow: auto; min-width: 0; }
-  .editor-inner { max-width: 760px; margin: 0 auto; padding: 44px 46px 104px; }
+  /* 正文栏：桌面按视口放宽（原 760px 在 1440+ 会显得空），行宽控制在约 40–48 字 */
+  .editor-inner { max-width: 860px; margin: 0 auto; padding: 48px 48px 104px; }
   .doc-title {
     display: block; width: 100%; margin: 0 0 26px; padding: 0 0 6px; border: 0; border-bottom: 1px solid transparent; background: transparent; outline: 0;
     resize: none; overflow: hidden;
@@ -167,6 +168,11 @@
     font-size: 17.5px; line-height: 1.95; letter-spacing: .01em; color: var(--ink);
   }
   .para { position: relative; margin: 0; padding: 3px 30px 3px 36px; counter-increment: para; white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* 超宽桌面：正文栏再放宽一档，字号随之 +0.5px，保持约 46 字/行 */
+  @media (min-width: 1600px) {
+    .editor-inner { max-width: 980px; padding: 56px 56px 112px; }
+    .prose { font-size: 18px; }
+  }
   .para + .para { margin-top: 7px; }
   .para::before {
     content: counter(para); position: absolute; left: 0; top: 3px; width: 22px; text-align: right;
