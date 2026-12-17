@@ -98,8 +98,14 @@
     <span class="sb-item" id="stats">0 段 · 0 字</span>
     <span class="sb-item sb-saved" title="作品与设置自动保存在本机浏览器（localStorage），不联网、不上传"><i class="sb-dot"></i>已自动保存</span>
   </div>
-  <div class="sb-group">
+  <div class="sb-group sb-group-right">
     <span class="sb-item sb-ai" id="sbAi">✦ 暂无 AI 写入</span>
+    <button type="button" class="sb-item sb-model" id="sbModel" title="当前模型（点击打开设置）">离线模板</button>
+    <span class="sb-fs" role="group" aria-label="正文字号">
+      <button type="button" class="sb-item sb-fs-btn" id="fsDec" aria-label="减小正文字号" title="减小字号">A−</button>
+      <button type="button" class="sb-item sb-fs-val" id="fsVal" aria-label="恢复默认字号" title="点击恢复默认字号">17.5</button>
+      <button type="button" class="sb-item sb-fs-btn" id="fsInc" aria-label="增大正文字号" title="增大字号">A+</button>
+    </span>
     <button type="button" class="sb-item" id="sbExport" title="导出格式与排版设置（⌘E）">TXT · 缩进 · 空行</button>
     <button type="button" class="sb-item" id="sbTheme" title="切换主题">石墨靛</button>
     <span class="sb-item sb-proto" title="v0.1 初版">v0.1</span>
@@ -276,6 +282,29 @@
       <button type="button" class="icon-btn" data-close="settings" aria-label="关闭设置">×</button>
     </header>
     <div class="modal-body">
+      <section class="set-section" aria-labelledby="msCurrentTitle">
+        <h3 id="msCurrentTitle">当前模型</h3>
+        <div class="ms-field">
+          <label class="ms-label" for="msPicker">模型</label>
+          <select id="msPicker" class="ms-input"></select>
+        </div>
+        <div class="ms-field" id="msManualField" hidden>
+          <label class="ms-label" for="msModelId">模型 ID</label>
+          <input id="msModelId" class="ms-input" list="msModelList" placeholder="模型 ID（可从目录选，也可直接输入）" autocomplete="off" spellcheck="false" />
+          <datalist id="msModelList"></datalist>
+          <p class="ms-hint">目录外的模型 ID 也可以直接输入并发送；上方「模型」下拉已列出全部提供商的所有模型。</p>
+        </div>
+        <p class="ms-status" id="msStatus" role="status">当前生效：离线模板（非 AI 生成）</p>
+      </section>
+      <section class="set-section" aria-labelledby="msProvidersTitle">
+        <div class="ms-sec-head">
+          <h3 id="msProvidersTitle">模型提供商</h3>
+          <span class="ms-count" id="msProviderCount">0 个</span>
+        </div>
+        <ul class="ms-provider-list" id="msProviderList"></ul>
+        <button type="button" class="ms-add" id="msAddProvider">＋ 添加自定义模型提供商</button>
+        <div class="ms-form-wrap" id="msFormWrap" hidden></div>
+      </section>
       <section class="set-section">
         <h3>主题</h3>
         <div class="theme-grid" id="themeGrid" role="group" aria-label="主题">
@@ -292,7 +321,7 @@
           <button type="button" class="theme-card" data-theme-opt="contrast" aria-pressed="false">
             <span class="tc-swatch" aria-hidden="true"><i style="background:#000000"></i><i style="background:#1c1c22"></i><i style="background:#ffffff"></i></span>
             <span class="tc-name">高对比</span>
-            <span class="tc-desc">暗色 · 纯黑强对比</span>
+            <span class="tc-desc">暗色 · 强对比</span>
           </button>
           <button type="button" class="theme-card" data-theme-opt="paper" aria-pressed="false">
             <span class="tc-swatch" aria-hidden="true"><i style="background:#f4f2ec"></i><i style="background:#fffefb"></i><i style="background:#23211d"></i></span>
@@ -302,7 +331,7 @@
           <button type="button" class="theme-card" data-theme-opt="day" aria-pressed="false">
             <span class="tc-swatch" aria-hidden="true"><i style="background:#f1f3f5"></i><i style="background:#ffffff"></i><i style="background:#1a1e24"></i></span>
             <span class="tc-name">素白</span>
-            <span class="tc-desc">明色 · 冷中性白</span>
+            <span class="tc-desc">明色 · 冷白</span>
           </button>
         </div>
       </section>
@@ -312,7 +341,7 @@
           <div class="opt-row">
             <div>
               <div class="t">首行缩进 2 字符</div>
-              <div class="d">导出时每段开头直接写入两个全角空格（　　）；连按 Enter 留下的空段（没有字的段）导出时忽略</div>
+              <div class="d">导出时每段开头直接写入两个全角空格；连按 Enter 留下的空段（没有字的段）导出时忽略</div>
             </div>
             <button type="button" class="switch" data-opt="indent" role="switch" aria-checked="true" aria-label="首行缩进 2 字符"><span></span></button>
           </div>

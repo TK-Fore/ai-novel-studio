@@ -2,7 +2,11 @@
  * 行为来源：设计原型《双模式工作台_全交互》；单文件自包含，不依赖框架与网络。
  * 段落编辑（一段一行 / Enter 才开新段）· 段尾主动续写 ghost · 选中工具条
  * · 梦境（抉择）暂存稿与确定合并 · 导出 TXT/Markdown 排版 · 移动端抽屉/底栏/软键盘。
+ * 模型：设置里的「当前模型 / 模型提供商」（model-settings）可接入真实接口；
+ * 未配置或调用失败时自动退回本文件内的离线模板脚本。
  */
+import { initModelSettings, getActiveAdapter, getModelSummary } from './model-settings.ts';
+
 (function () {
   'use strict';
 
@@ -289,7 +293,8 @@
 
   /* ================= DOM 引用 ================= */
   var prose = $('#prose'), docTitle = $('#docTitle'), statsEl = $('#stats');
-  var sbDoc = $('#sbDoc'), sbAi = $('#sbAi'), sbExport = $('#sbExport'), sbTheme = $('#sbTheme');
+  var sbDoc = $('#sbDoc'), sbAi = $('#sbAi'), sbExport = $('#sbExport'), sbTheme = $('#sbTheme'), sbModel = $('#sbModel');
+  var fsDec = $('#fsDec'), fsVal = $('#fsVal'), fsInc = $('#fsInc');
   var editorPane = $('#editorPane'), drawer = $('#drawer'), candList = $('#candList');
   var drawerTitle = $('#drawerTitle'), drawerContext = $('#drawerContext');
   var selToolbar = $('#selToolbar');
@@ -435,6 +440,13 @@
     sbExport.textContent = (exFormat === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段');
     sbTheme.textContent = themeInfo(state.theme).name;
     sbTheme.setAttribute('title', '切换主题（当前：' + themeInfo(state.theme).name + '）');
+  }
+  function updateModelIndicator() {
+    if (!sbModel) return;
+    var s = getModelSummary();
+    sbModel.textContent = s.text;
+    sbModel.title = s.detail + '（点击打开设置）';
+    sbModel.className = 'sb-item sb-model' + (s.tone === 'live' ? ' is-live' : s.tone === 'warn' ? ' is-warn' : '');
   }
 
   function pushUndo() {
@@ -592,17 +604,39 @@
   }
 
   /* ---- 候选抽屉 ---- */
-  var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false };
-  function openDrawer(action) {
-    if (!savedSel) return;
-    removeGhost();
-    var sel = savedSel;
-    var cands = candidatesFor(action, sel.text, paraText(sel.para));
-    drawerState = { action: action, cands: cands, idx: 0, sel: sel, touched: false };
-    if (isMobile() && cands.length === 1) { applyCandidate(); return; }
-    drawerTitle.textContent = action + ' · ' + cands.length + ' 个写法';
-    drawerContext.innerHTML = '带入：<b>' + (activeDoc().title || '未命名') + '</b> · 选区 ' + textLen(sel.text) + ' 字';
-    renderCands();
+  var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false, loading: false, live: false, adapter: null };
+  var drawerSeq = 0;
+
+  function shortErr(err) {
+    var m = err && err.message ? String(err.message) : String(err);
+    return m.length > 72 ? m.slice(0, 72) + '…' : m;
+  }
+  function candidateRequest(action, selText, paraFull, n) {
+    var sys = '你是中文小说写作助手。只输出候选正文，不要解释，不要输出多余内容。';
+    var ask;
+    if (action === '续写') {
+      ask = '请紧接下面这段小说继续往下写，给出 ' + n + ' 个不同的续写版本。每个版本只写续写部分（不要重复原文），单独一行，以「1. 」「2. 」开头，行内不要换行。\n\n原文：\n' + paraFull;
+    } else {
+      ask = '请对下面这段小说做「' + action + '」，给出 ' + n + ' 个不同版本。每个版本单独一行，以「1. 」「2. 」开头，行内不要换行。\n\n原句：\n' + selText + '\n\n所在段落：\n' + paraFull;
+    }
+    return {
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: ask }],
+      temperature: 0.9,
+      maxTokens: 700
+    };
+  }
+  function parseCandidates(text, max) {
+    var lines = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
+    var out = [];
+    lines.forEach(function (l) {
+      var m = l.match(/^(?:[-*•]\s*)?(?:\d+\s*[.、)）]\s*|版本\s*\d+\s*[:：]\s*)?(.*)$/);
+      var v = (m ? m[1] : l).trim();
+      v = v.replace(/^[「『“"'《]+/, '').replace(/[」』”"'》]+$/, '').trim();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    });
+    return out.slice(0, max);
+  }
+  function showDrawerShell() {
     var wasOpen = drawer.classList.contains('open');
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
@@ -611,7 +645,66 @@
     if (!wasOpen) pushLayer('cand', function () { closeDrawer(true); });
     hideToolbar();
   }
+  function drawerContextText(sel) {
+    drawerContext.innerHTML = '带入：<b>' + (activeDoc().title || '未命名') + '</b> · 选区 ' + textLen(sel.text) + ' 字';
+  }
+
+  function openDrawer(action) {
+    if (!savedSel) return;
+    removeGhost();
+    var sel = savedSel;
+    var paraFull = paraText(sel.para);
+    var adapter = getActiveAdapter();
+    var seq = ++drawerSeq;
+    drawerContextText(sel);
+    if (adapter) {
+      var want = action === '续写' ? 3 : 4;
+      drawerState = { action: action, cands: [], idx: 0, sel: sel, touched: false, loading: true, live: true, adapter: adapter };
+      drawerTitle.textContent = action + ' · 正在生成…';
+      renderCands();
+      showDrawerShell();
+      adapter.generate(candidateRequest(action, sel.text, paraFull, want))
+        .then(function (text) {
+          if (seq !== drawerSeq || !drawerState.live) return;
+          var cands = parseCandidates(text, want);
+          if (!cands.length) throw new Error('模型返回为空');
+          drawerState.loading = false;
+          drawerState.cands = cands;
+          drawerState.idx = 0;
+          if (isMobile() && cands.length === 1) { applyCandidate(); return; }
+          drawerTitle.textContent = action + ' · ' + cands.length + ' 个写法';
+          renderCands();
+        })
+        .catch(function (err) {
+          if (seq !== drawerSeq || !drawerState.live) return;
+          if (err && err.name === 'AbortError') return;
+          toast('模型调用失败，已退回离线模板：' + shortErr(err));
+          var cands = candidatesFor(action, sel.text, paraFull);
+          drawerState.loading = false;
+          drawerState.cands = cands;
+          drawerState.idx = 0;
+          if (isMobile() && cands.length === 1) { applyCandidate(); return; }
+          drawerTitle.textContent = action + ' · ' + cands.length + ' 个写法';
+          renderCands();
+        });
+      return;
+    }
+    var cands = candidatesFor(action, sel.text, paraFull);
+    drawerState = { action: action, cands: cands, idx: 0, sel: sel, touched: false, loading: false, live: false, adapter: null };
+    if (isMobile() && cands.length === 1) { applyCandidate(); return; }
+    drawerTitle.textContent = action + ' · ' + cands.length + ' 个写法';
+    renderCands();
+    showDrawerShell();
+  }
   function renderCands() {
+    candList.innerHTML = '';
+    if (drawerState.loading) {
+      var ld = document.createElement('div');
+      ld.className = 'cand-loading';
+      ld.textContent = '正在调用 ' + (getModelSummary().text || '模型') + '，请稍候…';
+      candList.appendChild(ld);
+      return;
+    }
     candList.innerHTML = '';
     drawerState.cands.forEach(function (c, i) {
       var b = document.createElement('button');
@@ -645,6 +738,13 @@
     if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
   }
   function closeDrawer(fromPop) {
+    if (drawerState.adapter) {
+      try { drawerState.adapter.cancel(); } catch (e) {}
+      drawerState.adapter = null;
+    }
+    drawerSeq += 1;
+    drawerState.live = false;
+    drawerState.loading = false;
     if (!drawer.classList.contains('open')) return;
     drawer.classList.remove('open', 'dragging');
     drawer.style.transform = '';
@@ -688,6 +788,7 @@
 
   function removeGhost() {
     if (ghost) {
+      if (ghost.adapter) { try { ghost.adapter.cancel(); } catch (e) {} }
       if (ghost.span && ghost.span.parentNode) ghost.span.parentNode.removeChild(ghost.span);
       if (ghost.timer) clearTimeout(ghost.timer);
       if (ghost.streamTimer) clearInterval(ghost.streamTimer);
@@ -839,6 +940,14 @@
     placeCaretBeforeGhost(el);
   }
 
+  function cleanContinuation(text) {
+    var s = String(text || '').replace(/\r/g, '').trim();
+    s = s.replace(/\s*\n+\s*/g, '');
+    s = s.replace(/^[「『“"'《]+/, '').replace(/[」』”"'》]+$/, '');
+    s = s.replace(/[ \t]{2,}/g, ' ');
+    return Array.from(s).slice(0, 360).join('');
+  }
+
   function startGhostFlow(el) {
     if (!el || !el.isConnected) return;
     var base = paraText(el);
@@ -846,6 +955,66 @@
     removeGhost();
     lastAccept = null;
     hideToolbar();
+    var adapter = getActiveAdapter();
+    if (adapter) { startGhostFlowLive(el, base, adapter); return; }
+    startGhostFlowScripted(el, base);
+  }
+
+  /* 真实模型：流式续写；失败自动退回离线模板脚本并在 toast 里说明原因 */
+  function startGhostFlowLive(el, base, adapter) {
+    var reqId = uid('g');
+    ghost = { el: el, state: 'pending', base: base, candidates: [], idx: 0, span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null, adapter: adapter, live: true, reqId: reqId };
+    var span = document.createElement('span');
+    span.className = 'ghost is-streaming'; span.contentEditable = 'false';
+    var t = document.createElement('span'); t.className = 'ghost-text';
+    var badge = document.createElement('span'); badge.className = 'ghost-badge'; badge.hidden = true;
+    span.appendChild(t); span.appendChild(badge);
+    el.appendChild(span);
+    ghost.span = span; ghost.textEl = t; ghost.badgeEl = badge; ghost.state = 'streaming';
+    maybePlaceCaret(el);
+    updateGhostPill();
+    var full = '';
+    adapter.generate({
+      messages: [
+        { role: 'system', content: '你是中文小说写作助手。请紧接用户给出的段落继续往下写，只输出续写的正文，不要解释、不要重复原文、不要加引号或标题，最多 160 字。' },
+        { role: 'user', content: base }
+      ],
+      temperature: 0.9,
+      maxTokens: 240
+    }, {
+      onToken: function (delta) {
+        if (!ghost || ghost.reqId !== reqId) return;
+        full += delta;
+        t.textContent = full.replace(/\s*\n+\s*/g, ' ').slice(0, 400);
+        maybePlaceCaret(el);
+      }
+    }).then(function (text) {
+      if (!ghost || ghost.reqId !== reqId) return;
+      if (!el.isConnected || paraText(el) !== base) {
+        removeGhost();
+        toast('这一段的文字变了，补全已取消');
+        return;
+      }
+      var out = cleanContinuation(text || full);
+      if (!out) throw new Error('模型返回为空');
+      ghost.candidates = [out];
+      ghost.idx = 0;
+      ghost.textEl.textContent = out;
+      ghost.state = 'ready';
+      ghost.span.classList.remove('is-streaming');
+      ghost.badgeEl.hidden = true;
+      maybePlaceCaret(el);
+      updateGhostPill();
+    }).catch(function (err) {
+      if (!ghost || ghost.reqId !== reqId) return;
+      removeGhost();
+      if (err && err.name === 'AbortError') return;
+      toast('模型调用失败，已退回离线模板：' + shortErr(err));
+      startGhostFlowScripted(el, base);
+    });
+  }
+
+  function startGhostFlowScripted(el, base) {
     var cands = ghostCandidates(base);
     ghost = { el: el, state: 'pending', base: base, candidates: cands, idx: 0, span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null };
     updateGhostPill();
@@ -892,6 +1061,12 @@
 
   function cycleGhost(dir) {
     if (!ghost || ghost.state !== 'ready') return;
+    if (ghost.live) {
+      var gel = ghost.el;
+      removeGhost();
+      startGhostFlow(gel);
+      return;
+    }
     var n = ghost.candidates.length;
     ghost.idx = (ghost.idx + (dir || 1) + n) % n;
     ghost.textEl.textContent = ghost.candidates[ghost.idx];
@@ -1710,6 +1885,52 @@
     state.theme = b.getAttribute('data-theme-opt');
     applyTheme();
   });
+
+  /* ================= 正文字号快捷调节（底部状态条 A− / A+，点数值恢复默认） ================= */
+  var LS_FS = 'ai-novel-studio:editor-font-size';
+  var FS_MIN = 12, FS_MAX = 28, FS_STEP = 0.5, FS_DEFAULT = 17.5;
+  var editorFs = null;
+  try {
+    var savedFs = parseFloat(localStorage.getItem(LS_FS));
+    if (isFinite(savedFs) && savedFs >= FS_MIN && savedFs <= FS_MAX) editorFs = Math.round(savedFs * 2) / 2;
+  } catch (e) {}
+  function formatFs(v) { return String(Math.round(v * 10) / 10); }
+  function currentFs() {
+    if (editorFs !== null) return editorFs;
+    var raw = parseFloat(getComputedStyle(prose).fontSize);
+    return isFinite(raw) ? Math.round(raw * 10) / 10 : FS_DEFAULT;
+  }
+  function applyFs() {
+    if (editorFs !== null) document.documentElement.style.setProperty('--editor-fs', formatFs(editorFs) + 'px');
+    else document.documentElement.style.removeProperty('--editor-fs');
+    var cur = currentFs();
+    if (fsVal) fsVal.textContent = formatFs(cur);
+    if (fsDec) fsDec.disabled = editorFs !== null && editorFs <= FS_MIN;
+    if (fsInc) fsInc.disabled = editorFs !== null && editorFs >= FS_MAX;
+  }
+  function setFs(v) {
+    editorFs = Math.min(FS_MAX, Math.max(FS_MIN, Math.round(v * 2) / 2));
+    try { localStorage.setItem(LS_FS, formatFs(editorFs)); } catch (e) {}
+    applyFs();
+  }
+  function resetFs() {
+    editorFs = null;
+    try { localStorage.removeItem(LS_FS); } catch (e) {}
+    applyFs();
+    toast('正文字号已恢复默认（' + formatFs(currentFs()) + '）');
+  }
+  function cycleFsPreset() {
+    var presets = [15, 16.5, 17.5, 19, 21, 23];
+    var cur = currentFs();
+    var next = presets[0];
+    for (var i = 0; i < presets.length; i++) { if (presets[i] > cur + 0.01) { next = presets[i]; break; } }
+    setFs(next);
+    toast('正文字号 ' + formatFs(currentFs()));
+  }
+  if (fsDec) fsDec.addEventListener('click', function () { setFs(currentFs() - FS_STEP); });
+  if (fsInc) fsInc.addEventListener('click', function () { setFs(currentFs() + FS_STEP); });
+  if (fsVal) fsVal.addEventListener('click', resetFs);
+
   function openSettings() {
     if (!settingsModal.hidden) return;
     settingsModal.hidden = false;
@@ -1727,6 +1948,7 @@
     updateGhostPill();
   }
   $('#settingsBtn').addEventListener('click', openSettings);
+  if (sbModel) sbModel.addEventListener('click', openSettings);
 
   $$('[data-close]').forEach(function (el) {
     el.addEventListener('click', function () {
@@ -1807,6 +2029,7 @@
         { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { openExport(); } },
         { label: '设置', sub: '主题与导出默认值', onPick: function () { openSettings(); } },
         { label: '切换明暗', sub: '现在是' + themeInfo(state.theme).name + '，点一下换到' + (themeInfo(state.theme).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
+        { label: '字号 · ' + formatFs(currentFs()), sub: '点按切换正文字号（也可用底部 A− / A+）', onPick: function () { cycleFsPreset(); } },
         { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } }
       ]
     });
@@ -1887,6 +2110,7 @@
     if (isMobile()) { if (selTimer) { clearTimeout(selTimer); selTimer = null; } }
     syncViewport();
     updateGhostPill();
+    applyFs();
   });
 
   /* ================= 梦境原文栏收起（大屏：原文在左，可收起，让暂存稿居中占满） ================= */
@@ -1937,6 +2161,9 @@
     });
   }
 
+  initModelSettings({ onChange: updateModelIndicator });
+  applyFs();
+  updateModelIndicator();
   syncViewport();
   applyTheme();
   renderDocList();
