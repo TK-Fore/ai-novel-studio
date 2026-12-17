@@ -118,6 +118,27 @@ describe('createOllamaAdapter', () => {
     expect(JSON.stringify(body)).not.toMatch(/api[_-]?key|secret/i);
   });
 
+  it('思考模型预算耗尽、正文全空 → 抛明确错误，不静默返回空串', async () => {
+    // 只有 thinking、content 全空（deepseek-r1:1.5b 在 maxTokens 较小时的真实表现）
+    const lines = [
+      '{"message":{"role":"assistant","content":"","thinking":"嗯"},"done":false}',
+      '{"message":{"role":"assistant","content":"","thinking":"让我算一下"},"done":false}',
+      '{"message":{"role":"assistant","content":""},"done":true}',
+    ];
+    const spy = vi.fn(async () => ndjsonResponse(lines));
+    const a = createOllamaAdapter(target(), { fetchImpl: asFetch(spy) });
+    const deltas: string[] = [];
+    const err = await caught(a.generate({ messages }, { onToken: (d) => deltas.push(d) }));
+    expect(deltas).toEqual([]); // thinking 没有被当正文吐出
+    expect(err.message).toContain('只输出了思考过程');
+    expect(err.message).toContain('没有生成正文');
+    expect(err.message).toContain('llama3.2');
+    expect(err.message).toContain('最大输出调高');
+    // 文案不含密钥/地址原文，也不被误包装成「生成流中断」
+    expect(err.message).not.toContain('生成流中断');
+    expect(err.message).not.toContain(target().baseUrl);
+  });
+
   it('jsonMode 时请求体带 format:"json"；默认不带', async () => {
     const spy = vi.fn(async () => ndjsonResponse(['{"message":{"content":"{}"},"done":true}']));
     const a = createOllamaAdapter(target(), { fetchImpl: asFetch(spy) });

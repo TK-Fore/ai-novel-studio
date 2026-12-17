@@ -163,6 +163,14 @@ export function createOllamaAdapter(
       } finally {
         reader.releaseLock();
       }
+      // 思考模型（如 deepseek-r1:1.5b）在 maxTokens 较小时，预算可能全耗在 thinking 上，
+      // 正文为空。此时若静默返回空串，Shell 侧会当作「点了没反应」。改为抛明确错误，
+      // 走 app.js 现有的失败回退 toast，让用户看到原因。文案不含密钥/地址原文。
+      if (full.trim() === '') {
+        throw new Error(
+          '本机模型只输出了思考过程、没有生成正文，请换更大的模型（如 llama3.2）或把该模型的最大输出调高',
+        );
+      }
       return full;
     },
 
