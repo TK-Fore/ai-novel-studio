@@ -298,6 +298,10 @@ import {
   // 新 id 不再撞 d1 / p1…；docs 在前、回收站在后，重复时保留 docs 的 id、重分配 trash 的 id；
   // 重复 doc 的后出现者换新 id，activeId 仍指向第一个。
   healDocumentIds(state.docs.concat(state.trash), idSeq);
+  // 兜底：若存档章节 id 曾被 heal 重分配（如空串 id），先前算出的 activeId 可能悬空 → 回到第一章。
+  if (state.docs.length && !state.docs.some(function (d) { return d.id === state.activeId; })) {
+    state.activeId = state.docs[0].id;
+  }
   var lastSavedSnap = '';
   function persistNow() {
     try {
@@ -860,7 +864,7 @@ import {
       document.documentElement.style.setProperty('--dockh', '0px');
       return;
     }
-    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden ||
+    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || !trashModal || !trashModal.hidden ||
       drawer.classList.contains('open') || (actionSheet && !actionSheet.hidden) || (sidebar && sidebar.classList.contains('open'));
     var paneR = editorPane.getBoundingClientRect();
     var fabPara = null, pendingFab = false;
@@ -917,7 +921,7 @@ import {
     if (isMobile()) { updateMobileBar(); return; }
     if (mDock && !mDock.hidden) { mDock.hidden = true; document.documentElement.style.setProperty('--dockh', '0px'); }
     if (paraFab && !paraFab.hidden) paraFab.hidden = true;
-    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || drawer.classList.contains('open');
+    var blocked = !dreamLayer || !dreamLayer.hidden || !exportModal || !exportModal.hidden || !settingsModal || !settingsModal.hidden || !trashModal || !trashModal.hidden || drawer.classList.contains('open');
     var paneR = editorPane.getBoundingClientRect();
     if (ghost && ghost.state === 'ready') {
       ghostPill.hidden = true;
@@ -1631,7 +1635,7 @@ import {
     dream = null;
     dreamLayer.hidden = true;
     document.documentElement.removeAttribute('data-dream');
-    document.body.style.overflow = '';
+    if (exportModal.hidden && settingsModal.hidden && trashModal.hidden) document.body.style.overflow = '';
     if (!fromPop) closeLayer('dream');
     updateGhostPill();
   }
