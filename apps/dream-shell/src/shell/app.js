@@ -1334,6 +1334,7 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
   }
   function switchDoc(id) {
     if (id === state.activeId) return;
+    if (dream) closeDream(); // 章节切换：取消在途梦境请求，避免旧结果写进新文档
     syncActiveFromDom();
     state.activeId = id;
     undoStack = [];
@@ -1391,6 +1392,158 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
   var dreamTitleEl = $('#dreamDocTitle');
   var stagedDiffSeg = $('#stagedDiffSeg');
 
+  /* ---- 梦境步骤：真实模型生成（只生成叙述 + 选项，不碰内核/世界事实）---- */
+
+  function cleanDreamText(s, max) {
+    return String(s || '').replace(/\s*\n+\s*/g, ' ').trim().slice(0, max);
+  }
+  function fallbackDreamStep() {
+    return {
+      narration: '线索已经摊开，下一步由你定方向。',
+      options: [
+        { title: '顺着刚才往下写', desc: '让情节再进一层', effects: [{ type: 'add', texts: ['他把刚才的念头按了下去，转而看向还亮着的那盏灯。'] }] },
+        { title: '添一点意外', desc: '让事情不那么顺', effects: [{ type: 'add', texts: ['就在这时，背后传来一声很轻的响动。'] }] },
+        { title: '改写末段收一下', desc: '换个落点', effects: [{ type: 'replaceLast', text: '他停在门口，最终还是没有回头。' }] }
+      ]
+    };
+  }
+  /** 脚本模式（或模型失败回退）按 stepIdx 取步骤；越界给一句通用步骤。 */
+  function scriptStepAt(idx) {
+    var list = dream.docId === 'd1' ? DREAM_STEPS_D1 : genericSteps();
+    var s = idx < list.length ? list[idx] : fallbackDreamStep();
+    return Object.assign({}, s, { src: 'script' });
+  }
+
+  function dreamRequest(seedTexts, idea, history) {
+    var sys = '你是中文小说的 DM（主持人）。根据用户给出的正文全文与已选历史，给出下一步的三种不同走向。' +
+      '只输出严格 JSON，不要解释、不要 Markdown 代码块。格式：' +
+      '{"narration":"甄别式一句，点出当前处境并抛出下一步问题","options":[{"title":"≤14字标题","desc":"≤24字场景","effects":[{"type":"add","texts":["20到60字中文短段"]}]}]}。' +
+      'options 必须 3 个且走向互不相同；effects 只能是 add（1到2段，每段20到60字中文）或 replaceLast（把末段改写为不超过60字），禁止 replace/remove 与其他字段。';
+    var recent = (history || []).slice(-5).map(function (h, i) { return '第 ' + (i + 1) + ' 步：' + h.title; }).join('\n') || '（尚未选择）';
+    var body = '【正文全文】\n' + (seedTexts || []).join('\n') +
+      '\n\n【最近已选】\n' + recent +
+      '\n\n【本次自由输入】\n' + (idea || '（无）') +
+      '\n\n请只输出上述 JSON。';
+    return {
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: body }],
+      temperature: 0.9,
+      maxTokens: 700
+    };
+  }
+
+  /** onToken 打字机：优先显示已经流到的 narration，否则显示原文前缀（都被截断）。 */
+  function dreamStreamPreview(raw) {
+    var s = String(raw || '');
+    var m = s.match(/"narration"\s*:\s*"((?:\\.|[^"\\])*)/);
+    var v = m ? m[1] : s;
+    if (m) { try { v = JSON.parse('"' + v + '"'); } catch (e) {} }
+    return String(v).replace(/\s*\n+\s*/g, ' ').slice(0, 140);
+  }
+
+  /** 把模型给的 effects 收敛到 applyEffects 真正支持的 add / replaceLast；replace/remove 一律降级为 add。 */
+  function dreamEffects(raw, opt) {
+    if (!Array.isArray(raw)) return [];
+    var adds = [], last = null;
+    raw.forEach(function (e) {
+      if (!e || typeof e !== 'object') return;
+      if (e.type === 'add' && Array.isArray(e.texts)) {
+        e.texts.forEach(function (t) {
+          var v = cleanDreamText(t, 80);
+          if (v && adds.length < 2 && adds.indexOf(v) < 0) adds.push(v);
+        });
+      } else if (e.type === 'replaceLast') {
+        var v = cleanDreamText(e.text, 80);
+        if (v && !last) last = v;
+      } else if (e.type === 'replace' || e.type === 'remove') {
+        // 模型越权给 replace/remove：绝不引用可能不存在的 srcId，改写为新增短段
+        var v2 = cleanDreamText(e.text || (opt && opt.desc) || (opt && opt.title), 80);
+        if (v2 && adds.length < 2 && adds.indexOf(v2) < 0) adds.push(v2);
+      }
+    });
+    var out = [];
+    if (adds.length) out.push({ type: 'add', texts: adds });
+    if (last) out.push({ type: 'replaceLast', text: last });
+    return out;
+  }
+
+  /** 严格 JSON 优先；容忍 ```json 代码块与前后解释文字（截首 { 到末 }）。解析失败返回 null。 */
+  function parseDreamStep(raw) {
+    var s = String(raw || '');
+    var a = s.indexOf('{'), b = s.lastIndexOf('}');
+    if (a < 0 || b <= a) return null;
+    var obj;
+    try { obj = JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }
+    if (!obj || typeof obj.narration !== 'string' || !obj.narration.trim()) return null;
+    if (!Array.isArray(obj.options)) return null;
+    var opts = [];
+    obj.options.forEach(function (o) {
+      if (opts.length >= 3 || !o || typeof o.title !== 'string' || !o.title.trim()) return;
+      var effects = dreamEffects(o.effects, o);
+      if (!effects.length) return;
+      opts.push({
+        title: o.title.trim().slice(0, 14),
+        desc: typeof o.desc === 'string' ? o.desc.trim().slice(0, 24) : '',
+        effects: effects
+      });
+    });
+    if (opts.length < 2) return null;
+    return { narration: obj.narration.trim().slice(0, 200), options: opts, src: 'ai' };
+  }
+
+  /** 一次模型调用 = 一步。返回 step；离线返回 null；过期/取消返回 undefined（调用方必须原样忽略）。 */
+  function generateDreamStep(seedTexts, idea, history) {
+    var adapter = getActiveAdapter();
+    if (!adapter || !dream) return Promise.resolve(null);
+    var seq = ++dream.genSeq;
+    dream.adapter = adapter;
+    var full = '';
+    return adapter.generate(dreamRequest(seedTexts, idea, history), {
+      onToken: function (delta) {
+        if (!dream || dream.genSeq !== seq) return;
+        full += String(delta || '');
+        var el = $('.step-narr.is-streaming', dreamBody);
+        if (el) el.textContent = dreamStreamPreview(full);
+      }
+    }).then(function (text) {
+      if (!dream || dream.genSeq !== seq) return undefined;
+      var step = parseDreamStep(String(text || full));
+      if (!step) throw new Error('模型返回的梦境步骤无法解析');
+      return step;
+    }).catch(function (err) {
+      if (!dream || dream.genSeq !== seq || (err && err.name === 'AbortError')) return undefined;
+      toast('模型调用失败，已退回离线模板：' + shortErr(err));
+      return null;
+    });
+  }
+  function finishDreamStep(step) {
+    if (!dream) return;
+    dream.steps[dream.stepIdx] = step;
+    dream.busy = false;
+    dream.adapter = null;
+    renderDream();
+  }
+  /** 推进一步：live 模式现场生成，脚本模式保留 520ms 的节奏。 */
+  function dreamAdvance(idea) {
+    if (!dream) return;
+    if (dream.stepIdx >= dream.maxSteps) { dream.busy = false; renderDream(); return; }
+    dream.busy = true;
+    if (dream.aiMode === 'live') {
+      renderDream(); // thinking + 流式中转的 .step-narr + AI 来源标记
+      var seed = visibleBlocks().map(function (b) { return b.text; });
+      generateDreamStep(seed, idea || '', dream.history).then(function (step) {
+        if (!dream || step === undefined) return;
+        finishDreamStep(step || scriptStepAt(dream.stepIdx));
+      });
+      return;
+    }
+    renderDream();
+    var seq = dream.genSeq;
+    setTimeout(function () {
+      if (!dream || dream.genSeq !== seq) return;
+      finishDreamStep(scriptStepAt(dream.stepIdx));
+    }, 520);
+  }
+
   function openDream() {
     syncActiveFromDom();
     var doc = activeDoc();
@@ -1398,7 +1551,12 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
     var paras = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
     if (!paras.length) { toast('先写两句，再进梦境'); return; }
     removeGhost(); closeDrawer(); clearSelection(); hideToolbar();
-    var steps = doc.id === 'd1' ? DREAM_STEPS_D1 : genericSteps();
+    var adapter = getActiveAdapter();
+    var live = !!adapter;
+    // live：步骤留空，由模型现场生成；离线：沿用原来的脚本步骤（每步标注来源）
+    var steps = live ? [] : (doc.id === 'd1' ? DREAM_STEPS_D1 : genericSteps()).map(function (s) {
+      return Object.assign({}, s, { src: 'script' });
+    });
     dream = {
       docId: doc.id,
       steps: steps,
@@ -1407,7 +1565,11 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
       blocks: paras.map(function (p) { return { bid: uid('b'), srcId: p.id, text: p.text, kind: 'orig', ai: !!p.ai }; }),
       view: 'full',
       busy: false,
-      tab: 'steps'
+      tab: 'steps',
+      aiMode: live ? 'live' : 'script',
+      genSeq: 0,
+      maxSteps: 8,
+      adapter: null
     };
     dreamTitleEl.textContent = '· ' + doc.title;
     dreamLayer.dataset.tab = 'steps';
@@ -1417,12 +1579,19 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
     document.body.style.overflow = 'hidden';
     renderStaged();
     renderOrigin();
-    renderDream();
     pushLayer('dream', function () { closeDream(true); });
     updateGhostPill();
+    if (live) dreamAdvance(''); // 有真实模型：进场就现场生成第一步
+    else renderDream();          // 离线脚本：第一步立刻可见，保持原体验
   }
   function closeDream(fromPop) {
     if (!dream) return;
+    // 让在途请求彻底失效：序号 +1 后迟到的 then/catch/onToken 全部直接返回，不弹 toast
+    dream.genSeq += 1;
+    if (dream.adapter) {
+      try { dream.adapter.cancel(); } catch (e) {}
+      dream.adapter = null;
+    }
     dream = null;
     dreamLayer.hidden = true;
     document.documentElement.removeAttribute('data-dream');
@@ -1547,13 +1716,23 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
       dreamBody.appendChild(rail);
     }
 
-    var total = dream.steps.length;
+    var total = dream.aiMode === 'live' ? dream.maxSteps : dream.steps.length;
     dreamStepMeta.textContent = dream.stepIdx >= total ? '已完成' : '第 ' + (dream.stepIdx + 1) + ' 步 / 共 ' + total + ' 步';
 
     if (dream.busy) {
       var th = document.createElement('div'); th.className = 'thinking';
-      th.textContent = '正在推演下一步…';
+      th.textContent = dream.aiMode === 'live' ? '正在调用模型推演下一步…' : '正在推演下一步…';
       dreamBody.appendChild(th);
+      if (dream.aiMode === 'live') {
+        // 先挂上 AI 来源标记与空叙述：onToken 会把流式片段写进这个 .step-narr
+        var liveTag = document.createElement('span'); liveTag.className = 'step-tag';
+        liveTag.textContent = '第 ' + (dream.stepIdx + 1) + ' 步 · AI 生成';
+        dreamBody.appendChild(liveTag);
+        var liveNarr = document.createElement('p');
+        liveNarr.className = 'step-narr is-streaming';
+        liveNarr.textContent = '';
+        dreamBody.appendChild(liveNarr);
+      }
       dreamBody.scrollTop = dreamBody.scrollHeight;
       renderStaged();
       return;
@@ -1569,7 +1748,8 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
 
     var step = dream.steps[dream.stepIdx];
     var tag = document.createElement('span'); tag.className = 'step-tag';
-    tag.textContent = '第 ' + (dream.stepIdx + 1) + ' 步 · 等你选';
+    tag.textContent = '第 ' + (dream.stepIdx + 1) + ' 步 · 等你选' +
+      (step.src === 'ai' ? ' · AI 生成' : (step.src === 'script' ? ' · 离线模板' : ''));
     dreamBody.appendChild(tag);
 
     var narr = document.createElement('p'); narr.className = 'step-narr'; narr.textContent = step.narration;
@@ -1628,14 +1808,8 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
     applyEffects(opt.effects);
     dream.history.push({ title: opt.title });
     dream.stepIdx += 1;
-    dream.busy = true;
-    renderDream();
     stagedBody.scrollTop = stagedBody.scrollHeight;
-    setTimeout(function () {
-      if (!dream) return;
-      dream.busy = false;
-      renderDream();
-    }, 520);
+    dreamAdvance('');
   }
   function submitIdea(raw) {
     if (!dream || dream.busy) return;
@@ -1645,14 +1819,8 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
     dream.blocks.push({ bid: uid('b'), srcId: null, text: text, kind: 'added', ai: true });
     dream.history.push({ title: '你的想法：' + (idea.length > 14 ? idea.slice(0, 14) + '…' : idea) });
     dream.stepIdx += 1;
-    dream.busy = true;
-    renderDream();
     stagedBody.scrollTop = stagedBody.scrollHeight;
-    setTimeout(function () {
-      if (!dream) return;
-      dream.busy = false;
-      renderDream();
-    }, 520);
+    dreamAdvance(idea);
   }
 
   function mergeDream() {
