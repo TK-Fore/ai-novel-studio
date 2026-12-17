@@ -14,7 +14,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const DEFAULT_WORK_ID: &str = "default";
-pub const SCHEMA_VERSION: &str = "1";
+/// v2：新增章节回收站表 trash_chapters / trash_paragraphs（老库打开时 CREATE TABLE IF NOT EXISTS 自动补建）。
+pub const SCHEMA_VERSION: &str = "2";
 
 pub const LEGACY_KEY_PROVIDERS: &str = "dream-shell.providers";
 pub const LEGACY_KEY_SELECTION: &str = "dream-shell.model-selection";
@@ -68,6 +69,23 @@ pub struct WorkspaceSnapshot {
     pub active_id: String,
     #[serde(default)]
     pub export_opts: ExportOpts,
+    /// 章节回收站（旧调用方不传该字段时为空 vec，向前兼容）。
+    #[serde(default)]
+    pub trash: Vec<TrashDoc>,
+}
+
+/// 回收站条目：被删章节的完整内容 + 删除时间（epoch ms）+ 删除前在 docs 中的下标（恢复时插回原位置）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashDoc {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub paras: Vec<SnapshotPara>,
+    #[serde(default)]
+    pub deleted_at: i64,
+    #[serde(default)]
+    pub orig_index: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -146,6 +164,25 @@ CREATE TABLE IF NOT EXISTS chapters (
 CREATE TABLE IF NOT EXISTS paragraphs (
   id TEXT PRIMARY KEY,
   chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  origin TEXT NOT NULL DEFAULT 'user',
+  position INTEGER NOT NULL
+);
+
+-- 回收站章节：对应 WorkspaceSnapshot.trash（删除只是移入回收站，可恢复）
+CREATE TABLE IF NOT EXISTS trash_chapters (
+  id TEXT PRIMARY KEY,
+  work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL DEFAULT 0,
+  orig_index INTEGER NOT NULL DEFAULT 0,
+  position INTEGER NOT NULL
+);
+
+-- 回收站段落：origin 同 paragraphs（'ai' | 'user'）
+CREATE TABLE IF NOT EXISTS trash_paragraphs (
+  id TEXT PRIMARY KEY,
+  trash_chapter_id TEXT NOT NULL REFERENCES trash_chapters(id) ON DELETE CASCADE,
   text TEXT NOT NULL,
   origin TEXT NOT NULL DEFAULT 'user',
   position INTEGER NOT NULL
@@ -272,6 +309,38 @@ impl Database {
             }
         }
 
+        // 回收站：按 position 还原数组顺序（最近删除在前），每条带 deleted_at / orig_index 与段落 origin
+        let mut trash = Vec::new();
+        {
+            let mut tc_stmt = self.conn.prepare(
+                "SELECT id, title, deleted_at, orig_index FROM trash_chapters
+                 WHERE work_id = ?1 ORDER BY position ASC, id ASC",
+            )?;
+            let trash_rows = tc_stmt
+                .query_map(params![DEFAULT_WORK_ID], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, i64>(2)?,
+                        row.get::<_, i64>(3)?,
+                    ))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let mut tp_stmt = self.conn.prepare(
+                "SELECT id, text, origin FROM trash_paragraphs WHERE trash_chapter_id = ?1
+                 ORDER BY position ASC, id ASC",
+            )?;
+            for (tid, title, deleted_at, orig_index) in trash_rows {
+                let paras = tp_stmt
+                    .query_map(params![tid.as_str()], |row| {
+                        let origin: String = row.get(2)?;
+                        Ok(SnapshotPara { id: row.get(0)?, text: row.get(1)?, ai: origin == "ai" })
+                    })?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                trash.push(TrashDoc { id: tid, title, paras, deleted_at, orig_index });
+            }
+        }
+
         let active_id = if docs.iter().any(|d| d.id == active_id) {
             active_id
         } else {
@@ -281,6 +350,7 @@ impl Database {
             docs,
             active_id,
             export_opts: ExportOpts { indent, blank, skip_empty },
+            trash,
         }))
     }
 
@@ -432,9 +502,11 @@ fn write_workspace_tx(tx: &Transaction<'_>, snap: &WorkspaceSnapshot) -> rusqlit
             snap.export_opts.skip_empty as i64,
         ],
     )?;
-    // 整树替换：先清段落再清章节（外键顺序），随后按 position 插入
+    // 整树替换：先清子表再清父表（外键顺序），随后按 position 插入
     tx.execute("DELETE FROM paragraphs", [])?;
     tx.execute("DELETE FROM chapters", [])?;
+    tx.execute("DELETE FROM trash_paragraphs", [])?;
+    tx.execute("DELETE FROM trash_chapters", [])?;
     for (ci, doc) in snap.docs.iter().enumerate() {
         tx.execute(
             "INSERT INTO chapters(id, work_id, title, position) VALUES(?1, ?2, ?3, ?4)",
@@ -447,6 +519,27 @@ fn write_workspace_tx(tx: &Transaction<'_>, snap: &WorkspaceSnapshot) -> rusqlit
                 params![
                     para.id,
                     doc.id,
+                    para.text,
+                    if para.ai { "ai" } else { "user" },
+                    pi as i64
+                ],
+            )?;
+        }
+    }
+    // 回收站：同样整表替换，按数组顺序写 position（最近删除在前）；空 trash 即清空旧回收站
+    for (ti, t) in snap.trash.iter().enumerate() {
+        tx.execute(
+            "INSERT INTO trash_chapters(id, work_id, title, deleted_at, orig_index, position)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![t.id, DEFAULT_WORK_ID, t.title, t.deleted_at, t.orig_index, ti as i64],
+        )?;
+        for (pi, para) in t.paras.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO trash_paragraphs(id, trash_chapter_id, text, origin, position)
+                 VALUES(?1, ?2, ?3, ?4, ?5)",
+                params![
+                    para.id,
+                    t.id,
                     para.text,
                     if para.ai { "ai" } else { "user" },
                     pi as i64
@@ -513,7 +606,12 @@ mod tests {
             ],
             active_id: "d2".into(),
             export_opts: ExportOpts { indent: true, blank: false, skip_empty: true },
+            trash: vec![],
         }
+    }
+
+    fn trash_entry(id: &str, title: &str, orig_index: i64, deleted_at: i64, paras: Vec<SnapshotPara>) -> TrashDoc {
+        TrashDoc { id: id.into(), title: title.into(), paras, deleted_at, orig_index }
     }
 
     #[test]
@@ -694,5 +792,124 @@ mod tests {
         assert_eq!(got, None);
         assert_eq!(db.providers_list().unwrap().len(), 1);
         assert_eq!(db.providers_list().unwrap()[0].id, "acme");
+    }
+
+    #[test]
+    fn trash_roundtrip_preserves_order_metadata_and_origin() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut snap = sample_snapshot();
+        snap.trash = vec![
+            trash_entry(
+                "d8",
+                "被删的第八章",
+                2,
+                1_700_000_000_000,
+                vec![
+                    SnapshotPara { id: "p20".into(), text: "回收第一段".into(), ai: false },
+                    SnapshotPara { id: "p21".into(), text: "回收第二段".into(), ai: true },
+                ],
+            ),
+            trash_entry("d7", "被删的第七章（无段落）", 0, 1_600_000_000_000, vec![]),
+        ];
+        db.workspace_save(&snap).unwrap();
+        let loaded = db.workspace_load().unwrap().unwrap();
+        assert_eq!(loaded, snap);
+        // 数组顺序按 position 保留（最近删除在前）
+        assert_eq!(loaded.trash.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["d8", "d7"]);
+        assert_eq!(loaded.trash[0].deleted_at, 1_700_000_000_000);
+        assert_eq!(loaded.trash[0].orig_index, 2);
+        assert_eq!(
+            loaded.trash[0].paras.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+            vec!["p20", "p21"]
+        );
+        assert!(loaded.trash[0].paras[1].ai);
+        assert!(!loaded.trash[0].paras[0].ai);
+    }
+
+    #[test]
+    fn snapshot_json_without_trash_defaults_to_empty() {
+        let snap: WorkspaceSnapshot = serde_json::from_str(
+            r#"{"docs":[{"id":"d1","title":"t","paras":[{"id":"p1","text":"x","ai":false}]}],"activeId":"d1","exportOpts":{"indent":true,"blank":true,"skipEmpty":true}}"#,
+        )
+        .unwrap();
+        assert!(snap.trash.is_empty());
+        // 序列化输出字段顺序：docs, activeId, exportOpts, trash
+        let json = serde_json::to_string(&snap).unwrap();
+        assert!(json.ends_with(",\"trash\":[]}"), "trash 应序列化在末尾且为数组：{json}");
+    }
+
+    #[test]
+    fn saving_without_trash_clears_old_trash() {
+        let mut db = Database::open_in_memory().unwrap();
+        let mut with_trash = sample_snapshot();
+        with_trash.trash = vec![trash_entry(
+            "d8",
+            "被删",
+            0,
+            1,
+            vec![SnapshotPara { id: "p20".into(), text: "x".into(), ai: false }],
+        )];
+        db.workspace_save(&with_trash).unwrap();
+        assert_eq!(db.workspace_load().unwrap().unwrap().trash.len(), 1);
+
+        db.workspace_save(&sample_snapshot()).unwrap(); // trash 为空 → 旧回收站应被清空
+        let loaded = db.workspace_load().unwrap().unwrap();
+        assert!(loaded.trash.is_empty());
+        let count = |table: &str| -> i64 {
+            db.conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0)).unwrap()
+        };
+        assert_eq!(count("trash_chapters"), 0);
+        assert_eq!(count("trash_paragraphs"), 0);
+    }
+
+    #[test]
+    fn v1_database_gains_trash_tables_on_open() {
+        let path = std::env::temp_dir().join(format!("ai_novel_trash_mig_{}.sqlite3", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        {
+            // 模拟旧版（schema v1）的库：只有 works/chapters/paragraphs/migration_meta，没有 trash_* 表
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                r#"
+                PRAGMA foreign_keys = ON;
+                CREATE TABLE works (id TEXT PRIMARY KEY, active_chapter_id TEXT NOT NULL DEFAULT '', export_indent INTEGER NOT NULL DEFAULT 1, export_blank INTEGER NOT NULL DEFAULT 1, export_skip_empty INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL);
+                CREATE TABLE chapters (id TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE, title TEXT NOT NULL, position INTEGER NOT NULL);
+                CREATE TABLE paragraphs (id TEXT PRIMARY KEY, chapter_id TEXT NOT NULL REFERENCES chapters(id) ON DELETE CASCADE, text TEXT NOT NULL, origin TEXT NOT NULL DEFAULT 'user', position INTEGER NOT NULL);
+                CREATE TABLE migration_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                INSERT INTO works(id, active_chapter_id, updated_at) VALUES('default', 'd1', '2026-01-01T00:00:00Z');
+                INSERT INTO chapters(id, work_id, title, position) VALUES('d1', 'default', '旧第 1 章', 0);
+                INSERT INTO paragraphs(id, chapter_id, text, origin, position) VALUES('p1', 'd1', '旧正文', 'user', 0);
+                INSERT INTO migration_meta(key, value) VALUES('schema_version', '1');
+                "#,
+            )
+            .unwrap();
+        }
+
+        let mut db = Database::open(&path).unwrap();
+        // 老数据读得出来，此时没有回收站
+        let before = db.workspace_load().unwrap().unwrap();
+        assert_eq!(before.docs[0].paras[0].text, "旧正文");
+        assert!(before.trash.is_empty());
+        // schema_version 升到 2
+        let ver: String = db
+            .conn
+            .query_row("SELECT value FROM migration_meta WHERE key = 'schema_version'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, SCHEMA_VERSION);
+        // trash 表已补建，可正常保存 / 读取回收站
+        let mut snap = before;
+        snap.trash = vec![trash_entry(
+            "d9",
+            "回收站章节",
+            1,
+            1_234_567_890,
+            vec![SnapshotPara { id: "p9".into(), text: "回收内容".into(), ai: true }],
+        )];
+        db.workspace_save(&snap).unwrap();
+        let after = db.workspace_load().unwrap().unwrap();
+        assert_eq!(after, snap);
+
+        drop(db);
+        let _ = std::fs::remove_file(&path);
     }
 }

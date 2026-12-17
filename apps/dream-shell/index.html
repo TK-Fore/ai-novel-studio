@@ -51,6 +51,7 @@
       <button type="button" class="mini-btn" id="btnNewDoc">＋ 新建章</button>
     </div>
     <ul class="doc-list" id="docList"></ul>
+    <button type="button" class="trash-entry" id="btnTrash" aria-haspopup="dialog">🗑 回收站 <span class="trash-count" id="trashCount">0</span></button>
     <details class="side-note">
       <summary>3 个手势提示</summary>
       <div class="side-note-body">
@@ -366,6 +367,26 @@
         <p class="set-about">写稿时一段一行：行尾折行只是软折行，仍属同一段；只有 <kbd>Enter</kbd> 才开新段。<br>梦境（= 抉择模式）里的选项只写进暂存稿，点「确定合并」才会动中栏正文。</p>
       </section>
     </div>
+  </div>
+</div>
+
+<!-- ============ 回收站弹窗 ============ -->
+<div class="modal" id="trashModal" hidden role="dialog" aria-modal="true" aria-labelledby="trashTitle">
+  <div class="modal-backdrop" data-close="trash"></div>
+  <div class="modal-panel">
+    <header class="modal-head">
+      <h2 id="trashTitle">回收站</h2>
+      <span class="grow"></span>
+      <button type="button" class="icon-btn" data-close="trash" aria-label="关闭回收站">×</button>
+    </header>
+    <div class="modal-body">
+      <ul class="trash-list" id="trashList"></ul>
+      <p class="trash-empty" id="trashEmpty" hidden>回收站是空的</p>
+    </div>
+    <footer class="modal-foot">
+      <span class="meta" id="trashMeta">暂无已删除章节</span>
+      <button type="button" class="btn-ghost is-danger" id="trashEmptyBtn" disabled>清空回收站</button>
+    </footer>
   </div>
 </div>
 

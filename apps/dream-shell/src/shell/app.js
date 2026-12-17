@@ -8,6 +8,13 @@
 import { initModelSettings, getActiveAdapter, getModelSummary } from './model-settings.ts';
 import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
 import { createIdSeq, healDocumentIds } from './id-seq.ts';
+import {
+  moveDocToTrash,
+  restoreTrashEntry,
+  sanitizeTrashEntries,
+  purgeTrashEntry,
+  clearTrash,
+} from './trash.ts';
 
 (function () {
   'use strict';
@@ -228,7 +235,9 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
     ],
     activeId: 'd1',
     theme: 'graphite',
-    exportOpts: { indent: true, blank: true, skipEmpty: true }
+    exportOpts: { indent: true, blank: true, skipEmpty: true },
+    // 章节回收站：删除只是移入这里，可恢复；彻底删除 / 清空才真正丢弃
+    trash: []
   };
   var exFormat = 'txt';
   var undoStack = [];
@@ -280,17 +289,20 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
             if (typeof savedWs.exportOpts[k] === 'boolean') state.exportOpts[k] = savedWs.exportOpts[k];
           });
         }
+        // 回收站：旧存档没有 trash 字段 → []；逐条容错
+        state.trash = sanitizeTrashEntries(savedWs.trash);
       }
     }
   } catch (e) {}
   // 加载存档或首次启动的默认文档都先吸收既有 id 序号并去重（对已 heal 的存档幂等）：
-  // 新 id 不再撞 d1 / p1…；重复 doc 的后出现者换新 id，activeId 仍指向第一个。
-  healDocumentIds(state.docs, idSeq);
+  // 新 id 不再撞 d1 / p1…；docs 在前、回收站在后，重复时保留 docs 的 id、重分配 trash 的 id；
+  // 重复 doc 的后出现者换新 id，activeId 仍指向第一个。
+  healDocumentIds(state.docs.concat(state.trash), idSeq);
   var lastSavedSnap = '';
   function persistNow() {
     try {
       if (typeof syncActiveFromDom === 'function' && activeDoc()) syncActiveFromDom();
-      var snap = JSON.stringify({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts });
+      var snap = JSON.stringify({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
       if (snap !== lastSavedSnap) {
         lastSavedSnap = snap;
         localStorage.setItem(LS_WS, snap);
@@ -298,7 +310,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
       localStorage.setItem(LS_THEME, state.theme);
       // 桌面（Tauri）下额外异步写 SQLite（fire-and-forget，内部按 JSON 去重 + 失败在下次 tick 重试）；
       // 浏览器下为 no-op，行为完全不变。
-      saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts });
+      saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
     } catch (e) {}
   }
 
@@ -1303,12 +1315,12 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
               try { docTitle.select(); } catch (e) {}
             }, 240);
           } },
-        { label: '删除这一章', sub: '删除后不可恢复', danger: true, onPick: function () {
+        { label: '删除这一章', sub: '移入回收站，可随时恢复', danger: true, onPick: function () {
             showSheet({
-              title: '删除「' + (d.title || '无题') + '」？',
+              title: '把「' + (d.title || '无题') + '」移入回收站？',
               items: [
                 { label: '取消', onPick: function () {} },
-                { label: '删除后不可恢复', sub: '这一步没法撤销', danger: true, onPick: function () {
+                { label: '移入回收站', sub: '之后可在回收站里恢复', danger: true, onPick: function () {
                     deleteDoc(id);
                     closeSide();
                   } }
@@ -1360,14 +1372,22 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
     if (state.docs.length <= 1) { toast('至少得留一章'); return; }
     var idx = state.docs.findIndex(function (d) { return d.id === id; });
     if (idx < 0) return;
-    state.docs.splice(idx, 1);
+    if (dream && state.activeId === id) closeDream(); // 别把梦境结果写进已删除的章节
+    syncActiveFromDom();
+    // 不真正丢弃：移入回收站（可恢复 / 可撤销），只有回收站里的「彻底删除」才永久删除
+    var moved = moveDocToTrash(state.docs, state.trash, id, Date.now());
+    if (!moved.entry) return;
+    state.docs = moved.docs;
+    state.trash = moved.trash;
     if (state.activeId === id) {
       state.activeId = state.docs[Math.max(0, idx - 1)].id;
       undoStack = [];
       renderEditor();
     }
     renderDocList();
-    toast('已删除一章');
+    renderTrashUi();
+    var entryId = moved.entry.id;
+    toast('已移入回收站', '撤销', function () { restoreTrash(entryId); });
   }
   $('#btnNewDoc').addEventListener('click', function () {
     syncActiveFromDom();
@@ -1895,7 +1915,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
   $('#btnDream').addEventListener('click', openDream);
 
   /* ================= 导出 ================= */
-  var exportModal = $('#exportModal'), settingsModal = $('#settingsModal');
+  var exportModal = $('#exportModal'), settingsModal = $('#settingsModal'), trashModal = $('#trashModal');
   var exFmtSeg = $('#exFmtSeg');
   var exPreview = $('#exPreview'), exRaw = $('#exRaw'), exFileName = $('#exFileName');
   var exSheetMeta = $('#exSheetMeta'), exMeta = $('#exMeta'), exWarn = $('#exWarn');
@@ -1973,7 +1993,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
   function closeExport(fromPop) {
     if (exportModal.hidden) return;
     exportModal.hidden = true;
-    if (settingsModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    if (settingsModal.hidden && dreamLayer.hidden && trashModal.hidden) document.body.style.overflow = '';
     if (!fromPop) closeLayer('export');
     updateGhostPill();
   }
@@ -2023,6 +2043,130 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
     } else {
       toast('这个环境不支持自动复制，展开「看导出的原始文本」手动复制');
     }
+  });
+
+  /* ================= 回收站 =================
+   * 删除章节只是移入回收站，可恢复；回收站里的「彻底删除 / 清空回收站」才真正丢弃。
+   * 回收站随工作区快照持久化（浏览器 localStorage / 桌面 SQLite）。 */
+  var trashListEl = $('#trashList'), trashEmptyEl = $('#trashEmpty'), trashCountEl = $('#trashCount');
+  var trashMetaEl = $('#trashMeta'), trashEmptyBtn = $('#trashEmptyBtn');
+
+  function fmtTrashTime(ms) {
+    var t = Number(ms);
+    if (!isFinite(t) || t <= 0) return '未知时间';
+    var d = new Date(t);
+    var hh = ('0' + d.getHours()).slice(-2);
+    var mm = ('0' + d.getMinutes()).slice(-2);
+    var md = (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 ' + hh + ':' + mm;
+    return d.getFullYear() === new Date().getFullYear() ? md : d.getFullYear() + ' 年 ' + md;
+  }
+  function trashParaCount(paras) {
+    return (paras || []).filter(function (p) { return p && String(p.text || '').trim() !== ''; }).length;
+  }
+
+  function renderTrashUi() {
+    var list = state.trash || [];
+    var n = list.length;
+    if (trashCountEl) {
+      trashCountEl.textContent = String(n);
+      trashCountEl.classList.toggle('is-zero', n === 0);
+    }
+    if (trashListEl) {
+      trashListEl.innerHTML = '';
+      list.forEach(function (e) {
+        var li = document.createElement('li');
+        li.className = 'trash-item';
+        li.dataset.trashId = e.id;
+        var main = document.createElement('div');
+        main.className = 'trash-item-main';
+        var ttl = document.createElement('div');
+        ttl.className = 'trash-item-title';
+        ttl.textContent = e.title || '无题';
+        var meta = document.createElement('div');
+        meta.className = 'trash-item-meta';
+        meta.textContent = fmtTrashTime(e.deletedAt) + ' · ' + trashParaCount(e.paras) + ' 段';
+        main.appendChild(ttl); main.appendChild(meta);
+
+        var acts = document.createElement('div');
+        acts.className = 'trash-item-acts';
+        var restoreBtn = document.createElement('button');
+        restoreBtn.type = 'button'; restoreBtn.className = 'mini-btn'; restoreBtn.textContent = '恢复';
+        restoreBtn.addEventListener('click', function () { restoreTrash(e.id); });
+        var purgeBtn = document.createElement('button');
+        purgeBtn.type = 'button'; purgeBtn.className = 'mini-btn is-danger'; purgeBtn.textContent = '彻底删除';
+        purgeBtn.addEventListener('click', function () { confirmPurgeTrash(e); });
+        acts.appendChild(restoreBtn); acts.appendChild(purgeBtn);
+
+        li.appendChild(main); li.appendChild(acts);
+        trashListEl.appendChild(li);
+      });
+      trashListEl.hidden = n === 0;
+    }
+    if (trashEmptyEl) trashEmptyEl.hidden = n !== 0;
+    if (trashMetaEl) trashMetaEl.textContent = n ? ('共 ' + n + ' 章 · 彻底删除后无法恢复') : '暂无已删除章节';
+    if (trashEmptyBtn) trashEmptyBtn.disabled = n === 0;
+  }
+
+  function openTrash() {
+    if (!trashModal.hidden) return;
+    renderTrashUi();
+    trashModal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    pushLayer('trash', function () { closeTrash(true); });
+    updateGhostPill();
+  }
+  function closeTrash(fromPop) {
+    if (trashModal.hidden) return;
+    trashModal.hidden = true;
+    if (exportModal.hidden && settingsModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    if (!fromPop) closeLayer('trash');
+    updateGhostPill();
+  }
+  function confirmPurgeTrash(entry) {
+    showSheet({
+      title: '彻底删除「' + (entry.title || '无题') + '」？',
+      items: [
+        { label: '取消', onPick: function () {} },
+        { label: '彻底删除', sub: '删除后无法恢复', danger: true, onPick: function () { purgeTrash(entry.id); } }
+      ]
+    });
+  }
+  function purgeTrash(id) {
+    state.trash = purgeTrashEntry(state.trash, id);
+    renderTrashUi();
+    toast('已彻底删除');
+  }
+  function emptyTrash() {
+    state.trash = clearTrash();
+    renderTrashUi();
+    toast('回收站已清空');
+  }
+  function restoreTrash(id) {
+    syncActiveFromDom(); // 先把当前章节里未落盘的编辑收回 state，避免切章丢失
+    var res = restoreTrashEntry(state.docs, state.trash, id, idSeq);
+    if (!res.entry) return;
+    if (dream) closeDream();
+    state.docs = res.docs;
+    state.trash = res.trash;
+    state.activeId = res.entry.id;
+    undoStack = [];
+    renderDocList();
+    renderEditor();
+    renderTrashUi();
+    if (!trashModal.hidden) closeTrash();
+    toast('已恢复「' + (res.entry.title || '无题') + '」');
+  }
+  if ($('#btnTrash')) $('#btnTrash').addEventListener('click', function () { closeSide(); openTrash(); });
+  if (trashEmptyBtn) trashEmptyBtn.addEventListener('click', function () {
+    var n = (state.trash || []).length;
+    if (!n) return;
+    showSheet({
+      title: '清空回收站？',
+      items: [
+        { label: '取消', onPick: function () {} },
+        { label: '彻底删除 ' + n + ' 章', sub: '删除后无法恢复', danger: true, onPick: function () { emptyTrash(); } }
+      ]
+    });
   });
 
   /* ================= 设置 / 主题 ================= */
@@ -2127,7 +2271,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
   function closeSettings(fromPop) {
     if (settingsModal.hidden) return;
     settingsModal.hidden = true;
-    if (exportModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    if (exportModal.hidden && dreamLayer.hidden && trashModal.hidden) document.body.style.overflow = '';
     if (!fromPop) closeLayer('settings');
     updateGhostPill();
   }
@@ -2139,6 +2283,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
       var which = el.getAttribute('data-close');
       if (which === 'export') closeExport();
       if (which === 'settings') closeSettings();
+      if (which === 'trash') closeTrash();
     });
   });
 
@@ -2148,6 +2293,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
 
     if (e.key === 'Escape') {
       if (!actionSheet.hidden) { hideSheet(); return; }
+      if (!trashModal.hidden) { closeTrash(); return; }
       if (!exportModal.hidden) { closeExport(); return; }
       if (!settingsModal.hidden) { closeSettings(); return; }
       if (drawer.classList.contains('open')) { closeDrawer(); return; }
@@ -2352,6 +2498,7 @@ import { createIdSeq, healDocumentIds } from './id-seq.ts';
   applyTheme();
   renderDocList();
   renderEditor();
+  renderTrashUi();
   syncSwitches();
   persistNow();
   setInterval(persistNow, 800);

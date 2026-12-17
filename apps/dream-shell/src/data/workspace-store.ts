@@ -20,6 +20,7 @@ import {
   type ModelSelection,
 } from '../provider-store.js';
 import type { ProviderConfig } from '@novel/dream-core';
+import { sanitizeTrashEntries, type TrashEntry } from '../shell/trash.js';
 
 /* ================= 存储键（与 v0.1 app.js 完全一致，不得改名，否则读不到历史数据） ================= */
 
@@ -58,11 +59,13 @@ export interface ExportOpts {
   skipEmpty: boolean;
 }
 
-/** 工作区快照：docs + 当前章节 + 导出排版。主题/字号/折叠状态是独立偏好键，见 LS_KEYS。 */
+/** 工作区快照：docs + 当前章节 + 导出排版 + 章节回收站。主题/字号/折叠状态是独立偏好键，见 LS_KEYS。 */
 export interface WorkspaceSnapshot {
   docs: WorkspaceDoc[];
   activeId: string;
   exportOpts: ExportOpts;
+  /** 回收站（旧数据没有该字段时按 [] 处理）。 */
+  trash: TrashEntry[];
 }
 
 export const DEFAULT_EXPORT_OPTS: ExportOpts = { indent: true, blank: true, skipEmpty: true };
@@ -97,7 +100,8 @@ function isArray(value: unknown): value is unknown[] {
  * - docs 必须是非空数组；逐条过滤 id/title 为字符串、paras 为数组的文档；
  * - 段落过滤 text 为字符串，缺 id 时补生成，ai 强制布尔；
  * - activeId 必须命中现存文档，否则回退第一篇；
- * - exportOpts 仅接受布尔值，缺省沿用默认值。
+ * - exportOpts 仅接受布尔值，缺省沿用默认值；
+ * - trash 缺省 / 非数组 → []，逐条容错见 trash.ts 的 sanitizeTrashEntries。
  * 返回 null 表示没有可用的历史工作区（调用方保留自己的默认文档）。
  */
 export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapshot | null {
@@ -145,15 +149,18 @@ export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapsho
     blank: typeof rawOpts.blank === 'boolean' ? rawOpts.blank : DEFAULT_EXPORT_OPTS.blank,
     skipEmpty: typeof rawOpts.skipEmpty === 'boolean' ? rawOpts.skipEmpty : DEFAULT_EXPORT_OPTS.skipEmpty,
   };
-  return { docs, activeId, exportOpts };
+  // 回收站：旧数据没有 trash 字段 → []；逐条容错由 sanitizeTrashEntries 负责。
+  const trash = sanitizeTrashEntries(obj.trash);
+  return { docs, activeId, exportOpts, trash };
 }
 
-/** 序列化快照为 legacy workspace JSON，字段顺序与 app.js 一致（docs/activeId/exportOpts）。 */
+/** 序列化快照为 legacy workspace JSON，字段顺序与 app.js 一致（docs/activeId/exportOpts/trash）。 */
 export function serializeWorkspaceSnapshot(snapshot: WorkspaceSnapshot): string {
   return JSON.stringify({
     docs: snapshot.docs,
     activeId: snapshot.activeId,
     exportOpts: snapshot.exportOpts,
+    trash: snapshot.trash,
   });
 }
 

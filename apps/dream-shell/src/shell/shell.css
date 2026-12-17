@@ -528,6 +528,38 @@
   .modal-foot { display: flex; align-items: center; gap: 8px; padding: 12px 18px; border-top: 1px solid var(--line-soft); flex: 0 0 auto; }
   .modal-foot .meta { flex: 1; min-width: 0; font-size: 11px; color: var(--ink-faint); }
 
+  /* ============ 回收站（侧栏入口 + 弹窗列表） ============ */
+  .trash-entry { display: flex; align-items: center; gap: 6px; width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; background: transparent; color: var(--ink-soft); font-size: 12px; text-align: left; }
+  .trash-entry:hover { border-color: var(--brand); color: var(--brand); }
+  .trash-count { margin-left: auto; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--raised); color: var(--ink-soft); font-size: 10.5px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
+  .trash-count.is-zero { color: var(--ink-faint); background: transparent; }
+
+  .trash-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .trash-list[hidden] { display: none; }
+  .trash-item { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line-soft); border-radius: 10px; background: var(--raised); }
+  .trash-item-main { flex: 1; min-width: 0; }
+  .trash-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 13.5px; font-weight: 500; }
+  .trash-item-meta { margin-top: 2px; color: var(--ink-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .trash-item-acts { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+  .trash-item-acts .mini-btn { flex: 0 0 auto; }
+  .trash-item-acts .mini-btn.is-danger { color: var(--hard); }
+  .trash-item-acts .mini-btn.is-danger:hover { border-color: var(--hard); color: var(--hard); }
+  .trash-empty { margin: 18px 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
+  .btn-ghost.is-danger { color: var(--hard); }
+  .btn-ghost.is-danger:hover:not(:disabled) { border-color: var(--hard); color: var(--hard); }
+  .btn-ghost:disabled { opacity: .45; cursor: default; }
+  @media (max-width: 767px) {
+    .trash-entry { min-height: 44px; font-size: 13px; }
+    .trash-item { flex-wrap: wrap; }
+    .trash-item-acts { width: 100%; justify-content: flex-end; }
+    .trash-item-acts .mini-btn { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
+    .trash-empty { font-size: 14px; }
+  }
+  @media (hover: none) {
+    .trash-entry:hover { border-color: var(--line); color: var(--ink-soft); }
+    .trash-item-acts .mini-btn.is-danger:hover { border-color: var(--line); color: var(--hard); }
+  }
+
   .where { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; font-size: 11px; color: var(--ink-faint); }
   .where .path { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink-soft); }
   .where b { color: var(--ink-soft); font-weight: 500; }

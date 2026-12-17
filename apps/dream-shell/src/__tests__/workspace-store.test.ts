@@ -35,6 +35,7 @@ const snapshot = (): WorkspaceSnapshot => ({
   ],
   activeId: 'd2',
   exportOpts: { indent: true, blank: false, skipEmpty: true },
+  trash: [],
 });
 
 describe('WorkspacePort · LocalStorageStore', () => {
@@ -106,6 +107,47 @@ describe('buildWorkspaceSnapshot · 异常数据容错', () => {
     ]);
     expect(got!.activeId).toBe('ok');
     expect(got!.exportOpts).toEqual({ indent: true, blank: false, skipEmpty: true });
+    expect(got!.trash).toEqual([]); // 旧数据没有 trash 字段 → 空数组
+  });
+
+  it('trash：缺省为 []，带回收站的快照往返保留，非法条目被剔除', () => {
+    // 旧版快照（无 trash 字段）→ trash: []
+    const legacy = JSON.stringify({
+      docs: [{ id: 'd1', title: '第 1 章', paras: [{ id: 'p1', text: '甲', ai: false }] }],
+      activeId: 'd1',
+      exportOpts: { indent: true, blank: true, skipEmpty: true },
+    });
+    expect(buildWorkspaceSnapshot(legacy)!.trash).toEqual([]);
+
+    // 带回收站 → 往返字段与值完整保留
+    const withTrash = {
+      ...snapshot(),
+      trash: [
+        {
+          id: 'd9',
+          title: '第 9 章 被删',
+          paras: [
+            { id: 'p9', text: '回收站里的段落', ai: true },
+            { id: 'p10', text: '', ai: false },
+          ],
+          deletedAt: 1730000000000,
+          origIndex: 1,
+        },
+      ],
+    };
+    const round = buildWorkspaceSnapshot(serializeWorkspaceSnapshot(withTrash));
+    expect(round).toEqual(withTrash);
+    expect(round!.trash[0]).toEqual(withTrash.trash[0]);
+
+    // 非法 trash（非数组 / 混入非法条目）→ 只保留合法条目
+    const mixed = JSON.stringify({
+      ...JSON.parse(serializeWorkspaceSnapshot(snapshot())),
+      trash: [null, 42, { id: 1, title: 'x', paras: [] }, withTrash.trash[0]],
+    });
+    expect(buildWorkspaceSnapshot(mixed)!.trash).toEqual(withTrash.trash);
+    const badShapeObj = JSON.parse(serializeWorkspaceSnapshot(snapshot())) as Record<string, unknown>;
+    badShapeObj.trash = 'oops';
+    expect(buildWorkspaceSnapshot(JSON.stringify(badShapeObj))!.trash).toEqual([]);
   });
 });
 
