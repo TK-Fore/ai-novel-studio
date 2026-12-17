@@ -11,6 +11,7 @@
 - 暗色主题换用「石墨靛 Graphite Indigo」配色：四级表面阶梯 bg→panel→editor→raised 由 1.06/1.04/1.08 提到 1.12/1.14/1.18，边线 `--line` 对 panel 由 1.27 提到 1.55；文字 ink/soft/faint 对 editor 为 13.15 / 9.0 / 5.99；强调色同步提亮（brand #7fd8c9 · ai #bcaef8 · warn #e9af62 · hard #f5866f）
 - 明色主题补足对比度：`--ink-soft` #6d6a61→#514e45、`--ink-faint` #78756b→#6d6960、`--warn` #b0701a→#8d5a0c、`--line` #e7e2d6→#ded7c6
 - 多主题：新增 5 套可配置主题（暗：石墨靛／中性炭／高对比；明：暖纸／素白），设置弹窗改为主题色板卡片；☀/☾ 在最近一套暗色与明色间切换；旧偏好 `dark`/`light` 自动迁移为 graphite/paper
+- 梦境大屏布局：原文移到左侧（280px，panel 底色，可收起，状态持久化），暂存稿居中为主区（1fr，editor 底色，正文 15px），梦境选项卡居右 400px；收起后暂存稿占满左侧全部宽度
 
 ## v0.1.0 — 2026-12-17
 

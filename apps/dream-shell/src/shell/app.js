@@ -1889,6 +1889,33 @@
     updateGhostPill();
   });
 
+  /* ================= 梦境原文栏收起（大屏：原文在左，可收起，让暂存稿居中占满） ================= */
+  var dreamGrid = $('#dreamGrid'), originToggle = $('#originToggle'), originReopen = $('#originReopen');
+  var LS_ORIGIN = 'ai-novel-studio:origin-collapsed';
+  var originCollapsed = false;
+  try { originCollapsed = localStorage.getItem(LS_ORIGIN) === '1'; } catch (e) {}
+  function applyOriginCollapsed(v) {
+    originCollapsed = !!v;
+    if (dreamGrid) dreamGrid.classList.toggle('origin-collapsed', originCollapsed);
+    if (originReopen) originReopen.hidden = !originCollapsed;
+    if (originToggle) {
+      originToggle.setAttribute('aria-expanded', originCollapsed ? 'false' : 'true');
+      originToggle.textContent = originCollapsed ? '展开' : '收起';
+      originToggle.title = originCollapsed ? '展开原文' : '收起原文';
+    }
+  }
+  if (dreamGrid) {
+    applyOriginCollapsed(originCollapsed);
+    if (originToggle) originToggle.addEventListener('click', function () {
+      applyOriginCollapsed(true);
+      try { localStorage.setItem(LS_ORIGIN, '1'); } catch (e) {}
+    });
+    if (originReopen) originReopen.addEventListener('click', function () {
+      applyOriginCollapsed(false);
+      try { localStorage.setItem(LS_ORIGIN, '0'); } catch (e) {}
+    });
+  }
+
   /* ================= 桌面侧栏收起（≥1024） ================= */
   var sideToggle = $('#sideToggle'), LS_SIDE = 'ai-novel-studio:sidebar-collapsed';
   var sideCollapsed = false;
