@@ -40,6 +40,7 @@ import {
   type ModelSelection,
 } from '../provider-store.js';
 import { buildModelPicker, decodeModelValue } from '../model-picker.js';
+import { getDesktopFetch } from '../data/desktop-fetch.js';
 
 /* ================= 模块状态（单例） ================= */
 
@@ -132,21 +133,30 @@ export function getActiveAdapter(): ModelAdapter | null {
   const eff = currentEffective();
   if (eff.kind !== 'provider') return null;
   try {
+    // 桌面（Tauri）下注入 plugin-http 的 fetch（Rust 网络栈，无 CORS，支持流式）；
+    // 浏览器下为 undefined，适配器回退 globalThis.fetch。
+    const fetchImpl = getDesktopFetch();
     // 本机 Ollama 走原生通道（NDJSON + 无需密钥），其余协议仍是 BYOK 三协议适配器。
     if (eff.provider.protocol === 'ollama-native') {
-      return createOllamaAdapter({
+      return createOllamaAdapter(
+        {
+          providerName: eff.provider.name,
+          baseUrl: eff.provider.baseUrl,
+          modelId: eff.modelId,
+        },
+        { fetchImpl },
+      );
+    }
+    return createModelAdapter(
+      {
         providerName: eff.provider.name,
         baseUrl: eff.provider.baseUrl,
+        protocol: eff.provider.protocol,
         modelId: eff.modelId,
-      });
-    }
-    return createModelAdapter({
-      providerName: eff.provider.name,
-      baseUrl: eff.provider.baseUrl,
-      protocol: eff.provider.protocol,
-      modelId: eff.modelId,
-      apiKey: eff.apiKey,
-    });
+        apiKey: eff.apiKey,
+      },
+      { fetchImpl },
+    );
   } catch {
     return null;
   }
@@ -619,12 +629,15 @@ function renderForm(): void {
     fetchBtn.disabled = true;
     fetchBtn.textContent = '获取中…';
     const task: Promise<ModelEntry[]> = local
-      ? fetchOllamaModels({ baseUrl: baseInput.value })
-      : fetchProviderModels({
-          baseUrl: baseInput.value,
-          protocol,
-          apiKey: key,
-        });
+      ? fetchOllamaModels({ baseUrl: baseInput.value }, { fetchImpl: getDesktopFetch() })
+      : fetchProviderModels(
+          {
+            baseUrl: baseInput.value,
+            protocol,
+            apiKey: key,
+          },
+          { fetchImpl: getDesktopFetch() },
+        );
     void task
       .then((fetched) => {
         if (fetched.length === 0) {

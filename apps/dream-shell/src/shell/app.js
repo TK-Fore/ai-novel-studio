@@ -6,6 +6,7 @@
  * 未配置或调用失败时自动退回本文件内的离线模板脚本。
  */
 import { initModelSettings, getActiveAdapter, getModelSummary } from './model-settings.ts';
+import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
 
 (function () {
   'use strict';
@@ -250,10 +251,14 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
     for (var i = 0; i < THEME_LIST.length; i++) if (THEME_LIST[i].id === id) return THEME_LIST[i];
     return THEME_LIST[0];
   }
+  // 桌面（Tauri）下 main.js 在启动本脚本前已取回 SQLite 工作区快照并挂到 window：
+  // 有就优先用它（SQLite 为权威来源，不再用 localStorage 覆盖）；浏览器下仍走原有读取。
+  var desktopBootReady = typeof window !== 'undefined' && window.__WORKSPACE_BOOTSTRAP_READY__ === true;
+  var desktopBootWs = desktopBootReady && window.__WORKSPACE_BOOTSTRAP__ ? window.__WORKSPACE_BOOTSTRAP__ : null;
   try {
     var savedTheme = localStorage.getItem(LS_THEME);
     if (savedTheme) state.theme = themeInfo(savedTheme).id;
-    var savedWs = JSON.parse(localStorage.getItem(LS_WS) || 'null');
+    var savedWs = desktopBootReady ? desktopBootWs : JSON.parse(localStorage.getItem(LS_WS) || 'null');
     if (savedWs && Object.prototype.toString.call(savedWs.docs) === '[object Array]' && savedWs.docs.length) {
       var okDocs = savedWs.docs.filter(function (d) {
         return d && typeof d.id === 'string' && typeof d.title === 'string' &&
@@ -285,6 +290,9 @@ import { initModelSettings, getActiveAdapter, getModelSummary } from './model-se
         localStorage.setItem(LS_WS, snap);
       }
       localStorage.setItem(LS_THEME, state.theme);
+      // 桌面（Tauri）下额外异步写 SQLite（fire-and-forget，内部按 JSON 去重 + 失败在下次 tick 重试）；
+      // 浏览器下为 no-op，行为完全不变。
+      saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts });
     } catch (e) {}
   }
 
