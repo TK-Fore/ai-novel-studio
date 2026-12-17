@@ -1,8 +1,12 @@
 /* AI 小说工坊 · 双模式创作工作台（v0.1）
  * 样式来源：设计原型《双模式工作台_全交互》；语义 token 双主题，断点 L/M/S/XS。 */
-  :root[data-theme='dark'] {
+  /* ================= 主题（多套可选，设置里切换；样式全部走 token） =================
+   * 暗色：graphite 石墨靛（默认）· charcoal 中性炭 · contrast 高对比
+   * 明色：paper 暖纸（默认）· day 素白
+   * dark / light 是旧值别名，兼容已保存的偏好。 */
+  :root[data-theme='graphite'], :root[data-theme='dark'] {
     color-scheme: dark;
-    /* 石墨靛 Graphite Indigo：面按 1.12/1.14/1.18 阶梯抬升，边线 1.55，正文 13.15:1 */
+    /* 石墨靛 Graphite Indigo：面按 1.12/1.14/1.18 阶梯，边线 1.55，正文 13.15:1 */
     --bg: #0d1016;
     --panel: #171c27;
     --editor: #202733;
@@ -26,8 +30,61 @@
     --shadow: 0 18px 44px rgba(0,0,0,.45);
     --backdrop: rgba(4,6,10,.62);
   }
-  :root[data-theme='light'] {
+  :root[data-theme='charcoal'] {
+    color-scheme: dark;
+    /* 中性炭 Neutral Charcoal（Obsidian / iA Writer 派）：零色温、纸感；阶梯 1.09/1.09/1.16，边线 1.57 */
+    --bg: #131314;
+    --panel: #1c1c1d;
+    --editor: #232325;
+    --raised: #2e2e30;
+    --line: #3d3d40;
+    --line-soft: #2a2a2c;
+    --hover: rgba(255,255,255,.06);
+    --ink: #f0f0ee;
+    --ink-soft: #c3c4c8;
+    --ink-faint: #9b9ca2;
+    --selection: rgba(127,216,201,.30);
+    --hard-soft: rgba(245,134,111,.14);
+    --shadow-sm: 0 6px 18px rgba(0,0,0,.30);
+    --brand: #7fd8c9;
+    --brand-ink: #08171a;
+    --brand-soft: rgba(127,216,201,.14);
+    --ai: #bcaef8;
+    --ai-soft: rgba(188,174,248,.15);
+    --warn: #e9af62;
+    --hard: #f5866f;
+    --shadow: 0 18px 44px rgba(0,0,0,.45);
+    --backdrop: rgba(6,6,8,.62);
+  }
+  :root[data-theme='contrast'] {
+    color-scheme: dark;
+    /* 高对比 Contrast：纯黑底 + 纯白字（21:1），边线 2.8，适合弱视 / 强光环境 */
+    --bg: #000000;
+    --panel: #0e0e11;
+    --editor: #000000;
+    --raised: #1c1c22;
+    --line: #5a5a68;
+    --line-soft: #3a3a44;
+    --hover: rgba(255,255,255,.10);
+    --ink: #ffffff;
+    --ink-soft: #e4e6ec;
+    --ink-faint: #b9bcc7;
+    --selection: rgba(127,240,220,.35);
+    --hard-soft: rgba(255,145,125,.18);
+    --shadow-sm: 0 6px 18px rgba(0,0,0,.55);
+    --brand: #7ff0dc;
+    --brand-ink: #06110f;
+    --brand-soft: rgba(127,240,220,.16);
+    --ai: #d2c6ff;
+    --ai-soft: rgba(210,198,255,.18);
+    --warn: #ffc56b;
+    --hard: #ff917d;
+    --shadow: 0 18px 44px rgba(0,0,0,.7);
+    --backdrop: rgba(0,0,0,.78);
+  }
+  :root[data-theme='paper'], :root[data-theme='light'] {
     color-scheme: light;
+    /* 暖纸 Paper：暖米色纸感，长读不刺眼；正文 15.9:1，次级 8.2，弱化 5.4，均过 AA */
     --bg: #f4f2ec;
     --panel: #fbfaf6;
     --editor: #fffefb;
@@ -50,6 +107,32 @@
     --hard: #bd3a2b;
     --shadow: 0 18px 44px rgba(40,32,15,.14);
     --backdrop: rgba(32,27,16,.38);
+  }
+  :root[data-theme='day'] {
+    color-scheme: light;
+    /* 素白 Day：冷中性白，接近办公文档；正文 16.7:1，次级 8.7，弱化 5.7 */
+    --bg: #f1f3f5;
+    --panel: #fafbfc;
+    --editor: #ffffff;
+    --raised: #ffffff;
+    --line: #cfd5dc;
+    --line-soft: #e6eaee;
+    --hover: rgba(20,30,45,.05);
+    --ink: #1a1e24;
+    --ink-soft: #454c56;
+    --ink-faint: #5f6773;
+    --selection: rgba(28,99,91,.18);
+    --hard-soft: #fbe5e1;
+    --shadow-sm: 0 6px 18px rgba(20,30,45,.10);
+    --brand: #1c635b;
+    --brand-ink: #ffffff;
+    --brand-soft: #e0efec;
+    --ai: #5a4a99;
+    --ai-soft: #ece9f8;
+    --warn: #85560a;
+    --hard: #b3362a;
+    --shadow: 0 18px 44px rgba(20,30,45,.14);
+    --backdrop: rgba(18,24,32,.38);
   }
   * { box-sizing: border-box; }
   :root {
@@ -446,6 +529,19 @@
   .set-section { padding: 4px 0 2px; }
   .set-section + .set-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
   .set-section h3 { margin: 0 0 10px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--ink-soft); }
+
+  .theme-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .theme-card {
+    display: flex; flex-direction: column; gap: 5px; padding: 9px 10px 10px; border: 1px solid var(--line); border-radius: 11px;
+    background: var(--editor); color: var(--ink); text-align: left; transition: border-color .12s, background .12s;
+  }
+  .theme-card:hover { border-color: var(--ink-faint); }
+  .theme-card[aria-pressed='true'] { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
+  .tc-swatch { display: flex; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
+  .theme-card[aria-pressed='true'] .tc-swatch { border-color: transparent; }
+  .tc-swatch i { flex: 1; }
+  .tc-name { font-size: 12.5px; font-weight: 600; }
+  .tc-desc { font-size: 10.5px; line-height: 1.5; color: var(--ink-faint); }
   .set-about { margin: 8px 0 0; font-size: 12px; line-height: 1.75; color: var(--ink-faint); }
 
   /* toast */
@@ -693,6 +789,8 @@
     .sheet-body { max-height: none; overflow: visible; font-size: 15px; }
     .ex-tip { display: none; }
     .set-section h3 { font-size: 12.5px; }
+    .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .theme-card { padding: 10px 11px 12px; }
     .set-section .seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px; }
     .set-section .seg button { min-height: 44px; font-size: 14px; }
     .set-about { font-size: 13px; }

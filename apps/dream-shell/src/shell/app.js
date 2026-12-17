@@ -219,7 +219,7 @@
       ]}
     ],
     activeId: 'd1',
-    theme: 'dark',
+    theme: 'graphite',
     exportOpts: { indent: true, blank: true, skipEmpty: true }
   };
   var exFormat = 'txt';
@@ -231,9 +231,24 @@
    * 不联网、不上传；清除浏览器站点数据即清空。 */
   var LS_THEME = 'ai-novel-studio:theme';
   var LS_WS = 'ai-novel-studio:workspace';
+
+  /* 主题目录：暗色 3 套 + 明色 2 套；全部颜色在 shell.css 里按 data-theme 定义 */
+  var THEME_LIST = [
+    { id: 'graphite', name: '石墨靛', mode: 'dark' },
+    { id: 'charcoal', name: '中性炭', mode: 'dark' },
+    { id: 'contrast', name: '高对比', mode: 'dark' },
+    { id: 'paper', name: '暖纸', mode: 'light' },
+    { id: 'day', name: '素白', mode: 'light' }
+  ];
+  function themeInfo(id) {
+    var alias = { dark: 'graphite', light: 'paper' };
+    id = alias[id] || id;
+    for (var i = 0; i < THEME_LIST.length; i++) if (THEME_LIST[i].id === id) return THEME_LIST[i];
+    return THEME_LIST[0];
+  }
   try {
     var savedTheme = localStorage.getItem(LS_THEME);
-    if (savedTheme === 'light' || savedTheme === 'dark') state.theme = savedTheme;
+    if (savedTheme) state.theme = themeInfo(savedTheme).id;
     var savedWs = JSON.parse(localStorage.getItem(LS_WS) || 'null');
     if (savedWs && Object.prototype.toString.call(savedWs.docs) === '[object Array]' && savedWs.docs.length) {
       var okDocs = savedWs.docs.filter(function (d) {
@@ -418,7 +433,8 @@
     sbAi.setAttribute('title', aiN ? ('AI 写入 ' + aiN + ' 段 / 共 ' + ps.length + ' 段，占 ' + pct + '% 字数') : '正文里还没有 AI 写入的内容');
     var o = state.exportOpts;
     sbExport.textContent = (exFormat === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段');
-    sbTheme.textContent = state.theme === 'dark' ? '暗色' : '亮色';
+    sbTheme.textContent = themeInfo(state.theme).name;
+    sbTheme.setAttribute('title', '切换主题（当前：' + themeInfo(state.theme).name + '）');
   }
 
   function pushUndo() {
@@ -1652,22 +1668,45 @@
 
   /* ================= 设置 / 主题 ================= */
   function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.theme);
-    $('#themeBtn').textContent = state.theme === 'dark' ? '☀' : '☾';
-    $$('#setThemeSeg button').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.getAttribute('data-theme-opt') === state.theme ? 'true' : 'false');
+    var info = themeInfo(state.theme);
+    state.theme = info.id;
+    document.documentElement.setAttribute('data-theme', info.id);
+    document.documentElement.style.colorScheme = info.mode;
+    var tb = $('#themeBtn');
+    tb.textContent = info.mode === 'dark' ? '☀' : '☾';
+    tb.setAttribute('title', '当前：' + info.name + ' · 点击切换到' + (info.mode === 'dark' ? '明色' : '暗色'));
+    tb.setAttribute('aria-label', '切换主题（当前：' + info.name + '）');
+    $$('#themeGrid button[data-theme-opt]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-theme-opt') === info.id ? 'true' : 'false');
     });
     if (typeof updateStatusBar === 'function') updateStatusBar();
   }
+  /* 记住明 / 暗各自最近用的一套，☀/☾ 一键在两组之间来回切 */
+  function rememberThemePair() {
+    try {
+      var mode = themeInfo(state.theme).mode;
+      localStorage.setItem(mode === 'dark' ? 'ai-novel-studio:last-dark' : 'ai-novel-studio:last-light', state.theme);
+    } catch (e) {}
+  }
+  function lastOf(mode, fallback) {
+    try {
+      var v = localStorage.getItem('ai-novel-studio:last-' + mode);
+      if (v && themeInfo(v).id === v) return v;
+    } catch (e) {}
+    return fallback;
+  }
   function toggleTheme() {
-    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    rememberThemePair();
+    var mode = themeInfo(state.theme).mode;
+    state.theme = mode === 'dark' ? lastOf('light', 'paper') : lastOf('dark', 'graphite');
     applyTheme();
   }
   $('#themeBtn').addEventListener('click', toggleTheme);
   sbTheme.addEventListener('click', toggleTheme);
-  $('#setThemeSeg').addEventListener('click', function (e) {
+  $('#themeGrid').addEventListener('click', function (e) {
     var b = e.target.closest('button[data-theme-opt]');
     if (!b) return;
+    rememberThemePair();
     state.theme = b.getAttribute('data-theme-opt');
     applyTheme();
   });
@@ -1767,7 +1806,7 @@
       items: [
         { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { openExport(); } },
         { label: '设置', sub: '主题与导出默认值', onPick: function () { openSettings(); } },
-        { label: '切换主题', sub: '现在是' + (state.theme === 'dark' ? '暗色' : '亮色'), onPick: function () { toggleTheme(); } },
+        { label: '切换明暗', sub: '现在是' + themeInfo(state.theme).name + '，点一下换到' + (themeInfo(state.theme).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
         { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } }
       ]
     });
