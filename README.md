@@ -1,6 +1,6 @@
 # AI 小说工坊 · ai-novel-studio
 
-> **v0.1.0 · 初版** — 双模式创作工作台：写稿（一段一行）+ 梦境（抉择）。
+> **v0.1.0 · 双模式创作工作台** — 写稿（一段一行）+ 梦境（抉择）；网页版在线体验 + Tauri 2 桌面 App（本地 SQLite 库）。
 
 **在线体验**：<https://tk-fore.github.io/ai-novel-studio/>
 
@@ -54,9 +54,17 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 - 移动端：章节抽屉（拖拽关闭）、底部续写 dock、键盘弹起视口适配、系统返回逐层关闭浮层
 - 本地自动保存（`localStorage`）：作品、当前章节、导出设置、主题、字号、模型提供商与当前模型选择（不含密钥）；不联网、不上传，清除站点数据即清空
 
+**桌面 App（Tauri 2）**
+
+- 桌面壳在 `apps/dream-shell/src-tauri/`（Rust），窗口加载同一套前端界面，UI 无需重写
+- **自带数据管理**：作品 / 章节 / 段落 / 模型提供商配置 / 当前模型选择存入本地 SQLite 库 `workspace.sqlite3`（macOS 位于 `~/Library/Application Support/com.ainovelstudio.desktop/`）；`workspace_save` 单事务整树保存，启动以 SQLite 为权威来源；首次启动会把浏览器版 `localStorage` 里的旧作品一次性迁移进库并归档原始快照
+- **双通道模型在桌面内都可用**：桌面网络请求走 Rust 侧 `plugin-http`（支持流式响应体），绕开 WebView 的 CORS 限制——本机 Ollama 与外部 BYOK 模型都能在 App 内直接拉取模型并流式生成；CSP 仅放行本机模型地址（`127.0.0.1` / `localhost`）与 HTTPS
+- 权限最小化：capabilities 只授予核心 API 与受作用域约束的 HTTP；密钥仍只存会话内存，不写 SQLite / localStorage
+- 桌面数据层与网页共用 `WorkspacePort` 接口（`src/data/`）：`TauriWorkspaceStore`（SQLite）与 `LocalStorageStore`（网页）可无缝切换
+
 **工程**
 
-- TypeScript 严格模式类型检查、20 个测试文件 / 331 条用例、Vite 生产构建、密钥扫描门禁（CI）
+- TypeScript 严格模式类型检查、21 个测试文件 / 343 条用例、Rust `cargo test` 8 条、Vite 生产构建、密钥扫描门禁（CI）
 - `packages/kernel`：H1–H7 硬约束故事内核；`packages/dream-core`：提案编排与四通道模型适配器（OpenAI Chat Completions / Anthropic Messages / Google Gemini / 本机 Ollama）
 
 ## 本地运行
@@ -66,10 +74,18 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 ```bash
 npm install
 
-npm run dev:dream      # 开发：http://127.0.0.1:5173
-npm run build:dream    # 生产构建 → apps/dream-shell/dist
+npm run dev:dream      # 网页开发：http://127.0.0.1:5173
+npm run build:dream    # 网页生产构建 → apps/dream-shell/dist
 npm run typecheck      # 类型检查
-npm test               # 317 条用例
+npm test               # 343 条用例
+```
+
+桌面 App（Tauri 2，需 Rust 工具链；首次编译较久）：
+
+```bash
+npm run dev:app        # 桌面开发窗口（先起 Vite，再开 Tauri 窗口）
+npm run build:app      # 构建桌面应用 → apps/dream-shell/src-tauri/target/release/
+cd apps/dream-shell/src-tauri && cargo test   # Rust 数据层测试（8 条）
 ```
 
 其他入口：
@@ -103,6 +119,8 @@ ai-novel-kernel/
 │  │  ├─ src/shell/
 │  │  │  ├─ shell.css       # 五套主题 token、四档断点、组件样式
 │  │  │  └─ app.js          # 写稿 / 续写 / 梦境 / 导出 / 移动端壳层
+│  │  ├─ src/data/          # 数据层：WorkspacePort / LocalStorageStore / TauriWorkspaceStore / SecretVaultPort
+│  │  ├─ src-tauri/         # Tauri 2 桌面壳（Rust）：SQLite 数据层（rusqlite）、命令、capabilities/CSP
 │  │  ├─ src/document/      # 段落行模型与软折行工具（带单测）
 │  │  ├─ src/provider-store.ts, model-picker.ts, theme.ts …  # 模型配置与主题（带单测）
 │  │  ├─ src/App.tsx, components/    # 早期内核联调界面（保留，v0.1 入口未加载）
@@ -120,12 +138,13 @@ ai-novel-kernel/
 
 - 写稿里的「续写 / 改写 / 扩写 / 精简」与梦境的叙述 / 选项卡：配置了提供商 + 模型即走真实模型——外部模型走 BYOK（需 API 密钥），本机 Ollama 免密钥；未配置或调用失败时退回**内置脚本**，并在 toast 里明确说明「已退回离线模板」，不伪装成模型实时输出。
 - 梦境的模型接入只生成**叙述与选项卡**，复用现有 effects → 暂存稿 → 确定合并链路；尚未接入 `dream-core` 的 `DreamMachine` / 故事内核（世界事实、硬冲突校验）。
-- 当前交付形态仍是**纯前端网页**：本机 Ollama 直连仅在本地开发源（`127.0.0.1:5173`）可用，部署到 Pages 会被 Ollama 的 CORS 拒绝。正式桌面 App（Tauri 2 + 本地 SQLite 库文件 + 系统钥匙串）在后续波次实现。
-- 数据目前只保存在当前浏览器的 `localStorage`，尚未落 SQLite、无多端同步；外部 API 密钥不落盘，刷新页面后需要在设置里重新填写。
+- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用。**尚未做**：API 密钥的系统钥匙串持久化（当前仍会话内存，重启需重填）、应用锁、DMG 签名公证与自动更新（需 Apple Developer 账号与证书）；桌面版尚未接入 CI 打包。
+- 网页版（GitHub Pages）仍是纯前端体验版：数据存 `localStorage`，直连 Ollama 受 CORS 限制（仅本地 dev 源可用），用于在线试用与跨端预览。
 
 ## 路线图
 
-- **v0.2 进行中**：① 本地模型双通道（已完成：本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（本地库文件 / 系统钥匙串 / Rust 侧绕开 CORS）
+- **v0.2 已完成**：① 本地模型双通道（本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（SQLite 本地库 / plugin-http 绕开 CORS）
+- **v0.2 下一步**：系统钥匙串持久化 API 密钥、应用锁、桌面打包签名与自动更新
 - **v0.3**：把 `dream-core` 内核（世界事实 / 硬冲突）接入梦境决策；故事圣经（人物 / 设定 / 伏笔）与一致性提示
 - **v0.4**：Markdown / docx 双向导入导出、版本历史、多端同步
 

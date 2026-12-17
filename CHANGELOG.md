@@ -18,6 +18,8 @@
 - 样式巡检与修复：主题卡片桌面 5 列一行、移动端末张占满整行，消除 3+2 / 2+2+1 的缺口；模型设置区块在五套主题与四档断点下统一 token 样式；清理旧主题分段控件与设置 `.seg` 残留样式；状态条移动端紧凑排版不溢出
 - 梦境接入 BYOK 真实模型（v0.2 第一波）：进场即由模型现场生成每一步的叙述与 A / B / C 选项卡，叙述逐字流式显示；步骤标注「· AI 生成」，脚本回退标注「· 离线模板」；模型越权的 `replace` / `remove` 收敛为安全的追加段落，避免空引用；解析失败 / 调用失败 toast 说明原因并回退脚本步骤；关闭梦境与切换章节时通过递增序号 + `adapter.cancel()` 取消在途请求，拦截迟到响应；本波只生成叙述与选项卡，不接故事内核（世界事实 / 硬冲突）
 - 本机 Ollama 双通道（v0.2 第二波）：新增第四条模型协议「本机 Ollama（无需密钥）」，填 loopback 地址即自动拉取已装模型目录（过滤纯嵌入模型），走原生 `/api/chat` NDJSON 流式通道；思考链的 `thinking` 字段丢弃、不混入正文；梦境请求自动加 `format:'json'` 保证结构化输出；思考模型预算过小只产出思考链时抛明确错误（提示换 llama3.2 或调高最大输出），不再静默返回空串。与既有三协议 BYOK 并列，写稿与梦境调用链不变；新增 13 条单测（20 文件 / 331 用例全绿）
+- 数据层接口与迁移（v0.2 第三波）：新增 `WorkspacePort` 接口与 `LocalStorageStore`（沿用全部 9 个历史存储键，行为与 v0.1 一致）、`buildLegacySnapshot/applyLegacySnapshot` 纯函数（供 SQLite 迁移归档）、`SecretVaultPort` + `MemoryVault`（密钥仅会话内存）；新增 12 条单测（21 文件 / 343 用例全绿）
+- Tauri 2 桌面 App 与 SQLite 本地库（v0.2 第四波）：`apps/dream-shell/src-tauri/` 桌面壳（Rust，identifier `com.ainovelstudio.desktop`，最小权限 capabilities + CSP）；rusqlite（bundled）本地 SQLite 库 `workspace.sqlite3` 存作品 / 章节 / 段落 / 模型提供商配置 / 当前模型选择 / 迁移归档，`workspace_save` 单事务整树保存，启动以 SQLite 为权威来源，首次启动自动迁移并归档浏览器旧数据；TS 侧 `TauriWorkspaceStore` 实现同一 `WorkspacePort`，`main.js` 启动引导 + `persistNow` 异步落库；桌面网络请求走 `plugin-http`（Rust 网络栈、支持流式响应体）绕开 CORS，Ollama 与外部 BYOK 模型在 App 内均可用；新增 Rust 8 条单测，`cargo test` 全绿
 
 ## v0.1.0 — 2026-12-17
 
