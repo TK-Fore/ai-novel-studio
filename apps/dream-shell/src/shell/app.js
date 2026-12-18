@@ -690,7 +690,13 @@ import {
     hideToolbar();
   }
   function drawerContextText(sel) {
-    drawerContext.innerHTML = '带入：<b>' + (activeDoc().title || '未命名') + '</b> · 选区 ' + textLen(sel.text) + ' 字';
+    // 章节标题来自用户输入：一律 createElement + textContent，不拼 innerHTML（防 <img onerror> 类注入）。
+    drawerContext.textContent = '';
+    drawerContext.appendChild(document.createTextNode('带入：'));
+    var b = document.createElement('b');
+    b.textContent = activeDoc().title || '未命名';
+    drawerContext.appendChild(b);
+    drawerContext.appendChild(document.createTextNode(' · 选区 ' + textLen(sel.text) + ' 字'));
   }
 
   function openDrawer(action) {
@@ -1756,10 +1762,24 @@ import {
     if (!dream) return;
     dreamBody.innerHTML = '';
 
-    var chipText = '已带入：<b>' + ((docById(dream.docId) || {}).title || '') + '</b> · ' + dream.blocks.filter(function (b) { return b.kind === 'orig'; }).length + ' 段。想改就逐项勾选或直接往下推。';
+    // 章节标题来自用户输入：chip 一律 createElement + textContent，不拼 innerHTML（防注入）。
+    var chipTitleText = (docById(dream.docId) || {}).title || '';
+    var chipOrigCount = dream.blocks.filter(function (b) { return b.kind === 'orig'; }).length;
     var chip = document.createElement('div');
     chip.className = 'intro-chip';
-    chip.innerHTML = '<span class="star">✦</span><span>' + chipText + '</span>';
+    var chipStar = document.createElement('span');
+    chipStar.className = 'star';
+    chipStar.textContent = '✦';
+    var chipContent = document.createElement('span');
+    chipContent.appendChild(document.createTextNode('已带入：'));
+    var chipTitle = document.createElement('b');
+    chipTitle.textContent = chipTitleText;
+    chipContent.appendChild(chipTitle);
+    chipContent.appendChild(
+      document.createTextNode(' · ' + chipOrigCount + ' 段。想改就逐项勾选或直接往下推。'),
+    );
+    chip.appendChild(chipStar);
+    chip.appendChild(chipContent);
     dreamBody.appendChild(chip);
 
     if (dream.history.length) {

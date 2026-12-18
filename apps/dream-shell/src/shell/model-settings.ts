@@ -44,6 +44,13 @@ import {
 import { buildModelPicker, decodeModelValue } from '../model-picker.js';
 import { getDesktopFetch } from '../data/desktop-fetch.js';
 import { createSecretVault, isPersistentVault, type SecretVaultPort } from '../data/secret-vault.js';
+import {
+  SecretRevisions,
+  createKeyedQueue,
+  decideHydrate,
+  decideSaveVaultOp,
+  type KeyedQueue,
+} from '../data/secret-sync.js';
 import { recordError } from './error-log.js';
 
 /* ================= 模块状态（单例） ================= */
@@ -59,6 +66,10 @@ const secrets: Record<string, string> = {};
 const vault: SecretVaultPort = createSecretVault();
 /** 已知确实保存在系统钥匙串中的 providerId（水合 / 写入成功才加入）；只影响展示文案，不存密钥。 */
 const storedInKeychain = new Set<string>();
+/** 每个 providerId 的密钥版本号：本地变更会 bump，在途水合结果版本不一致即丢弃（防旧值顶掉新值）。 */
+const secretRevisions = new SecretRevisions();
+/** 按 providerId 串行化钥匙串写操作（保存 / 删除），避免慢授权弹窗导致乱序完成。 */
+const vaultQueue: KeyedQueue = createKeyedQueue();
 let modelDraft = '';
 let form: 'add' | string | null = null;
 let initialized = false;
@@ -119,50 +130,74 @@ function showVaultNotice(text: string): void {
   dom.vaultNotice.hidden = false;
 }
 
-/** 写入保险箱（桌面端 → 系统钥匙串）；失败只记录并降级为会话内存，不影响本次使用。 */
-async function persistSecret(providerId: string, value: string): Promise<void> {
-  try {
-    await vault.saveSecret(providerId, value);
-    hideVaultNotice();
-  } catch (err) {
-    storedInKeychain.delete(providerId);
-    recordError('secret.vault', err, 'provider=' + providerId);
-    showVaultNotice('密钥未能写入系统钥匙串，仅保存在本次会话内存（刷新页面需重填）；详情见下方「错误日志」。');
-    renderProviders();
-  }
+/**
+ * 写入保险箱（桌面端 → 系统钥匙串），按 providerId 排队执行；失败只记录并降级为会话内存，不影响本次使用。
+ * `rev` 为发起时的密钥版本号：若期间用户又清除 / 删除 / 改成了别的值，则过期失败不再弹提示、不动新状态。
+ */
+function persistSecret(providerId: string, value: string, rev: number): void {
+  void vaultQueue.run(providerId, async () => {
+    try {
+      await vault.saveSecret(providerId, value);
+      if (secretRevisions.current(providerId) === rev) hideVaultNotice();
+    } catch (err) {
+      recordError('secret.vault', err, 'provider=' + providerId);
+      if (secretRevisions.current(providerId) !== rev) return;
+      storedInKeychain.delete(providerId);
+      showVaultNotice(
+        '新密钥未能写入系统钥匙串，仅保存在本次会话内存（刷新期间有效）；钥匙串中可能仍保留此前保存的旧密钥，详情见下方「错误日志」。',
+      );
+      renderProviders();
+    }
+  });
 }
 
-/** 从保险箱删除密钥；内存缓存已由调用方清除，删除失败只提示并记录（不包含密钥文本）。 */
-async function removeStoredSecret(providerId: string, failureNotice: string): Promise<void> {
-  try {
-    await vault.deleteSecret(providerId);
-    hideVaultNotice();
-  } catch (err) {
-    recordError('secret.vault', err, 'provider=' + providerId);
-    showVaultNotice(failureNotice);
-  }
+/** 从保险箱删除密钥（按 providerId 排队）；内存缓存已由调用方清除，失败只提示并记录（不包含密钥文本）。 */
+function removeStoredSecret(providerId: string, rev: number, failureNotice: string): void {
+  void vaultQueue.run(providerId, async () => {
+    try {
+      await vault.deleteSecret(providerId);
+      if (secretRevisions.current(providerId) === rev) hideVaultNotice();
+    } catch (err) {
+      recordError('secret.vault', err, 'provider=' + providerId);
+      if (secretRevisions.current(providerId) !== rev) return;
+      showVaultNotice(failureNotice);
+    }
+  });
 }
 
 /**
  * 启动时从系统钥匙串把已保存的密钥水合到会话缓存：不阻塞渲染；
  * 单个提供商读取失败只记录（provider id）并退回会话内存（留空即视为未填）。
+ * 每个 id 在 await 前 capture 版本号：await 期间用户若保存了新密钥 / 清除 / 删除 / 改成本机 Ollama，
+ * 版本号已变 → 丢弃这次（可能已过期的）钥匙串读结果，绝不覆盖会话里的新状态。
  */
 async function hydrateSecrets(): Promise<void> {
   if (!isPersistentVault()) return;
   let changed = false;
   for (const p of providers.slice()) {
     if (p.protocol === 'ollama-native') continue;
+    const rev = secretRevisions.current(p.id);
     try {
       const stored = await vault.getSecret(p.id);
-      // 水合期间提供商可能已被删除 / 修改：只回填仍存在的。
-      if (!providers.some((x) => x.id === p.id)) continue;
-      const value = (stored ?? '').trim();
-      if (value && secrets[p.id] !== value) {
-        secrets[p.id] = value;
+      const current = providers.find((x) => x.id === p.id);
+      const decision = decideHydrate({
+        capturedRev: rev,
+        currentRev: secretRevisions.current(p.id),
+        exists: Boolean(current),
+        protocol: current ? current.protocol : '',
+        value: stored,
+      });
+      if (decision.action !== 'apply') continue;
+      if (secrets[p.id] !== decision.value) {
+        secrets[p.id] = decision.value;
         changed = true;
       }
-      if (value) storedInKeychain.add(p.id);
+      storedInKeychain.add(p.id);
     } catch (err) {
+      // 过期请求的失败不再提示（用户已经做了新的密钥操作）；提供商已删除 / 改成本机 Ollama 时也不提示。
+      if (secretRevisions.current(p.id) !== rev) continue;
+      const current = providers.find((x) => x.id === p.id);
+      if (!current || current.protocol === 'ollama-native') continue;
       recordError('secret.vault', err, 'provider=' + p.id);
       showVaultNotice('系统钥匙串读取失败，本次会话可能需要重新填写密钥；详情见下方「错误日志」。');
     }
@@ -431,12 +466,14 @@ function deleteProvider(p: ProviderConfig): void {
   const nextProviders = removeProvider(providers, p.id);
   delete secrets[p.id];
   storedInKeychain.delete(p.id);
+  const rev = secretRevisions.bump(p.id);
   const nextSelection: ModelSelection =
     selection.kind === 'provider' && selection.providerId === p.id ? { kind: 'mock' } : selection;
   if (form === p.id) { form = null; renderForm(); }
   commit(nextProviders, nextSelection);
-  void removeStoredSecret(
+  removeStoredSecret(
     p.id,
+    rev,
     '已删除该提供商，但未能从系统钥匙串清除对应密钥；可在系统钥匙串中搜索 com.ainovelstudio.desktop 手动删除（详情见错误日志）。',
   );
 }
@@ -664,12 +701,14 @@ function renderForm(): void {
     disarmClear();
     delete secrets[editing.id];
     storedInKeychain.delete(editing.id);
+    const rev = secretRevisions.bump(editing.id);
     keyInput.value = '';
     syncKeyUi();
     renderAll();
     notify();
-    void removeStoredSecret(
+    removeStoredSecret(
       editing.id,
+      rev,
       '已清除本次会话中的密钥，但未能从系统钥匙串删除；请重试，或在系统钥匙串中搜索 com.ainovelstudio.desktop 手动删除。',
     );
   });
@@ -898,17 +937,37 @@ function renderForm(): void {
     clearErrors();
     const providerId = result.provider.id;
     const freshKey = keyInput.value.trim();
-    if (freshKey) {
-      secrets[providerId] = freshKey;
+    // 保存时对钥匙串的动作：填了新密钥 → 写入（本机 Ollama 绝不写）；改成本机 Ollama → 删旧条目；留空 → 不动（绝不用空值覆盖）。
+    const op = decideSaveVaultOp({
+      nextProtocol: result.provider.protocol,
+      prevProtocol: editing ? editing.protocol : null,
+      freshKey,
+      hadMemoryKey: keyConfigured(providerId),
+      wasInKeychain: storedInKeychain.has(providerId),
+    });
+    if (op.action === 'set') {
+      secrets[providerId] = op.value;
       // 乐观标记为钥匙串已保存，写入失败时回退为「仅本次会话」并提示。
       if (isPersistentVault()) storedInKeychain.add(providerId);
+    } else if (op.action === 'delete') {
+      delete secrets[providerId];
+      storedInKeychain.delete(providerId);
     }
+    // 密钥状态有变才 bump（作废在途水合结果）；未变时沿用当前版本号。
+    const rev = op.action === 'none' ? secretRevisions.current(providerId) : secretRevisions.bump(providerId);
     const nextSelection = nextSelectionAfterProviderSave(selection, result.provider, !editing);
     form = null;
     renderForm();
     commit(result.providers, nextSelection);
-    // 填了新密钥 → 写入保险箱（桌面端系统钥匙串）；留空 → 保留已保存 / 会话中的密钥，绝不用空值覆盖。
-    if (freshKey) void persistSecret(providerId, freshKey);
+    if (op.action === 'set') {
+      persistSecret(providerId, op.value, rev);
+    } else if (op.action === 'delete') {
+      removeStoredSecret(
+        providerId,
+        rev,
+        '已将提供商改为「本机 Ollama（无需密钥）」，但未能从系统钥匙串清除此前保存的旧密钥；请重试，或在系统钥匙串中搜索 com.ainovelstudio.desktop 手动删除（详情见错误日志）。',
+      );
+    }
   });
 
   cancelBtn.addEventListener('click', () => {

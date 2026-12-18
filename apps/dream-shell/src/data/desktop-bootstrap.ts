@@ -5,7 +5,9 @@
  * - saveWorkspaceToDesktop()：app.js 的 persistNow() 里 fire-and-forget 调用，异步写 SQLite；
  *   浏览器下直接 no-op。内部按 JSON 去重 + 单飞 + 失败自动在下次 tick 重试。
  *
- * 动态 import tauri-store，避免浏览器包静态加载 @tauri-apps/* 运行时。
+ * 动态 import tauri-store：浏览器启动路径不加载桌面存储层。@tauri-apps/api/core 的 invoke
+ * 现已随 secret-vault.ts → keyring-vault.ts 静态进主包，但只在 Tauri 运行时的系统钥匙串调用里
+ * 触发（浏览器下 createSecretVault() 返回 MemoryVault，不会调用 invoke），运行时同样安全。
  */
 
 import { isTauriRuntime } from './tauri-env.js';

@@ -18,7 +18,7 @@ npm run build:dream    # 产物在 apps/dream-shell/dist（相对路径资源，
 |---|---|
 | `src/shell/shell.css` | 双主题语义 token、四档断点与全部组件样式 |
 | `src/shell/app.js` | 编辑器、主动续写（ghost）、工具条、梦境暂存稿、导出、字号调节、移动端壳层、本地持久化 |
-| `src/shell/model-settings.ts` | 设置里的「当前模型 / 模型提供商」：聚合模型下拉、提供商表单、会话内存密钥、真实模型适配器 |
+| `src/shell/model-settings.ts` | 设置里的「当前模型 / 模型提供商」：聚合模型下拉、提供商表单、密钥（桌面端系统钥匙串 / 网页端会话内存）、真实模型适配器 |
 | `src/document/` | 段落行模型与软折行工具（纯函数，带单测） |
 | `src/provider-store.ts`、`model-picker.ts`、`theme.ts` | 模型提供商配置、聚合模型选择、主题（带单测） |
 | `src/db.ts` | 原生 IndexedDB 读写（providers 白名单，密钥不入库） |
@@ -44,7 +44,7 @@ npm run build:dream    # 产物在 apps/dream-shell/dist（相对路径资源，
 - **点选即生效**：点一张卡写进世界（`precheck → commit`），硬冲突才出裁决卡
 - **自定义模型提供商（BYOK）**：设置里选「当前模型」聚合下拉，或添加自定义提供商
   - 提供商配置存 `localStorage['dream-shell.providers']`，当前选择存 `localStorage['dream-shell.model-selection']`
-  - `ProviderConfig` 永远没有密钥字段；**API 密钥只存本次会话内存**，只进请求头，不进 URL / body / 日志 / 错误文案
+  - `ProviderConfig` 永远没有密钥字段；该早期界面仅把 **API 密钥存在本次会话内存**（当前外壳见上：桌面端存系统钥匙串、网页端会话内存），只进请求头，不进 URL / body / 日志 / 错误文案
   - 表单：Provider ID（小写字母开头，≤32 位，全库唯一）/ 显示名称 / API 地址 / 协议 / API 密钥（`type=password`，永不回显）/ 模型目录（可自动拉取或手填）
 - **三协议适配**（`packages/dream-core/src/provider-adapters.ts`）
 

@@ -2,7 +2,9 @@
 //!
 //! 边界（与安全方案对齐）：
 //! - service 固定 `com.ainovelstudio.desktop`，account 为 `provider:<providerId>`；
-//! - 只接受非空 `providerId` 与非空 `secret`：空 id / 全空白密钥一律拒绝，不写入；
+//! - `providerId` 去首尾空白后必须匹配前端同款规则 `^[a-z][a-z0-9_-]{0,31}$`（IPC 校验纵深：
+//!   不信任前端校验，任意 invoke 调用也拒绝大写 / 数字开头 / 内部空白 / 控制字符 / 超 32 位）；
+//! - `secret` 去首尾空白后必须非空且不超过 [`MAX_SECRET_CHARS`] 个字符，超长直接拒绝不写入；
 //! - 读取不存在的条目返回 `None`（不报错）；删除不存在的条目幂等成功；
 //! - 错误文本只描述「哪一步失败 + 底层错误摘要」，**绝不含密钥原文**，命令里也不打印日志；
 //! - 真实 Keychain 访问封装在 [`NativeBackend`]；单测用内存后端，`cargo test` 不触碰系统钥匙串；
@@ -12,6 +14,12 @@ use keyring::Entry;
 
 /// 钥匙串 service（与 Tauri identifier 一致）。
 pub const SERVICE: &str = "com.ainovelstudio.desktop";
+
+/// providerId 长度上限（与前端 `^[a-z][a-z0-9_-]{0,31}$` 一致）。
+const MAX_PROVIDER_ID_LEN: usize = 32;
+
+/// 密钥长度上限（字符数）：超长直接拒绝，避免误把巨型文本写进钥匙串。
+pub const MAX_SECRET_CHARS: usize = 4096;
 
 /// account 命名：`provider:<providerId>`（providerId 去首尾空白）。
 pub fn account_for(provider_id: &str) -> String {
@@ -29,14 +37,29 @@ fn validate_provider(provider_id: &str) -> Result<String, String> {
     if id.is_empty() {
         return Err("provider id 不能为空".to_string());
     }
+    // 与前端 dream-core 的 id 规则一致：小写字母开头，仅小写字母 / 数字 / _ / -，最长 32 位。
+    let bytes = id.as_bytes();
+    let first_ok = bytes[0].is_ascii_lowercase();
+    let rest_ok = bytes[1..]
+        .iter()
+        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'_' || *b == b'-');
+    if bytes.len() > MAX_PROVIDER_ID_LEN || !first_ok || !rest_ok {
+        return Err(
+            "provider id 格式不合法：需以小写字母开头，仅含小写字母 / 数字 / _ / -，最长 32 位".to_string(),
+        );
+    }
     Ok(id.to_string())
 }
 
-/// 空 / 全空白密钥拒绝；合法值去首尾空白后返回（与前端 MemoryVault 的 trim 语义一致）。
+/// 空 / 全空白密钥拒绝；超长拒绝（错误文案不回显密钥）；合法值去首尾空白后返回
+/// （与前端 MemoryVault 的 trim 语义一致）。
 fn validate_secret(secret: &str) -> Result<&str, String> {
     let value = secret.trim();
     if value.is_empty() {
         return Err("密钥不能为空".to_string());
+    }
+    if value.chars().count() > MAX_SECRET_CHARS {
+        return Err(format!("密钥过长（上限 {MAX_SECRET_CHARS} 字符）"));
     }
     Ok(value)
 }
@@ -193,6 +216,67 @@ mod tests {
             assert!(store.delete(bad).is_err(), "delete 应拒绝空 id");
         }
         assert!(store.get("real").unwrap().is_none());
+    }
+
+    #[test]
+    fn rejects_malformed_provider_ids() {
+        let store = SecretStore::new(MemoryBackend::default());
+        let too_long = "a".repeat(MAX_PROVIDER_ID_LEN + 1);
+        let bad_ids = [
+            "Acme",
+            "1acme",
+            "-acme",
+            "_acme",
+            "ac me",
+            "ac\tme",
+            "acme/evil",
+            "acme\u{0007}",
+            "中文",
+            too_long.as_str(),
+        ];
+        for bad in bad_ids {
+            let err = store.set(bad, "value").unwrap_err();
+            assert!(err.contains("provider id"), "非法 id 应被拒绝: {bad:?} -> {err}");
+            assert!(store.get(bad).is_err(), "get 也应拒绝: {bad:?}");
+            assert!(store.has(bad).is_err(), "has 也应拒绝: {bad:?}");
+            assert!(store.delete(bad).is_err(), "delete 也应拒绝: {bad:?}");
+        }
+        // 上限 32 位合法
+        let ok32 = "a".repeat(MAX_PROVIDER_ID_LEN);
+        store.set(&ok32, "value").unwrap();
+        assert_eq!(store.get(&ok32).unwrap().as_deref(), Some("value"));
+    }
+
+    #[test]
+    fn accepts_valid_provider_id_shapes() {
+        let store = SecretStore::new(MemoryBackend::default());
+        for id in ["a", "deepseek", "acme-gateway_2", "a-b_c-09"] {
+            store.set(id, "value").unwrap();
+            assert_eq!(store.get(id).unwrap().as_deref(), Some("value"), "id={id}");
+            store.delete(id).unwrap();
+            assert!(!store.has(id).unwrap());
+        }
+    }
+
+    #[test]
+    fn rejects_too_long_secret_without_echoing_it() {
+        let store = SecretStore::new(MemoryBackend::default());
+        let secret = "x".repeat(MAX_SECRET_CHARS + 1);
+        let err = store.set("acme", &secret).unwrap_err();
+        assert_eq!(err, format!("密钥过长（上限 {MAX_SECRET_CHARS} 字符）"));
+        assert!(!err.contains(&secret));
+        assert!(!store.has("acme").unwrap());
+        assert!(store.get("acme").unwrap().is_none());
+
+        // 恰好上限可写入并读回
+        let at_limit = "y".repeat(MAX_SECRET_CHARS);
+        store.set("acme", &at_limit).unwrap();
+        assert_eq!(store.get("acme").unwrap().as_deref(), Some(at_limit.as_str()));
+
+        // 非法 id + 超长密钥：优先报 id 问题，且错误不含密钥
+        let err2 = store.set("Bad", &secret).unwrap_err();
+        assert!(err2.contains("provider id"));
+        assert!(!err2.contains(&secret));
     }
 
     #[test]
