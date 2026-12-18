@@ -4,6 +4,7 @@
 //! 与浏览器版 LocalStorageStore 同接口，未来替换存储不影响 UI。
 
 mod db;
+mod secrets;
 
 use db::{Database, LegacyImportInput, ModelSelection, ProviderConfig, WorkspaceSnapshot};
 use std::sync::Mutex;
@@ -65,6 +66,30 @@ fn legacy_import(
     guard.legacy_import(&raw).map_err(db_err)
 }
 
+/// 以下四个命令操作**系统钥匙串**（macOS Keychain / Windows Credential Manager），
+/// 不经过 SQLite、不打印密钥；错误文本也不含密钥原文。参数由 Tauri 按 camelCase 接收：
+/// 前端 `invoke('secret_set', { providerId, secret })`。
+
+#[tauri::command]
+fn secret_set(provider_id: String, secret: String) -> Result<(), String> {
+    secrets::secret_set(&provider_id, &secret)
+}
+
+#[tauri::command]
+fn secret_get(provider_id: String) -> Result<Option<String>, String> {
+    secrets::secret_get(&provider_id)
+}
+
+#[tauri::command]
+fn secret_has(provider_id: String) -> Result<bool, String> {
+    secrets::secret_has(&provider_id)
+}
+
+#[tauri::command]
+fn secret_delete(provider_id: String) -> Result<(), String> {
+    secrets::secret_delete(&provider_id)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -90,7 +115,11 @@ pub fn run() {
             providers_save,
             selection_get,
             selection_set,
-            legacy_import
+            legacy_import,
+            secret_set,
+            secret_get,
+            secret_has,
+            secret_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

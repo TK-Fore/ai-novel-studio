@@ -4,8 +4,10 @@
  * - 纯逻辑全部复用：provider-store.ts（选中/生效/持久化）、model-picker.ts（聚合下拉）、
  *   @novel/dream-core（校验、协议、适配器）；与旧 React 设置页使用同一份 localStorage 键，
  *   之前保存过的提供商与当前模型选择会直接出现在这里。
- * - 安全边界：ProviderConfig 里永远没有密钥字段；API 密钥只存在本模块内存 secrets 中，
- *   不写 localStorage、不回显、不进日志/错误文案。刷新页面后需要重新填写。
+ * - 安全边界：ProviderConfig 里永远没有密钥字段；API 密钥经 SecretVaultPort（secret-vault.ts）
+ *   存取——桌面端写入系统钥匙串（KeyringVault：macOS 钥匙串 / Windows 凭据管理器），启动时
+ *   水合到本模块的会话缓存 secrets；浏览器端仅存在该会话内存中。
+ *   密钥不写 localStorage / SQLite、不回显、不进错误日志（错误日志只记 provider id）。
  * - 本模块只管设置 UI 与状态；真正调用模型由 app.js 通过 getActiveAdapter() 取适配器。
  */
 
@@ -41,14 +43,22 @@ import {
 } from '../provider-store.js';
 import { buildModelPicker, decodeModelValue } from '../model-picker.js';
 import { getDesktopFetch } from '../data/desktop-fetch.js';
+import { createSecretVault, isPersistentVault, type SecretVaultPort } from '../data/secret-vault.js';
 import { recordError } from './error-log.js';
 
 /* ================= 模块状态（单例） ================= */
 
 let providers: ProviderConfig[] = [];
 let selection: ModelSelection = { kind: 'mock' };
-/** 仅本次会话内存；键为 providerId。绝不持久化。 */
+/**
+ * 当前会话可用的密钥缓存（键为 providerId）：桌面端启动时由系统钥匙串水合，
+ * 浏览器端只在本次会话内存。绝不写 localStorage / SQLite，绝不回显。
+ */
 const secrets: Record<string, string> = {};
+/** 密钥保险箱：桌面端 → 系统钥匙串；浏览器端 → 会话内存。 */
+const vault: SecretVaultPort = createSecretVault();
+/** 已知确实保存在系统钥匙串中的 providerId（水合 / 写入成功才加入）；只影响展示文案，不存密钥。 */
+const storedInKeychain = new Set<string>();
 let modelDraft = '';
 let form: 'add' | string | null = null;
 let initialized = false;
@@ -64,6 +74,7 @@ interface Dom {
   list: HTMLElement;
   add: HTMLButtonElement;
   formWrap: HTMLElement;
+  vaultNotice: HTMLElement;
 }
 
 let dom: Dom | null = null;
@@ -87,6 +98,79 @@ function make<K extends keyof HTMLElementTagNameMap>(
 
 function notify(): void {
   if (onChange) onChange();
+}
+
+/* ================= 密钥保险箱联动 ================= */
+
+/** 该提供商当前是否有可用密钥（只看有无，绝不返回值本身）。 */
+function keyConfigured(providerId: string): boolean {
+  return Boolean((secrets[providerId] ?? '').trim());
+}
+
+function hideVaultNotice(): void {
+  if (!dom) return;
+  dom.vaultNotice.textContent = '';
+  dom.vaultNotice.hidden = true;
+}
+
+function showVaultNotice(text: string): void {
+  if (!dom) return;
+  dom.vaultNotice.textContent = text;
+  dom.vaultNotice.hidden = false;
+}
+
+/** 写入保险箱（桌面端 → 系统钥匙串）；失败只记录并降级为会话内存，不影响本次使用。 */
+async function persistSecret(providerId: string, value: string): Promise<void> {
+  try {
+    await vault.saveSecret(providerId, value);
+    hideVaultNotice();
+  } catch (err) {
+    storedInKeychain.delete(providerId);
+    recordError('secret.vault', err, 'provider=' + providerId);
+    showVaultNotice('密钥未能写入系统钥匙串，仅保存在本次会话内存（刷新页面需重填）；详情见下方「错误日志」。');
+    renderProviders();
+  }
+}
+
+/** 从保险箱删除密钥；内存缓存已由调用方清除，删除失败只提示并记录（不包含密钥文本）。 */
+async function removeStoredSecret(providerId: string, failureNotice: string): Promise<void> {
+  try {
+    await vault.deleteSecret(providerId);
+    hideVaultNotice();
+  } catch (err) {
+    recordError('secret.vault', err, 'provider=' + providerId);
+    showVaultNotice(failureNotice);
+  }
+}
+
+/**
+ * 启动时从系统钥匙串把已保存的密钥水合到会话缓存：不阻塞渲染；
+ * 单个提供商读取失败只记录（provider id）并退回会话内存（留空即视为未填）。
+ */
+async function hydrateSecrets(): Promise<void> {
+  if (!isPersistentVault()) return;
+  let changed = false;
+  for (const p of providers.slice()) {
+    if (p.protocol === 'ollama-native') continue;
+    try {
+      const stored = await vault.getSecret(p.id);
+      // 水合期间提供商可能已被删除 / 修改：只回填仍存在的。
+      if (!providers.some((x) => x.id === p.id)) continue;
+      const value = (stored ?? '').trim();
+      if (value && secrets[p.id] !== value) {
+        secrets[p.id] = value;
+        changed = true;
+      }
+      if (value) storedInKeychain.add(p.id);
+    } catch (err) {
+      recordError('secret.vault', err, 'provider=' + p.id);
+      showVaultNotice('系统钥匙串读取失败，本次会话可能需要重新填写密钥；详情见下方「错误日志」。');
+    }
+  }
+  if (changed) {
+    renderAll();
+    notify();
+  }
 }
 
 /* ================= 状态派生 ================= */
@@ -173,7 +257,7 @@ function statusText(): string {
   const provider = providers.find((p) => p.id === sel.providerId);
   if (!provider) return '所选提供商已不存在，已回到离线模板';
   if (!sel.modelId.trim()) return '请选择或输入模型 ID，当前以离线模板运行';
-  if (provider.protocol !== 'ollama-native' && !(secrets[provider.id] ?? '').trim()) {
+  if (provider.protocol !== 'ollama-native' && !keyConfigured(provider.id)) {
     return '该提供商尚未填写 API 密钥，当前以离线模板运行；在下方「模型提供商」里编辑并填入密钥后自动生效';
   }
   return '当前生效：离线模板（非 AI 生成）';
@@ -291,7 +375,8 @@ function renderProviders(): void {
 
   for (const p of providers) {
     const inUse = selection.kind === 'provider' && selection.providerId === p.id;
-    const hasKey = Boolean((secrets[p.id] ?? '').trim());
+    const hasKey = keyConfigured(p.id);
+    const persistent = isPersistentVault();
 
     const li = make('li', 'ms-provider');
     li.dataset.providerId = p.id;
@@ -315,7 +400,14 @@ function renderProviders(): void {
     if (p.protocol === 'ollama-native') {
       addMeta('密钥', '本机 Ollama 无需密钥', 'is-ok');
     } else {
-      addMeta('密钥', hasKey ? '密钥已填（仅内存）' : '未填密钥', hasKey ? 'is-ok' : 'is-missing');
+      const keyLabel = !hasKey
+        ? '未填密钥'
+        : !persistent
+          ? '密钥已填（仅内存）'
+          : storedInKeychain.has(p.id)
+            ? '已保存在系统钥匙串'
+            : '密钥已填（仅本次会话）';
+      addMeta('密钥', keyLabel, hasKey ? 'is-ok' : 'is-missing');
     }
     li.appendChild(meta);
 
@@ -338,10 +430,15 @@ function deleteProvider(p: ProviderConfig): void {
   if (!window.confirm(`删除提供商「${p.name}」？`)) return;
   const nextProviders = removeProvider(providers, p.id);
   delete secrets[p.id];
+  storedInKeychain.delete(p.id);
   const nextSelection: ModelSelection =
     selection.kind === 'provider' && selection.providerId === p.id ? { kind: 'mock' } : selection;
   if (form === p.id) { form = null; renderForm(); }
   commit(nextProviders, nextSelection);
+  void removeStoredSecret(
+    p.id,
+    '已删除该提供商，但未能从系统钥匙串清除对应密钥；可在系统钥匙串中搜索 com.ainovelstudio.desktop 手动删除（详情见错误日志）。',
+  );
 }
 
 function renderStatus(): void {
@@ -492,30 +589,96 @@ function renderForm(): void {
   grid.appendChild(field('API 协议', protoSelect, { errId: 'msPfProtocolErr' }));
 
   /* ---- 密钥（本机 Ollama 无需密钥，选该协议时整块隐藏） ---- */
+  const persistent = isPersistentVault();
   const keyInput = make('input', 'ms-input');
   keyInput.id = 'msPfKey';
   keyInput.name = 'apiKey';
   keyInput.type = 'password';
   keyInput.autocomplete = 'off';
-  keyInput.placeholder = editing ? '留空表示沿用本次会话已填的密钥' : '输入 API 密钥';
+
+  /** 该提供商确有密钥保存在系统钥匙串（只判断有无，不读取原值）。 */
+  const inKeychain = (): boolean => persistent && (editing ? storedInKeychain.has(editing.id) : false);
+  /** 该提供商当前有可用密钥（钥匙串水合或本次会话输入）。 */
+  const hasFormKey = (): boolean => (editing ? keyConfigured(editing.id) : false);
+  const isLocal = (): boolean => protoSelect.value === 'ollama-native';
+  const keyHintText = (): string => {
+    if (isLocal()) return '本机 Ollama 无需 API 密钥，留空即可。';
+    if (!persistent) return '仅存本次会话内存，刷新页面需重新填写；不落盘、不回显。';
+    if (inKeychain()) return '已保存在系统钥匙串（留空保持不变）；不写入 localStorage / SQLite，不回显。';
+    if (hasFormKey()) return '已填写但未写入系统钥匙串（仅本次会话有效，刷新需重填）；留空保持不变。';
+    return '保存后写入系统钥匙串（macOS 钥匙串 / Windows 凭据管理器）；不写入 localStorage / SQLite，不回显。';
+  };
+  const keyPlaceholder = (): string => {
+    if (!editing) return persistent ? '输入 API 密钥（保存后写入系统钥匙串）' : '输入 API 密钥';
+    if (!persistent) return '留空表示沿用本次会话已填的密钥';
+    return hasFormKey() ? '留空保持不变' : '输入 API 密钥';
+  };
+  keyInput.placeholder = keyPlaceholder();
+
   const keyBox = field('API 密钥', keyInput, {
     full: true,
-    hint: '仅存本次会话内存，刷新页面需重新填写；不落盘、不回显。',
+    hint: keyHintText(),
     errId: 'msPfKeyErr',
   });
   grid.appendChild(keyBox);
   const keyHint = keyBox.querySelector<HTMLElement>('.ms-hint');
 
+  // 「清除已保存密钥」仅桌面端系统钥匙串模式 + 确有密钥时显示；两击确认（3 秒窗口），不弹 confirm。
+  const clearLabel = (): string => (inKeychain() || !hasFormKey() ? '清除已保存密钥' : '清除本次会话密钥');
+  const clearBtn = make('button', 'ms-key-clear', clearLabel());
+  clearBtn.type = 'button';
+  clearBtn.hidden = true;
+  const keyErr = keyBox.querySelector<HTMLElement>('#msPfKeyErr');
+  if (keyErr) keyBox.insertBefore(clearBtn, keyErr);
+  else keyBox.appendChild(clearBtn);
+
+  let clearArmed = false;
+  let clearTimer: number | undefined;
+  const disarmClear = (): void => {
+    clearArmed = false;
+    if (clearTimer !== undefined) {
+      window.clearTimeout(clearTimer);
+      clearTimer = undefined;
+    }
+    clearBtn.textContent = clearLabel();
+    clearBtn.classList.remove('is-armed');
+  };
+
+  const syncKeyUi = (): void => {
+    if (keyHint) keyHint.textContent = keyHintText();
+    keyInput.placeholder = keyPlaceholder();
+    clearBtn.hidden = !(persistent && hasFormKey());
+    if (clearBtn.hidden) disarmClear();
+    else if (!clearArmed) clearBtn.textContent = clearLabel();
+  };
+
+  clearBtn.addEventListener('click', () => {
+    if (!editing) return;
+    if (!clearArmed) {
+      clearArmed = true;
+      clearBtn.textContent = '再点一次确认清除';
+      clearBtn.classList.add('is-armed');
+      clearTimer = window.setTimeout(disarmClear, 3000);
+      return;
+    }
+    disarmClear();
+    delete secrets[editing.id];
+    storedInKeychain.delete(editing.id);
+    keyInput.value = '';
+    syncKeyUi();
+    renderAll();
+    notify();
+    void removeStoredSecret(
+      editing.id,
+      '已清除本次会话中的密钥，但未能从系统钥匙串删除；请重试，或在系统钥匙串中搜索 com.ainovelstudio.desktop 手动删除。',
+    );
+  });
+
   /** 协议联动：本机 Ollama 隐藏密钥栏、地址提示改为 loopback 示例。 */
-  const isLocal = (): boolean => protoSelect.value === 'ollama-native';
   const syncProtocolUi = (): void => {
     keyBox.hidden = isLocal();
     baseInput.placeholder = isLocal() ? 'http://127.0.0.1:11434' : 'https://gateway.example/v1';
-    if (keyHint) {
-      keyHint.textContent = isLocal()
-        ? '本机 Ollama 无需 API 密钥，留空即可。'
-        : '仅存本次会话内存，刷新页面需重新填写；不落盘、不回显。';
-    }
+    syncKeyUi();
   };
   protoSelect.addEventListener('change', syncProtocolUi);
   syncProtocolUi();
@@ -733,12 +896,19 @@ function renderForm(): void {
       return;
     }
     clearErrors();
+    const providerId = result.provider.id;
     const freshKey = keyInput.value.trim();
-    if (freshKey) secrets[result.provider.id] = freshKey;
+    if (freshKey) {
+      secrets[providerId] = freshKey;
+      // 乐观标记为钥匙串已保存，写入失败时回退为「仅本次会话」并提示。
+      if (isPersistentVault()) storedInKeychain.add(providerId);
+    }
     const nextSelection = nextSelectionAfterProviderSave(selection, result.provider, !editing);
     form = null;
     renderForm();
     commit(result.providers, nextSelection);
+    // 填了新密钥 → 写入保险箱（桌面端系统钥匙串）；留空 → 保留已保存 / 会话中的密钥，绝不用空值覆盖。
+    if (freshKey) void persistSecret(providerId, freshKey);
   });
 
   cancelBtn.addEventListener('click', () => {
@@ -772,10 +942,11 @@ export function initModelSettings(opts: ModelSettingsOptions = {}): void {
   const list = $id<HTMLElement>('msProviderList');
   const add = $id<HTMLButtonElement>('msAddProvider');
   const formWrap = $id<HTMLElement>('msFormWrap');
-  if (!picker || !manualField || !modelId || !modelList || !status || !count || !list || !add || !formWrap) {
+  const vaultNotice = $id<HTMLElement>('msVaultNotice');
+  if (!picker || !manualField || !modelId || !modelList || !status || !count || !list || !add || !formWrap || !vaultNotice) {
     return;
   }
-  dom = { picker, manualField, modelId, modelList, status, count, list, add, formWrap };
+  dom = { picker, manualField, modelId, modelList, status, count, list, add, formWrap, vaultNotice };
   onChange = opts.onChange ?? null;
   initialized = true;
 
@@ -810,9 +981,11 @@ export function initModelSettings(opts: ModelSettingsOptions = {}): void {
   });
 
   renderAll();
+  // 桌面端：异步从系统钥匙串水合已保存密钥（不阻塞首屏；失败退回会话内存并提示）。
+  void hydrateSecrets();
 }
 
-/** 供测试或调试查看当前会话密钥是否已填（不返回值本身）。 */
+/** 供测试或调试查看该提供商当前是否有可用密钥（系统钥匙串水合或本次会话输入；不返回值本身）。 */
 export function hasSessionKey(providerId: string): boolean {
-  return Boolean((secrets[providerId] ?? '').trim());
+  return keyConfigured(providerId);
 }

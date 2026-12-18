@@ -5,7 +5,8 @@
  * 命令定义见 apps/dream-shell/src-tauri/src/lib.rs（workspace_load / workspace_save /
  * providers_list / providers_save / selection_get / selection_set / legacy_import）。
  *
- * 密钥不经过本层：SQLite 不存密钥，SecretVaultPort（secret-vault.ts）保持会话内存。
+ * 密钥不经过本层：SQLite 不存密钥；桌面端密钥由系统钥匙串保存（SecretVaultPort → KeyringVault），
+ * 浏览器端由 MemoryVault 保持会话内存。
  */
 
 import { invoke } from '@tauri-apps/api/core';

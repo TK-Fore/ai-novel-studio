@@ -3,7 +3,8 @@
  *
  * 安全边界（与 providers.ts 一致）：
  * - ProviderConfig 里永远没有密钥字段；持久化键只有 providers 与 selection。
- * - API 密钥只存在于 App 的会话内存 secrets（Record<providerId, key>），不落盘、不回显。
+ * - API 密钥不进本层任何存储键：桌面端由系统钥匙串经 SecretVaultPort 保存（启动时水合到
+ *   会话缓存 secrets），浏览器端只存在于会话内存 secrets（Record<providerId, key>）；不落盘、不回显。
  */
 
 import { parseProviderList, serializeProviderList, type ProviderConfig } from '@novel/dream-core';
@@ -110,7 +111,7 @@ export function resolveEffectiveModel(
 
 /**
  * 当「用户明明选了提供商/模型」却仍退化到离线模板时，给出说人话的原因与下一步。
- * 典型场景：刷新页面或代码热更新后，只存在内存里的 API 密钥被清空 → 用户以为还在用真 AI，
+ * 典型场景：还没填过 API 密钥（浏览器端刷新后会话内存清空、钥匙串中也没有记录）→ 用户以为还在用真 AI，
  * 实际回复来自固定模板脚本，显得「换好了真实 API 还是很机械」。
  * 显式离线模板（selection.kind === 'mock'）不算退化，返回 null。
  */
@@ -137,7 +138,7 @@ export function explainOfflineFallback(
   if (provider.protocol !== 'ollama-native' && !(secrets[provider.id] ?? '').trim()) {
     return {
       kind: 'key-missing',
-      text: `已选「${provider.name} · ${selection.modelId}」，但还没填 API 密钥——密钥只存在本次会话内存，刷新页面或代码热更新会清空，现在跑的是离线模板（固定剧本）。`,
+      text: `已选「${provider.name} · ${selection.modelId}」，但当前没有可用的 API 密钥——桌面端请确认密钥已保存到系统钥匙串，浏览器端刷新后需重新填写；现在跑的是离线模板（固定剧本）。`,
       cta: '去填密钥',
     };
   }

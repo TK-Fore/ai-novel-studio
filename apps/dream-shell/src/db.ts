@@ -3,7 +3,7 @@
  *
  * 安全边界：
  * - ProviderConfig 只存白名单字段 id/name/baseUrl/protocol/models；任何 apiKey/secret/token
- *   字段都不得进入磁盘。密钥仍只在 App 会话内存。
+ *   字段都不得进入磁盘。密钥不存 IndexedDB：桌面端在系统钥匙串，浏览器端仅在会话内存。
  * - SSR / 无 indexedDB 环境（Node、隐私模式受限）：所有方法安全降级为空读 / 静默写，不抛错。
  */
 

@@ -1,7 +1,7 @@
 /**
  * 自定义模型提供商领域层 —— 纯类型 + 校验 + 列表纯函数（零 DOM / 零 React）。
  *
- * ProviderConfig 里永远没有密钥字段：配置（本机持久化）与凭据（仅会话内存）严格分离。
+ * ProviderConfig 里永远没有密钥字段：配置（本机持久化）与凭据（桌面端系统钥匙串 / 浏览器端会话内存）严格分离。
  */
 
 export type ApiProtocol = 'openai-chat' | 'anthropic-messages' | 'gemini' | 'ollama-native';
@@ -59,7 +59,7 @@ export const ERRORS = {
   nameTooLong: '最多 40 个字',
   baseUrlRequired: '必填：接口地址，如 https://gateway.example/v1',
   baseUrlFormat: '需要以 http:// 或 https:// 开头的完整地址',
-  baseUrlCredential: '接口地址里不要放密钥/令牌（?key=、api_key=、token= 等）。请改用下方「API 密钥」输入框——地址会被保存到本机，密钥只会留在本次会话内存。',
+  baseUrlCredential: '接口地址里不要放密钥/令牌（?key=、api_key=、token= 等）。请改用下方「API 密钥」输入框——地址会被保存到本机，密钥不写进地址（桌面端存系统钥匙串，浏览器端仅会话内存）。',
   baseUrlLoopback: '本机 Ollama 只支持 loopback 地址（如 http://127.0.0.1:11434，端口可改），不允许远程地址',
   protocol: '请选择 API 协议',
   models: '模型目录格式不正确',

@@ -103,12 +103,12 @@ describe('provider-store · explainOfflineFallback（选好了却仍在跑模板
     expect(explainOfflineFallback(sel('free-api', 'free-model-01'), [freeApi], { 'free-api': 'sk-x' })).toBeNull();
   });
 
-  it('复现核心场景：选了真实模型但刷新后内存密钥为空 → 提示缺密钥、正在跑固定模板', () => {
+  it('选了真实模型但没有可用密钥（浏览器刷新后内存为空 / 钥匙串未保存）→ 提示缺密钥、正在跑固定模板', () => {
     const fb = explainOfflineFallback(sel('free-api', 'custom-model-x'), [freeApi], {});
     expect(fb?.kind).toBe('key-missing');
     expect(fb?.cta).toBe('去填密钥');
     expect(fb?.text).toContain('Free API · custom-model-x');
-    expect(fb?.text).toContain('刷新');
+    expect(fb?.text).toContain('系统钥匙串');
     expect(fb?.text).toContain('离线模板');
   });
 

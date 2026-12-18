@@ -49,7 +49,7 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 - 全部颜色走语义 token，每套主题都按 WCAG 核算过对比度（见 `apps/dream-shell/src/shell/shell.css` 顶部 token 表）
 - **模型选择**（⚙ → 当前模型 / 模型提供商）：恢复 BYOK 配置——聚合下拉列出全部提供商的全部模型（含「手动输入模型 ID」），内置 DeepSeek 预设，可添加 / 编辑 / 删除自定义提供商（OpenAI Chat Completions / Anthropic Messages / Google Gemini 三协议，可自动拉取模型目录）；状态栏实时显示当前模型（离线模板 / 缺密钥警示 / 真 AI 生效）
 - **本机 Ollama 双通道**：新增第四种协议「本机 Ollama（无需密钥）」，填 loopback 地址（默认 `http://127.0.0.1:11434`）即可自动拉取已装模型目录——只列出可对话模型（自动过滤 `nomic-embed-text` 这类纯嵌入模型），走原生 `/api/chat` 流式通道；思考链的 `thinking` 字段被丢弃、绝不混入正文；梦境步骤自动加 `format:'json'` 保证结构化输出。思考模型（如 `deepseek-r1:1.5b`）若预算过小只产出思考链，会明确提示改用 `llama3.2` 或调高最大输出
-- 配置了提供商 + 模型后，写稿的「续写 / 改写 / 扩写 / 精简」走真实模型（流式 ghost 与候选抽屉）；外部模型需 API 密钥，本机 Ollama 免密钥；未配置或调用失败时自动退回内置脚本并在 toast 说明原因；**外部 API 密钥只存本次会话内存**，不落盘、不回显，刷新后需重填
+- 配置了提供商 + 模型后，写稿的「续写 / 改写 / 扩写 / 精简」走真实模型（流式 ghost 与候选抽屉）；外部模型需 API 密钥，本机 Ollama 免密钥；未配置或调用失败时自动退回内置脚本并在 toast 说明原因；**外部 API 密钥在桌面 App 存入系统钥匙串（macOS 钥匙串 / Windows 凭据管理器），网页版只存本次会话内存**，不写 localStorage / SQLite、不回显
 - 响应式四档：L ≥1240 / M 1024–1239 / S 768–1023 / XS ≤767
 - 移动端：章节抽屉（拖拽关闭）、底部续写 dock、键盘弹起视口适配、系统返回逐层关闭浮层
 - 本地自动保存（`localStorage`）：作品、当前章节、导出设置、主题、字号、模型提供商与当前模型选择（不含密钥）；不联网、不上传，清除站点数据即清空
@@ -59,7 +59,7 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 - 桌面壳在 `apps/dream-shell/src-tauri/`（Rust），窗口加载同一套前端界面，UI 无需重写
 - **自带数据管理**：作品 / 章节 / 段落 / 模型提供商配置 / 当前模型选择存入本地 SQLite 库 `workspace.sqlite3`（macOS 位于 `~/Library/Application Support/com.ainovelstudio.desktop/`）；`workspace_save` 单事务整树保存，启动以 SQLite 为权威来源；首次启动会把浏览器版 `localStorage` 里的旧作品一次性迁移进库并归档原始快照
 - **双通道模型在桌面内都可用**：桌面网络请求走 Rust 侧 `plugin-http`（支持流式响应体），绕开 WebView 的 CORS 限制——本机 Ollama 与外部 BYOK 模型都能在 App 内直接拉取模型并流式生成；CSP 仅放行本机模型地址（`127.0.0.1` / `localhost`）与 HTTPS
-- 权限最小化：capabilities 只授予核心 API 与受作用域约束的 HTTP；密钥仍只存会话内存，不写 SQLite / localStorage
+- 权限最小化：capabilities 只授予核心 API 与受作用域约束的 HTTP；密钥不写 SQLite / localStorage——桌面端存入系统钥匙串（服务 `com.ainovelstudio.desktop`，账户 `provider:<providerId>`），网页版仅会话内存；密钥不回显、不进错误日志，可在提供商编辑表单「清除已保存密钥」或在系统钥匙串中手动删除
 - 桌面数据层与网页共用 `WorkspacePort` 接口（`src/data/`）：`TauriWorkspaceStore`（SQLite）与 `LocalStorageStore`（网页）可无缝切换
 
 **工程**
@@ -138,14 +138,14 @@ ai-novel-kernel/
 
 - 写稿里的「续写 / 改写 / 扩写 / 精简」与梦境的叙述 / 选项卡：配置了提供商 + 模型即走真实模型——外部模型走 BYOK（需 API 密钥），本机 Ollama 免密钥；未配置或调用失败时退回**内置脚本**，并在 toast 里明确说明「已退回离线模板」，不伪装成模型实时输出。
 - 梦境的模型接入只生成**叙述与选项卡**，复用现有 effects → 暂存稿 → 确定合并链路；尚未接入 `dream-core` 的 `DreamMachine` / 故事内核（世界事实、硬冲突校验）。
-- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用。**尚未做**：API 密钥的系统钥匙串持久化（当前仍会话内存，重启需重填）、桌面版 CI 打包；DMG 签名公证与自动更新暂缓（需 Apple Developer 账号与证书），应用锁按个人使用场景暂不纳入范围。
+- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用；API 密钥持久化到系统钥匙串（跨重启保留）。**尚未做**：桌面版 CI 打包；DMG 签名公证与自动更新暂缓（需 Apple Developer 账号与证书），应用锁按个人使用场景暂不纳入范围。
 - 网页版（GitHub Pages）仍是纯前端体验版：数据存 `localStorage`，直连 Ollama 受 CORS 限制（仅本地 dev 源可用），用于在线试用与跨端预览。
 - 网络与排障：桌面 App 里发往本机（`127.0.0.1` / `localhost` / `::1`）的模型请求已显式绕过系统与环境代理（`noProxy`），不再被终端里失效的代理拦住；远程模型请求仍走系统 / 环境代理——如遇远程请求失败，请检查终端 `http_proxy` / `https_proxy`。运行期错误（模型调用、本地保存、全局未捕获异常）会记录到「设置 → 错误日志」：对已知密钥形态自动脱敏（Bearer / Basic 头、`sk-`、`api_key` 参数、URL userinfo 等，**非穷举**），日志仍可能包含请求 URL 与本机堆栈路径；只存本机 `localStorage`，保留最近 100 条 / 7 天，可复制全部或随时清空。
 
 ## 路线图
 
 - **v0.2 已完成**：① 本地模型双通道（本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（SQLite 本地库 / plugin-http 绕开 CORS）
-- **v0.2 下一步**：系统钥匙串持久化 API 密钥、桌面版 CI 打包（应用锁、DMG 签名公证与自动更新暂不纳入范围）
+- **v0.2 下一步**：桌面版 CI 打包（应用锁、DMG 签名公证与自动更新暂不纳入范围）
 - **v0.3**：把 `dream-core` 内核（世界事实 / 硬冲突）接入梦境决策；故事圣经（人物 / 设定 / 伏笔）与一致性提示
 - **v0.4**：Markdown / docx 双向导入导出、版本历史、多端同步
 

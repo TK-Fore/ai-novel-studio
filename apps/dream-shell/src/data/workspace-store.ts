@@ -5,8 +5,8 @@
  * 只需实现同一个 WorkspacePort 即可无缝替换，app.js 与 UI 无需改动。
  *
  * 安全边界：
- * - 本层只管「配置与内容」，绝不碰密钥。密钥走 secret-vault.ts 的 SecretVaultPort，
- *   永不持久化（对齐 Phase4 安全裁决）。
+ * - 本层只管「配置与内容」，绝不碰密钥。密钥走 secret-vault.ts 的 SecretVaultPort
+ *   （桌面端系统钥匙串 / 浏览器端会话内存），本层任何存储键都不含密钥。
  * - ProviderConfig 里没有密钥字段；listProviders/saveProviders 落盘的仍是白名单裁剪后的配置。
  *
  * 零 DOM 依赖：storage 可注入，能在 node/vitest 下完整测试。
