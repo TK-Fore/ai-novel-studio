@@ -70,6 +70,25 @@ jobs:
       - name: Build app bundle (.app, unsigned)
         run: npm run build:app -- --bundles app
 
+      # 必须在 DMG 步骤之前归档 .app：`--bundles dmg` 打包完成后会清理 bundle/macos 下的 .app。
+      - name: Archive .app bundle
+        run: |
+          set -euo pipefail
+          ARCH="${{ steps.arch.outputs.arch }}"
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$OUT"
+
+          shopt -s nullglob
+          apps=(apps/dream-shell/src-tauri/target/release/bundle/macos/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::未找到 .app 产物（tauri build --bundles app 未产出 bundle）"
+            exit 1
+          fi
+          APP_PATH="${apps[0]}"
+          echo "APP_PATH=${APP_PATH}"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.app.zip"
+          ls -lh "$OUT"
+
       # ---- 可选：DMG。macOS CI 无 Finder 自动化权限时 dmg 制作可能失败，不阻断主产物 ----
       - name: Build DMG (best-effort, Finder automation may be unavailable on CI)
         id: dmg
@@ -85,20 +104,17 @@ jobs:
         run: |
           set -euo pipefail
           ARCH="${{ steps.arch.outputs.arch }}"
-          OUT="artifacts"
-          mkdir -p "$OUT"
+          OUT="$GITHUB_WORKSPACE/artifacts"
 
-          shopt -s nullglob
-          apps=(apps/dream-shell/src-tauri/target/release/bundle/macos/*.app)
-          if [ ${#apps[@]} -eq 0 ]; then
-            echo "::error::未找到 .app 产物（tauri build --bundles app 未产出 bundle）"
+          # .app 已由「Archive .app bundle」步骤在 DMG 构建前归档（DMG 构建会清理 .app）；此处只断言 zip 存在。
+          ZIP="$OUT/ai-novel-studio-macos-${ARCH}-unsigned.app.zip"
+          if [ ! -f "$ZIP" ]; then
+            echo "::error::未找到已归档的 .app zip：$ZIP（Archive .app bundle 步骤未产出）"
             exit 1
           fi
-          APP_PATH="${apps[0]}"
-          echo "APP_PATH=${APP_PATH}"
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.app.zip"
 
           dmg_found=0
+          shopt -s nullglob
           dmgs=(apps/dream-shell/src-tauri/target/release/bundle/dmg/*.dmg)
           if [ ${#dmgs[@]} -gt 0 ]; then
             cp "${dmgs[0]}" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.dmg"
