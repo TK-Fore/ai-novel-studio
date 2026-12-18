@@ -61,10 +61,11 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 - **双通道模型在桌面内都可用**：桌面网络请求走 Rust 侧 `plugin-http`（支持流式响应体），绕开 WebView 的 CORS 限制——本机 Ollama 与外部 BYOK 模型都能在 App 内直接拉取模型并流式生成；CSP 仅放行本机模型地址（`127.0.0.1` / `localhost`）与 HTTPS
 - 权限最小化：capabilities 只授予核心 API 与受作用域约束的 HTTP；密钥不写 SQLite / localStorage——桌面端存入系统钥匙串（服务 `com.ainovelstudio.desktop`，账户 `provider:<providerId>`），网页版仅会话内存；密钥不回显、不进错误日志，可在提供商编辑表单「清除已保存密钥」或在系统钥匙串中手动删除
 - 桌面数据层与网页共用 `WorkspacePort` 接口（`src/data/`）：`TauriWorkspaceStore`（SQLite）与 `LocalStorageStore`（网页）可无缝切换
+- **CI 打包**：GitHub Actions 工作流 `.github/workflows/desktop-build.yml`（Desktop Build）在 `macos-latest` 上自动构建**未签名**的 `.app` / `.dmg` 并上传为构建产物（含 `SHA256SUMS.txt` 与首次打开说明），手动触发或推送 main / `v*` 标签时运行；不发布 Release、不依赖任何 secrets；签名、公证与自动更新暂缓，产物仅供内部测试（首次打开需右键→打开，或 `xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'`）
 
 **工程**
 
-- TypeScript 严格模式类型检查、21 个测试文件 / 343 条用例、Rust `cargo test` 8 条、Vite 生产构建、密钥扫描门禁（CI）
+- TypeScript 严格模式类型检查、26 个测试文件 / 418 条用例、Rust `cargo test` 20 条、Vite 生产构建、密钥扫描门禁（CI）
 - `packages/kernel`：H1–H7 硬约束故事内核；`packages/dream-core`：提案编排与四通道模型适配器（OpenAI Chat Completions / Anthropic Messages / Google Gemini / 本机 Ollama）
 
 ## 本地运行
@@ -138,14 +139,14 @@ ai-novel-kernel/
 
 - 写稿里的「续写 / 改写 / 扩写 / 精简」与梦境的叙述 / 选项卡：配置了提供商 + 模型即走真实模型——外部模型走 BYOK（需 API 密钥），本机 Ollama 免密钥；未配置或调用失败时退回**内置脚本**，并在 toast 里明确说明「已退回离线模板」，不伪装成模型实时输出。
 - 梦境的模型接入只生成**叙述与选项卡**，复用现有 effects → 暂存稿 → 确定合并链路；尚未接入 `dream-core` 的 `DreamMachine` / 故事内核（世界事实、硬冲突校验）。
-- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用；API 密钥持久化到系统钥匙串（跨重启保留）。**尚未做**：桌面版 CI 打包；DMG 签名公证与自动更新暂缓（需 Apple Developer 账号与证书），应用锁按个人使用场景暂不纳入范围。
+- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用；API 密钥持久化到系统钥匙串（跨重启保留）；GitHub Actions 可自动打包未签名的 macOS `.app` / `.dmg` 测试产物（见 `desktop-build.yml`）。DMG 签名公证与自动更新暂缓（需 Apple Developer 账号与证书），应用锁按个人使用场景暂不纳入范围。
 - 网页版（GitHub Pages）仍是纯前端体验版：数据存 `localStorage`，直连 Ollama 受 CORS 限制（仅本地 dev 源可用），用于在线试用与跨端预览。
 - 网络与排障：桌面 App 里发往本机（`127.0.0.1` / `localhost` / `::1`）的模型请求已显式绕过系统与环境代理（`noProxy`），不再被终端里失效的代理拦住；远程模型请求仍走系统 / 环境代理——如遇远程请求失败，请检查终端 `http_proxy` / `https_proxy`。运行期错误（模型调用、本地保存、全局未捕获异常）会记录到「设置 → 错误日志」：对已知密钥形态自动脱敏（Bearer / Basic 头、`sk-`、`api_key` 参数、URL userinfo 等，**非穷举**），日志仍可能包含请求 URL 与本机堆栈路径；只存本机 `localStorage`，保留最近 100 条 / 7 天，可复制全部或随时清空。
 
 ## 路线图
 
-- **v0.2 已完成**：① 本地模型双通道（本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（SQLite 本地库 / plugin-http 绕开 CORS）
-- **v0.2 下一步**：桌面版 CI 打包（应用锁、DMG 签名公证与自动更新暂不纳入范围）
+- **v0.2 已完成**：① 本地模型双通道（本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（SQLite 本地库 / plugin-http 绕开 CORS）④ API 密钥系统钥匙串持久化 ⑤ 桌面版 CI 打包（未签名测试产物）
+- **暂缓（不在 v0.2）**：应用锁、DMG 签名公证与自动更新
 - **v0.3**：把 `dream-core` 内核（世界事实 / 硬冲突）接入梦境决策；故事圣经（人物 / 设定 / 伏笔）与一致性提示
 - **v0.4**：Markdown / docx 双向导入导出、版本历史、多端同步
 
