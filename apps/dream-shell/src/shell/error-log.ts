@@ -6,6 +6,10 @@
  * 不在模块加载时读 localStorage（由 initErrorLog() 显式调用），也不在这里碰任何 DOM。
  *
  * 存储失败（配额 / 隐私模式 / 禁用存储）一律静默忽略：日志是旁路观测，绝不能让写日志本身把主流程弄挂。
+ *
+ * 安全边界（已知，非穷举）：写入前做**模式化**脱敏（Bearer / Basic 认证头、sk- 长串、
+ * api_key / apiKey 键值、URL 查询参数与 userinfo），只覆盖已知常见形态，不保证拦住所有凭据写法；
+ * detail 里可能保留请求 URL 与本机堆栈路径。日志只写本机 localStorage，不回传、不上报。
  */
 
 export interface LogEntry {
@@ -29,9 +33,14 @@ const REDACTED = '[已脱敏]';
 /* ================= 脱敏 ================= */
 
 /**
- * 把可能出现在错误文案 / 堆栈 / 地址里的凭据替换成 `[已脱敏]`。
- * 覆盖：Bearer token、sk- 开头的长串、api_key / apiKey / apikey 的 `=` / `:` / JSON 值、
- * URL 查询参数 ?key= / &key= / &token= / &api_key= 的值。幂等（重复脱敏结果不变）。
+ * 把可能出现在错误文案 / 堆栈 / 地址里的凭据替换成 `[已脱敏]`。幂等（重复脱敏结果不变）。
+ *
+ * **仅覆盖已知形态的兜底，不保证穷尽所有凭据形态**（自定义头名、私钥正文、编码后的密钥等不保证命中）：
+ * - `Authorization: Bearer <token>` / `Authorization: Basic <base64>`（Bearer / Basic 不区分大小写）
+ * - `sk-` 开头的长串（OpenAI 风格密钥）
+ * - `api_key` / `apiKey` / `apikey` 的 `=` / `:` / JSON 字符串值
+ * - URL 查询参数 `?key=` / `&key=` / `&token=` / `&api_key=` / `&access_token=` / `&secret=`
+ * - URL userinfo：`https://user:pass@host` → `https://[已脱敏]@host`（保留协议）
  */
 export function redactSecrets(text: string): string {
   const s = String(text ?? '');
@@ -40,6 +49,10 @@ export function redactSecrets(text: string): string {
     s
       // Authorization: Bearer <token>
       .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{4,}/gi, `Bearer ${REDACTED}`)
+      // Authorization: Basic <base64>（保留原大小写与前缀）
+      .replace(/\b(Authorization\s*:\s*Basic\s+)[^\s,;]+/gi, `$1${REDACTED}`)
+      // URL userinfo：https://user:pass@host（保留协议；只认带冒号的 user:pass 形态）
+      .replace(/(https?:\/\/)[^/@\s]+:[^/@\s]+@/gi, `$1${REDACTED}@`)
       // sk- 开头的长串（OpenAI 风格密钥）
       .replace(/\bsk-[A-Za-z0-9_-]{8,}/g, REDACTED)
       // "apiKey": "..." / api_key='...'（键可带引号，值保留原引号）
@@ -203,8 +216,15 @@ function removeRaw(): void {
   }
 }
 
-/** 从 localStorage 载入并裁剪；裁剪过（内容不是规范值）就写回。 */
+/**
+ * 从 localStorage 载入并裁剪；裁剪过（内容不是规范值）就写回。
+ *
+ * 没有 localStorage（node / 禁用存储 / 隐私模式）时直接返回、**不动内存数组**：
+ * main.js 与 app.js 启动时各调一次，内存本就是唯一真源，重复调用绝不能把 boot 期已记录的条目清掉。
+ * 存储可用时每次都按盘上数据重新载入（`raw === null` 表示键不存在 → 视为空日志）。
+ */
 export function initErrorLog(): void {
+  if (!getStorage()) return;
   const raw = loadRaw();
   if (raw === null) {
     entries = [];

@@ -1633,7 +1633,7 @@ import {
     if (dreamTabs) $$('#dreamTabs button').forEach(function (b) { b.setAttribute('aria-selected', b.getAttribute('data-dtab') === 'steps' ? 'true' : 'false'); });
     dreamLayer.hidden = false;
     document.documentElement.setAttribute('data-dream', '1');
-    document.body.style.overflow = 'hidden';
+    syncBodyScrollLock();
     renderStaged();
     renderOrigin();
     pushLayer('dream', function () { closeDream(true); });
@@ -1652,7 +1652,7 @@ import {
     dream = null;
     dreamLayer.hidden = true;
     document.documentElement.removeAttribute('data-dream');
-    if (exportModal.hidden && settingsModal.hidden && trashModal.hidden && (!logModal || logModal.hidden)) document.body.style.overflow = '';
+    syncBodyScrollLock();
     if (!fromPop) closeLayer('dream');
     updateGhostPill();
   }
@@ -1938,10 +1938,20 @@ import {
   /* ================= 导出 ================= */
   var exportModal = $('#exportModal'), settingsModal = $('#settingsModal'), trashModal = $('#trashModal');
   var logModal = $('#logModal');
-  var exFmtSeg = $('#exFmtSeg');
-  var exPreview = $('#exPreview'), exRaw = $('#exRaw'), exFileName = $('#exFileName');
+  var exFmtSeg = $('#exFmtSeg');  var exPreview = $('#exPreview'), exRaw = $('#exRaw'), exFileName = $('#exFileName');
   var exSheetMeta = $('#exSheetMeta'), exMeta = $('#exMeta'), exWarn = $('#exWarn');
   var exDownload = $('#exDownload');
+
+  /**
+   * 弹窗 / 梦境层的滚动锁统一收口：任一浮层可见就锁 body 滚动，全部不可见才解锁。
+   * 以前每个 open/close 各写一份「其他弹窗都隐藏了吗」的条件，新增 logModal 时就漏了两处；
+   * 以后再加浮层，只改这里的列表 + 它自己的 hidden 切换即可。
+   */
+  function syncBodyScrollLock() {
+    var layers = [dreamLayer, exportModal, settingsModal, trashModal, logModal];
+    var locked = layers.some(function (m) { return m && !m.hidden; });
+    document.body.style.overflow = locked ? 'hidden' : '';
+  }
 
   function allParas() {
     syncActiveFromDom();
@@ -2007,7 +2017,7 @@ import {
     if (!exportModal.hidden) return;
     syncActiveFromDom();
     exportModal.hidden = false;
-    document.body.style.overflow = 'hidden';
+    syncBodyScrollLock();
     pushLayer('export', function () { closeExport(true); });
     updateGhostPill();
     renderExport();
@@ -2015,7 +2025,7 @@ import {
   function closeExport(fromPop) {
     if (exportModal.hidden) return;
     exportModal.hidden = true;
-    if (settingsModal.hidden && dreamLayer.hidden && trashModal.hidden) document.body.style.overflow = '';
+    syncBodyScrollLock();
     if (!fromPop) closeLayer('export');
     updateGhostPill();
   }
@@ -2133,14 +2143,14 @@ import {
     if (!trashModal.hidden) return;
     renderTrashUi();
     trashModal.hidden = false;
-    document.body.style.overflow = 'hidden';
+    syncBodyScrollLock();
     pushLayer('trash', function () { closeTrash(true); });
     updateGhostPill();
   }
   function closeTrash(fromPop) {
     if (trashModal.hidden) return;
     trashModal.hidden = true;
-    if (exportModal.hidden && settingsModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    syncBodyScrollLock();
     if (!fromPop) closeLayer('trash');
     updateGhostPill();
   }
@@ -2240,14 +2250,14 @@ import {
     if (!logModal || !logModal.hidden) return;
     renderLogUi();
     logModal.hidden = false;
-    document.body.style.overflow = 'hidden';
+    syncBodyScrollLock();
     pushLayer('log', function () { closeLog(true); });
     updateGhostPill();
   }
   function closeLog(fromPop) {
     if (!logModal || logModal.hidden) return;
     logModal.hidden = true;
-    if (exportModal.hidden && settingsModal.hidden && trashModal.hidden && dreamLayer.hidden) document.body.style.overflow = '';
+    syncBodyScrollLock();
     if (!fromPop) closeLayer('log');
     updateGhostPill();
   }
@@ -2369,7 +2379,7 @@ import {
   function openSettings() {
     if (!settingsModal.hidden) return;
     settingsModal.hidden = false;
-    document.body.style.overflow = 'hidden';
+    syncBodyScrollLock();
     syncSwitches();
     applyTheme();
     renderLogUi();
@@ -2379,7 +2389,7 @@ import {
   function closeSettings(fromPop) {
     if (settingsModal.hidden) return;
     settingsModal.hidden = true;
-    if (exportModal.hidden && dreamLayer.hidden && trashModal.hidden) document.body.style.overflow = '';
+    syncBodyScrollLock();
     if (!fromPop) closeLayer('settings');
     updateGhostPill();
   }

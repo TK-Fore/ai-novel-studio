@@ -32,10 +32,30 @@ describe('redactSecrets', () => {
     expect(redactSecrets('Authorization: Bearer abcdef123456')).not.toContain('abcdef123456');
   });
 
+  it('脱敏 Authorization: Basic（大小写不敏感）', () => {
+    expect(redactSecrets('Authorization: Basic dXNlcjpwYXNz')).toBe('Authorization: Basic [已脱敏]');
+    expect(redactSecrets('authorization:basic dXNlcjpwYXNz')).toBe('authorization:basic [已脱敏]');
+    expect(redactSecrets('Authorization: Basic dXNlcjpwYXNz')).not.toContain('dXNlcjpwYXNz');
+  });
+
+  it('脱敏 URL userinfo（保留协议），不带 userinfo 的地址不误伤', () => {
+    expect(redactSecrets('POST https://user:p4ssw0rd@gateway.example/v1/models')).toBe(
+      'POST https://[已脱敏]@gateway.example/v1/models',
+    );
+    expect(redactSecrets('http://token:secret@127.0.0.1:8080/v1')).toBe(
+      'http://[已脱敏]@127.0.0.1:8080/v1',
+    );
+    expect(redactSecrets('http://127.0.0.1:18900/v1/models')).toBe(
+      'http://127.0.0.1:18900/v1/models',
+    );
+  });
+
   it('脱敏 sk- 开头的长串', () => {
-    const out = redactSecrets('key sk-proj1234567890abcdef rejected');
-    expect(out).toContain('[已脱敏]');
-    expect(out).not.toContain('sk-proj1234567890abcdef');
+    // 假密钥拆开拼接：避免仓库密钥扫描（sk-[A-Za-z0-9]{16,}）把测试字面量误判为真密钥
+    const fakeKey = 'sk-' + 'proj1234567890abcdef';
+    const out = redactSecrets('key ' + fakeKey + ' rejected');
+    expect(out).toBe('key [已脱敏] rejected');
+    expect(out).not.toContain(fakeKey);
   });
 
   it('脱敏 api_key / apiKey / apikey 的 = : 与 JSON 值', () => {
@@ -63,11 +83,14 @@ describe('redactSecrets', () => {
     expect(redactSecrets('')).toBe('');
 
     const mixed =
-      'POST https://h/v1?key=abc&token=def failed: Authorization: Bearer tok123456 api_key=xyz sk-1234567890';
+      'POST https://user:pass@h/v1?key=abc&token=def failed: Authorization: Bearer tok123456 ' +
+      'Authorization: Basic dXNlcjpwYXNz api_key=xyz sk-1234567890';
     const once = redactSecrets(mixed);
     expect(redactSecrets(once)).toBe(once);
     expect(once).not.toContain('tok123456');
     expect(once).not.toContain('abc');
+    expect(once).not.toContain('user:pass');
+    expect(once).not.toContain('dXNlcjpwYXNz');
     expect(once).not.toContain('sk-1234567890');
   });
 });
@@ -290,6 +313,18 @@ describe('运行时 API（无 localStorage：退化为纯内存）', () => {
     expect(getErrorLog()[0]!.message).toBe('[object Object]');
   });
 
+  it('无 localStorage 时重复 initErrorLog 不清空已记录的内存条目', () => {
+    // 场景：main.js 与 app.js 启动各调一次 initErrorLog；无存储时内存是唯一真源，
+    // 第二次调用不能把 boot 期（如 desktop.bootstrap）已记录的条目清掉。
+    recordMessage('desktop.bootstrap', 'Error: boot failed');
+    expect(getErrorLog()).toHaveLength(1);
+    initErrorLog();
+    initErrorLog();
+    expect(getErrorLog()).toHaveLength(1);
+    expect(getErrorLog()[0]!.scope).toBe('desktop.bootstrap');
+    expect(getErrorLog()[0]!.message).toBe('Error: boot failed');
+  });
+
   it('AbortError 不入库', () => {
     const err = new Error('aborted');
     err.name = 'AbortError';
@@ -342,6 +377,8 @@ describe('运行时 API（有 localStorage：持久化 / 载入 / 清空）', ()
     const mem = withMemoryStorage();
     try {
       const now = Date.now();
+      // 假密钥拆开拼接：避免仓库密钥扫描误报
+      const fakeSk = 'sk-' + 'abcdefgh12345678';
       mem.store[ERROR_LOG_KEY] = JSON.stringify([
         { t: now - 8 * DAY, scope: 'old', message: '太老了' },
         'junk',
@@ -349,7 +386,7 @@ describe('运行时 API（有 localStorage：持久化 / 载入 / 清空）', ()
           t: now - 5_000,
           scope: 'model.fetch',
           message: 'Error: failed',
-          detail: 'stack with sk-abcdefgh12345678',
+          detail: 'stack with ' + fakeSk,
         },
       ]);
       initErrorLog();
@@ -358,7 +395,7 @@ describe('运行时 API（有 localStorage：持久化 / 载入 / 清空）', ()
       expect(list[0]!.scope).toBe('model.fetch');
       expect(list[0]!.message).toBe('Error: failed');
       expect(list[0]!.detail).toContain('[已脱敏]');
-      expect(list[0]!.detail).not.toContain('sk-abcdefgh12345678');
+      expect(list[0]!.detail).not.toContain(fakeSk);
       // 裁剪过 → 写回规范内容
       const written = JSON.parse(mem.store[ERROR_LOG_KEY]!) as LogEntry[];
       expect(written).toHaveLength(1);

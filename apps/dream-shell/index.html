@@ -367,7 +367,7 @@
           <h3>错误日志</h3>
           <span class="ms-count" id="logCount">0 条</span>
         </div>
-        <p class="ms-hint">请求模型、保存稿件等出错时会自动记录（已脱敏，不含 API 密钥）；仅保留最近 100 条、7 天，可随时清空。</p>
+        <p class="ms-hint">请求模型、保存稿件等出错时会自动记录（对已知密钥形态自动脱敏，非穷举；可能含请求地址与堆栈）；仅存本机、保留最近 100 条 / 7 天，可随时清空。</p>
         <button type="button" class="ms-add" id="btnOpenLog">查看日志</button>
       </section>
       <section class="set-section">
