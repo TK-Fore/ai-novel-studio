@@ -76,6 +76,10 @@ jobs:
         continue-on-error: true
         run: npm run build:app -- --bundles dmg
 
+      # 上传前扫描构建产物与跟踪文件（scripts/scan-secrets.mjs，与 ci.yml 同命令）；命中即失败。
+      - name: Run secret scan on build artifacts
+        run: node scripts/scan-secrets.mjs
+
       - name: Collect artifacts
         id: collect
         run: |

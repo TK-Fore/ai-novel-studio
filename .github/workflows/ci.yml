@@ -65,3 +65,27 @@ jobs:
       - name: npm audit (non-blocking)
         continue-on-error: true
         run: npm audit --omit=dev
+
+  rust-tests:
+    name: rust-tests (macOS)
+    # keyring 只启用了 apple-native / windows-native 特性（Linux 无默认凭据后端），固定 macOS runner。
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      DEEPSEEK_API_KEY: ""
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          # apps/dream-shell/src-tauri 是独立 crate（非 cargo workspace）；target 目录相对该路径。
+          workspaces: apps/dream-shell/src-tauri -> target
+
+      # 首次运行需联网拉取 crates（不要加 --offline）。
+      - name: Cargo test (src-tauri)
+        run: cargo test --manifest-path apps/dream-shell/src-tauri/Cargo.toml
