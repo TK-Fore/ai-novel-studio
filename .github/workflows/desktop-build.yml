@@ -1,0 +1,133 @@
+name: Desktop Build
+
+# 桌面端（Tauri 2 / macOS）未签名测试构建。
+# 产出：.app（zip）+ 可选 .dmg + SHA256SUMS，经 artifact 供内部测试下载。
+# 不做代码签名 / 公证 / GitHub Release；签名与公证需 Apple Developer 账号与证书，当前暂缓（见 README「当前边界」）。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "apps/dream-shell/**"
+      - "packages/**"
+      - "package.json"
+      - "package-lock.json"
+      - "tsconfig.json"
+      - "tsconfig.base.json"
+      - ".github/workflows/desktop-build.yml"
+    tags:
+      - "v*"
+
+# 与 ci.yml 一致：不引用任何 secrets；显式清空 DEEPSEEK_API_KEY，防止构建期被注入前端 bundle。
+permissions:
+  contents: read
+
+env:
+  DEEPSEEK_API_KEY: ""
+
+# 同一 ref 的桌面构建只保留最新一次（取消在途旧构建）。
+concurrency:
+  group: desktop-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-macos:
+    name: macOS desktop build (unsigned)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Record runner architecture
+        id: arch
+        run: |
+          ARCH="$(uname -m)"
+          echo "arch=${ARCH}" >> "$GITHUB_OUTPUT"
+          echo "Runner: $(sw_vers -productName) $(sw_vers -productVersion) / ${ARCH}"
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          # apps/dream-shell/src-tauri 是独立 crate（非 cargo workspace）；target 目录相对该路径。
+          workspaces: apps/dream-shell/src-tauri -> target
+          key: ${{ runner.os }}-${{ steps.arch.outputs.arch }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      # ---- 主路径：.app 必成功 ----
+      - name: Build app bundle (.app, unsigned)
+        run: npm run build:app -- --bundles app
+
+      # ---- 可选：DMG。macOS CI 无 Finder 自动化权限时 dmg 制作可能失败，不阻断主产物 ----
+      - name: Build DMG (best-effort, Finder automation may be unavailable on CI)
+        id: dmg
+        continue-on-error: true
+        run: npm run build:app -- --bundles dmg
+
+      - name: Collect artifacts
+        id: collect
+        run: |
+          set -euo pipefail
+          ARCH="${{ steps.arch.outputs.arch }}"
+          OUT="artifacts"
+          mkdir -p "$OUT"
+
+          shopt -s nullglob
+          apps=(apps/dream-shell/src-tauri/target/release/bundle/macos/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::未找到 .app 产物（tauri build --bundles app 未产出 bundle）"
+            exit 1
+          fi
+          APP_PATH="${apps[0]}"
+          echo "APP_PATH=${APP_PATH}"
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.app.zip"
+
+          dmg_found=0
+          dmgs=(apps/dream-shell/src-tauri/target/release/bundle/dmg/*.dmg)
+          if [ ${#dmgs[@]} -gt 0 ]; then
+            cp "${dmgs[0]}" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.dmg"
+            dmg_found=1
+            echo "DMG_PATH=${dmgs[0]}"
+          else
+            echo "::warning::未生成 DMG（dmg 步骤可能失败/跳过）；仍上传 .app 压缩包"
+          fi
+          echo "dmg_found=${dmg_found}" >> "$GITHUB_OUTPUT"
+
+          (cd "$OUT" && shasum -a 256 ./ai-novel-studio-macos-* > SHA256SUMS.txt)
+          ls -lh "$OUT"
+          cat "$OUT/SHA256SUMS.txt"
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-novel-studio-macos-${{ steps.arch.outputs.arch }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## AI 小说工坊 · macOS 桌面端构建（未签名测试产物）"
+            echo ""
+            echo "- 运行器架构：\`${{ steps.arch.outputs.arch || 'unknown' }}\`（artifact 名带实际架构）"
+            echo "- 产物 artifact：\`ai-novel-studio-macos-${{ steps.arch.outputs.arch || 'unknown' }}\`（保留 14 天）"
+            echo "- DMG：\`${{ steps.collect.outputs.dmg_found == '1' && '已生成' || '未生成（可选项，见 dmg 步骤日志）' }}\`"
+            echo ""
+            echo "**未签名 / 未公证**：仅供内部测试，不对外分发。首次打开：在「访达」里右键 → 打开；"
+            echo "或解除隔离：\`xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'\`。"
+            echo "校验：artifact 内 \`SHA256SUMS.txt\`。"
+          } >> "$GITHUB_STEP_SUMMARY"
