@@ -61,11 +61,11 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 - **双通道模型在桌面内都可用**：桌面网络请求走 Rust 侧 `plugin-http`（支持流式响应体），绕开 WebView 的 CORS 限制——本机 Ollama 与外部 BYOK 模型都能在 App 内直接拉取模型并流式生成；CSP 仅放行本机模型地址（`127.0.0.1` / `localhost`）与 HTTPS
 - 权限最小化：capabilities 只授予核心 API 与受作用域约束的 HTTP；密钥不写 SQLite / localStorage——桌面端存入系统钥匙串（服务 `com.ainovelstudio.desktop`，账户 `provider:<providerId>`），网页版仅会话内存；密钥不回显、不进错误日志，（桌面端）可在提供商编辑表单「清除已保存密钥」或在系统钥匙串中手动删除
 - 桌面数据层与网页共用 `WorkspacePort` 接口（`src/data/`）：`TauriWorkspaceStore`（SQLite）与 `LocalStorageStore`（网页）可无缝切换
-- **CI 打包**：GitHub Actions 工作流 `.github/workflows/desktop-build.yml`（Desktop Build）在 `macos-latest` 上自动构建**未签名**的 `.app` / `.dmg` 并上传为构建产物（含 `SHA256SUMS.txt` 与首次打开说明），手动触发或推送 main / `v*` 标签时运行；不发布 Release、不依赖任何 secrets；`.dmg` 为可选产物（`continue-on-error`，失败不阻断，至少产出 `.app.zip`）；签名、公证与自动更新暂缓，artifact 未签名仅内部测试——公开仓库中登录用户可下载，勿用于生产（首次打开需右键→打开，或 `xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'`）
+- **CI 打包**：GitHub Actions 工作流 `.github/workflows/desktop-build.yml`（Desktop Build）在 `macos-latest` 上自动构建**未签名**的 `.app` / `.dmg` 并上传为构建产物（含 `SHA256SUMS.txt` 与首次打开说明），上传前运行密钥扫描；手动触发或推送 main / `v*` 标签时运行；不发布 Release、不依赖任何 secrets；`.dmg` 为可选产物（`continue-on-error`，失败不阻断，至少产出 `.app.zip`）；签名、公证与自动更新暂缓，artifact 未签名仅内部测试——公开仓库中登录用户可下载，勿用于生产（首次打开需右键→打开，或 `xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'`）
 
 **工程**
 
-- TypeScript 严格模式类型检查、27 个测试文件 / 432 条用例、Rust `cargo test` 23 条、Vite 生产构建、密钥扫描门禁（CI）
+- TypeScript 严格模式类型检查、27 个测试文件 / 432 条用例、Rust `cargo test` 23 条（CI 独立 job）、Vite 生产构建、密钥扫描门禁（CI 与桌面打包上传前）
 - `packages/kernel`：H1–H7 硬约束故事内核；`packages/dream-core`：提案编排与四通道模型适配器（OpenAI Chat Completions / Anthropic Messages / Google Gemini / 本机 Ollama）
 
 ## 本地运行
