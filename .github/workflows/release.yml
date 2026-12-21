@@ -203,10 +203,14 @@ jobs:
           [ -n "$TOP" ] || { echo "::error::$TARBALL 顶层目录为空"; exit 1; }
           echo "tarball top entry: $TOP"
 
-          cp "$TARBALL" "$OUT/"
-          cp "${TARBALL}.sig" "$OUT/"
+          # GitHub Release 资产名会把非 ASCII 字符洗掉（"AI 小说工坊.app.tar.gz" → "AI.app.tar.gz"），
+          # 而 latest.json 里的 URL 用的是原名（百分号编码）→ 下载 404。
+          # 上传前统一改成纯 ASCII 文件名；.sig 内容（minisign 签名）与文件名无关，照常有效。
+          UPDATER_BASENAME="ai-novel-studio_${{ steps.ver.outputs.version }}_${ARCH}.app.tar.gz"
+          cp "$TARBALL" "$OUT/$UPDATER_BASENAME"
+          cp "${TARBALL}.sig" "$OUT/${UPDATER_BASENAME}.sig"
           echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
-          echo "tarball=$(basename "$TARBALL")" >> "$GITHUB_OUTPUT"
+          echo "tarball=$UPDATER_BASENAME" >> "$GITHUB_OUTPUT"
 
       # ── DMG（可选；失败不阻断发布，app.tar.gz 已归档）──
       # 关掉 updater 产物：这一步没有也不该依赖 TAURI_SIGNING_PRIVATE_KEY，否则必然在签名环节失败；
@@ -226,7 +230,8 @@ jobs:
           shopt -s nullglob
           dmgs=("$DMG_DIR"/*.dmg)
           if [ ${#dmgs[@]} -gt 0 ]; then
-            cp "${dmgs[0]}" "$OUT/"
+            # 同 updater 产物：GitHub 会把非 ASCII 资产名洗掉（"AI 小说工坊_0.2.0_aarch64.dmg" → "AI._0.2.0_aarch64.dmg"）
+            cp "${dmgs[0]}" "$OUT/ai-novel-studio_${{ steps.ver.outputs.version }}_${{ steps.archive.outputs.arch }}.dmg"
             dmg_found=1
             echo "DMG=${dmgs[0]}"
           else
@@ -317,9 +322,10 @@ jobs:
             --verify-tag \
             --notes-file "$RUNNER_TEMP/release-notes.md"
 
-          # 上传：.dmg（可能不存在则跳过）、.app.tar.gz、.sig、latest.json、SHA256SUMS
+          # 上传：.dmg（可能不存在则跳过）、.app.zip、.app.tar.gz、.sig、latest.json、SHA256SUMS
+          # （.app.zip 必须上传：SHA256SUMS 覆盖了它，不上传会让校验清单引用不存在的文件）
           shopt -s nullglob
-          assets=("$OUT"/*.dmg "$OUT"/*.app.tar.gz "$OUT"/*.app.tar.gz.sig "$OUT"/latest.json "$OUT"/SHA256SUMS.txt)
+          assets=("$OUT"/*.dmg "$OUT"/*.app.zip "$OUT"/*.app.tar.gz "$OUT"/*.app.tar.gz.sig "$OUT"/latest.json "$OUT"/SHA256SUMS.txt)
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${assets[@]}" --clobber
 
       - name: Publish release (draft → published)
