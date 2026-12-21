@@ -19,6 +19,14 @@ import { createWorkspaceStore } from '../data/tauri-store.ts';
 import { createIdSeq, healDocumentIds } from './id-seq.ts';
 import { createUpdater, describeState } from './app-updater.ts';
 import {
+  applyContinuation,
+  buildContinuationRequest,
+  cleanContinuation,
+  resolveAnchor,
+  stripRepeatedPrefix,
+  ghostBadgeText,
+} from './continuation.ts';
+import {
   moveDocToTrash,
   restoreTrashEntry,
   sanitizeTrashEntries,
@@ -671,7 +679,8 @@ import {
     savedSel = null;
   }
 
-  /* ---- 候选抽屉 ---- */
+  /* ---- 候选抽屉 ----
+     「续写」不走抽屉：选区工具条的「续写」在 openDrawer 最前面分流到 startGhostFlow（at=选区.to，只增不改）。 */
   var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false, loading: false, live: false, adapter: null };
   var drawerSeq = 0;
 
@@ -681,12 +690,8 @@ import {
   }
   function candidateRequest(action, selText, paraFull, n) {
     var sys = '你是中文小说写作助手。只输出候选正文，不要解释，不要输出多余内容。';
-    var ask;
-    if (action === '续写') {
-      ask = '请紧接下面这段小说继续往下写，给出 ' + n + ' 个不同的续写版本。每个版本只写续写部分（不要重复原文），单独一行，以「1. 」「2. 」开头，行内不要换行。\n\n原文：\n' + paraFull;
-    } else {
-      ask = '请对下面这段小说做「' + action + '」，给出 ' + n + ' 个不同版本。每个版本单独一行，以「1. 」「2. 」开头，行内不要换行。\n\n原句：\n' + selText + '\n\n所在段落：\n' + paraFull;
-    }
+    // 只用「改」组动作（改写/扩写/精简）——「续写」已分流到 startGhostFlow，不再经过抽屉。
+    var ask = '请对下面这段小说做「' + action + '」，给出 ' + n + ' 个不同版本。每个版本单独一行，以「1. 」「2. 」开头，行内不要换行。\n\n原句：\n' + selText + '\n\n所在段落：\n' + paraFull;
     return {
       messages: [{ role: 'system', content: sys }, { role: 'user', content: ask }],
       temperature: 0.9,
@@ -725,6 +730,14 @@ import {
 
   function openDrawer(action) {
     if (!savedSel) return;
+    // 「续写」= 接组（只增不改），不进抽屉：以选区尾为 at 就地起 ghost（先抓 savedSel，再清选区）。
+    if (action === '续写') {
+      var sel0 = savedSel, at0 = sel0.to;
+      clearSelection();
+      hideToolbar();
+      startGhostFlow(sel0.para, at0);
+      return;
+    }
     removeGhost();
     var sel = savedSel;
     var paraFull = paraText(sel.para);
@@ -732,7 +745,7 @@ import {
     var seq = ++drawerSeq;
     drawerContextText(sel);
     if (adapter) {
-      var want = action === '续写' ? 3 : 4;
+      var want = 4;
       drawerState = { action: action, cands: [], idx: 0, sel: sel, touched: false, loading: true, live: true, adapter: adapter };
       drawerTitle.textContent = action + ' · 正在生成…';
       renderCands();
@@ -854,23 +867,130 @@ import {
     }
     syncActiveFromDom();
     syncStats();
-    toast('已写入 · ' + (st.action === '续写' ? '接在后面' : '替换了选区'), '撤销', undo);
+    toast('已写入 · 替换了选区', '撤销', undo);
   }
 
-  /* ---- AI 补全（主动触发：段尾「✦ 续写」/ ⌘↵） ---- */
+  /* ---- AI 续写（主动触发：段尾「✦ 续写」/ ⌘↵ / 选区工具条「续写」） ----
+   * 模型（D2/D3）：写入点统一为 at（段内字符偏移），只增不改；
+   * 单实例；来源分 model / template（模板必须灰 + 「本地草稿」）；超时链 8s 改文案 / 20s 自动停。 */
   var ghost = null, lastAccept = null;
   var ghostPill = $('#ghostPill'), ghostPillTxt = $('#ghostPillTxt'), ghostBar = $('#ghostBar');
+  var ghostLive = $('#ghostLive');
+  var GHOST_SLOW_MS = 8000, GHOST_STOP_MS = 20000;
+  var floatRaf = 0;
 
   function removeGhost() {
     if (ghost) {
+      clearGhostWatch(ghost);
       if (ghost.adapter) { try { ghost.adapter.cancel(); } catch (e) {} }
-      if (ghost.span && ghost.span.parentNode) ghost.span.parentNode.removeChild(ghost.span);
       if (ghost.timer) clearTimeout(ghost.timer);
       if (ghost.streamTimer) clearInterval(ghost.streamTimer);
+      if (ghost.span && ghost.span.parentNode) ghost.span.parentNode.removeChild(ghost.span);
       ghost = null;
     }
     ghostBar.hidden = true;
+    prose.removeAttribute('aria-busy');
     updateGhostPill();
+  }
+
+  /** 超时链：8s 改文案（慢），20s 自动停 + toast。回调先校验身份（同一 flow + reqId）。 */
+  function armGhostWatch(flow, reqId) {
+    clearGhostWatch(flow);
+    flow.slowTimer = setTimeout(function () {
+      flow.slowTimer = null;
+      if (ghost !== flow || flow.reqId !== reqId) return;
+      flow.slow = true;
+      updateGhostPill();
+    }, GHOST_SLOW_MS);
+    flow.stopTimer = setTimeout(function () {
+      flow.stopTimer = null;
+      if (ghost !== flow || flow.reqId !== reqId) return;
+      removeGhost();
+      toast('等了 20 秒还没写完，已停下 · 再按 ⌘↵ 重试');
+    }, GHOST_STOP_MS);
+  }
+  function clearGhostWatch(flow) {
+    if (!flow) return;
+    if (flow.slowTimer) { clearTimeout(flow.slowTimer); flow.slowTimer = null; }
+    if (flow.stopTimer) { clearTimeout(flow.stopTimer); flow.stopTimer = null; }
+  }
+
+  /** 读屏公告（sr-only 的 aria-live 区域）：只在 ready 时播一句。 */
+  function announceGhost(text) {
+    if (ghostLive) ghostLive.textContent = text;
+  }
+
+  /** 在段落文本的第 at 个字符处插入 span（跳过已有 .ghost 内部节点）；找不到落点就追加到段尾。 */
+  function insertGhostSpanAt(el, at, span) {
+    var remaining = Math.max(0, Math.floor(Number(at) || 0));
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement && node.parentElement.closest('.ghost')) continue;
+      var len = node.textContent.length;
+      var parent = node.parentNode;
+      if (remaining === 0) { parent.insertBefore(span, node); return; }
+      if (remaining < len) { var after = node.splitText(remaining); parent.insertBefore(span, after); return; }
+      if (remaining === len) { parent.insertBefore(span, node.nextSibling); return; }
+      remaining -= len;
+    }
+    el.appendChild(span);
+  }
+
+  /** 把光标放到段落文本的第 offset 个字符处（跳过 .ghost 内部）；找不到退回段尾。 */
+  function placeCaretAtOffset(el, offset) {
+    if (!el || !el.isConnected) return;
+    var sel = window.getSelection(); if (!sel) return;
+    var remaining = Math.max(0, Math.floor(Number(offset) || 0));
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
+    var node, r = document.createRange(), placed = false;
+    while ((node = walker.nextNode())) {
+      if (node.parentElement && node.parentElement.closest('.ghost')) continue;
+      var len = node.textContent.length;
+      if (remaining <= len) { r.setStart(node, remaining); placed = true; break; }
+      remaining -= len;
+    }
+    if (!placed) { placeCaretEnd(el); return; }
+    r.collapse(true);
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+
+  /** 当前光标在段落文本中的字符偏移（折叠选区才有效）；不在段内返回 null。 */
+  function caretOffsetIn(el) {
+    var sel = window.getSelection();
+    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
+    var r = sel.getRangeAt(0);
+    if (r.startContainer !== el && !el.contains(r.startContainer)) return null;
+    var scEl = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+    if (scEl && scEl.closest && scEl.closest('.ghost')) return null;
+    var base = document.createRange();
+    base.selectNodeContents(el);
+    var pre = base.cloneRange();
+    try { pre.setEnd(r.startContainer, r.startOffset); } catch (e) { return null; }
+    var frag = pre.cloneContents();
+    $$('.ghost', frag).forEach(function (n) { n.remove(); });
+    var n = (frag.textContent || '').length;
+    return Math.max(0, Math.min(paraText(el).length, n));
+  }
+
+  /** 锚点段之前的段落文本（近 → 远，最多 4 段），用于上下文补足。 */
+  function prevParaTexts(el) {
+    var out = [];
+    var p = el ? el.previousElementSibling : null;
+    while (p && out.length < 4) {
+      if (p.classList && p.classList.contains('para')) {
+        var t = paraText(p).trim();
+        if (t) out.push(t);
+      }
+      p = p.previousElementSibling;
+    }
+    return out;
+  }
+
+  /** 滚动/缩放后重算 fixed 浮标（pill / bar / fab）：rAF 合并同一帧内的多次触发。 */
+  function scheduleFloatingUpdate() {
+    if (floatRaf) return;
+    floatRaf = requestAnimationFrame(function () { floatRaf = 0; updateGhostPill(); });
   }
 
   function endRectOf(el) {
@@ -920,7 +1040,7 @@ import {
         var hasSel = sn && sn.rangeCount && !sn.isCollapsed;
         if (!hasSel) {
           var cp = caretPara();
-          if (cp && cp.isConnected && paraText(cp).trim().length >= 4 && selToolbar.hidden) {
+          if (cp && cp.isConnected && paraText(cp).trim().length >= 2 && selToolbar.hidden) {
             if (!(fabMute.el === cp && Date.now() < fabMute.until)) fabPara = cp;
           }
         }
@@ -956,7 +1076,9 @@ import {
       mDock.hidden = false;
       mDock.dataset.state = state;
       dockGhost.classList.toggle('is-pending', state === 'pending');
-      dockGhost.textContent = state === 'pending' ? '✦ 正在写…（点一下取消）' : '✦ 续写这一段';
+      dockGhost.textContent = state === 'pending'
+        ? (ghost && ghost.slow ? '✦ 还在写…（点一下取消）' : '✦ 正在写…（点一下取消）')
+        : '✦ 续写这一段';
     } else { mDock.hidden = true; }
     document.documentElement.style.setProperty('--dockh', showDock ? '48px' : '0px');
   }
@@ -988,12 +1110,12 @@ import {
       anchor = caretPara();
     }
     if (!anchor || !anchor.isConnected) { ghostPill.hidden = true; return; }
-    if (!pending && paraText(anchor).trim().length < 4) { ghostPill.hidden = true; return; }
+    if (!pending && paraText(anchor).trim().length < 2) { ghostPill.hidden = true; return; }
     var rect = endRectOf(anchor);
     if (rect.bottom < paneR.top + 4 || rect.top > paneR.bottom - 4) { ghostPill.hidden = true; return; }
     ghostPill.classList.toggle('is-pending', pending);
     ghostPill.setAttribute('title', pending ? '点击取消这次续写' : '让 AI 接着这一段写下去（⌘↵）');
-    ghostPillTxt.textContent = pending ? '正在续写…' : '续写';
+    ghostPillTxt.textContent = pending ? (ghost && ghost.slow ? '还在写…（点一下取消）' : '正在续写…') : '续写';
     ghostPill.hidden = false;
     placeAfter(rect, ghostPill, 8);
   }
@@ -1015,115 +1137,141 @@ import {
     placeCaretBeforeGhost(el);
   }
 
-  function cleanContinuation(text) {
-    var s = String(text || '').replace(/\r/g, '').trim();
-    s = s.replace(/\s*\n+\s*/g, '');
-    s = s.replace(/^[「『“"'《]+/, '').replace(/[」』”"'》]+$/, '');
-    s = s.replace(/[ \t]{2,}/g, ' ');
-    return Array.from(s).slice(0, 360).join('');
-  }
-
-  function startGhostFlow(el) {
+  /**
+   * 续写统一入口：解析 at 锚点（resolveAnchor）→ 有模型走 live，否则走本地草稿（template）。
+   * at 为 null/undefined 视作段尾；段首（at=0 非空段）与无上文空段直接给指引文案、不发起。
+   */
+  function startGhostFlow(el, at) {
     if (!el || !el.isConnected) return;
     var base = paraText(el);
-    if (base.trim().length < 4) { toast('这一段还太短，再写几个字'); return; }
+    var anc = resolveAnchor({ before: base, at: at, prevTexts: prevParaTexts(el) });
+    if (!anc.ok) {
+      if (anc.code === 'need-first-line' || anc.code === 'no-context') toast('先写一句开头，续写才接得上');
+      else toast('光标在句首：把光标放进句子里或段尾');
+      return;
+    }
     removeGhost();
     lastAccept = null;
     hideToolbar();
+    prose.setAttribute('aria-busy', 'true');
     var adapter = getActiveAdapter();
-    if (adapter) { startGhostFlowLive(el, base, adapter); return; }
-    startGhostFlowScripted(el, base);
+    if (adapter) { startGhostFlowLive(el, base, anc.at, anc.context, adapter); return; }
+    startGhostFlowScripted(el, base, anc.at, anc.context, 'template');
   }
 
-  /* 真实模型：流式续写；失败自动退回离线模板脚本并在 toast 里说明原因 */
-  function startGhostFlowLive(el, base, adapter) {
+  /* 真实模型：流式续写；失败自动退回本地草稿（灰 + 本地草稿标）并在 toast 里给出「重试」。 */
+  function startGhostFlowLive(el, base, at, context, adapter) {
     var reqId = uid('g');
-    ghost = { el: el, state: 'pending', base: base, candidates: [], idx: 0, span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null, adapter: adapter, live: true, reqId: reqId };
+    var flow = {
+      el: el, at: at, before: base, state: 'pending', candidates: [], idx: 0,
+      span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null,
+      slowTimer: null, stopTimer: null, adapter: adapter, live: true, reqId: reqId,
+      source: 'model', slow: false,
+    };
+    ghost = flow;
     var span = document.createElement('span');
-    span.className = 'ghost is-streaming'; span.contentEditable = 'false';
+    span.className = 'ghost is-streaming'; span.contentEditable = 'false'; span.dataset.source = 'model';
     var t = document.createElement('span'); t.className = 'ghost-text';
     var badge = document.createElement('span'); badge.className = 'ghost-badge'; badge.hidden = true;
     span.appendChild(t); span.appendChild(badge);
-    el.appendChild(span);
-    ghost.span = span; ghost.textEl = t; ghost.badgeEl = badge; ghost.state = 'streaming';
+    insertGhostSpanAt(el, at, span);
+    flow.span = span; flow.textEl = t; flow.badgeEl = badge; flow.state = 'streaming';
     maybePlaceCaret(el);
     updateGhostPill();
+    armGhostWatch(flow, reqId);
     var full = '';
-    adapter.generate({
-      messages: [
-        { role: 'system', content: '你是中文小说写作助手。请紧接用户给出的段落继续往下写，只输出续写的正文，不要解释、不要重复原文、不要加引号或标题，最多 160 字。' },
-        { role: 'user', content: base }
-      ],
-      temperature: 0.9,
-      maxTokens: 240
-    }, {
+    adapter.generate(buildContinuationRequest(context), {
       onToken: function (delta) {
-        if (!ghost || ghost.reqId !== reqId) return;
+        if (ghost !== flow || flow.reqId !== reqId) return;
         full += delta;
-        t.textContent = full.replace(/\s*\n+\s*/g, ' ').slice(0, 400);
-        maybePlaceCaret(el);
+        t.textContent = full.replace(/\s*\n+\s*/g, ' ').slice(0, 360);
       }
     }).then(function (text) {
-      if (!ghost || ghost.reqId !== reqId) return;
+      if (ghost !== flow || flow.reqId !== reqId) return;
       if (!el.isConnected || paraText(el) !== base) {
         removeGhost();
-        toast('这一段的文字变了，补全已取消');
+        toast('这一段变了，续写已取消');
         return;
       }
-      var out = cleanContinuation(text || full);
+      var out = stripRepeatedPrefix(cleanContinuation(text || full), base, at);
       if (!out) throw new Error('模型返回为空');
-      ghost.candidates = [out];
-      ghost.idx = 0;
-      ghost.textEl.textContent = out;
-      ghost.state = 'ready';
-      ghost.span.classList.remove('is-streaming');
-      ghost.badgeEl.hidden = true;
+      flow.candidates = [out];
+      flow.idx = 0;
+      flow.textEl.textContent = out;
+      flow.state = 'ready';
+      flow.span.classList.remove('is-streaming');
+      flow.badgeEl.hidden = true;
+      clearGhostWatch(flow);
+      prose.removeAttribute('aria-busy');
       maybePlaceCaret(el);
       updateGhostPill();
+      announceGhost('AI 续写好了，按 Tab 采纳');
     }).catch(function (err) {
-      if (!ghost || ghost.reqId !== reqId) return;
+      if (ghost !== flow || flow.reqId !== reqId) return;
       removeGhost();
       if (err && err.name === 'AbortError') return;
       recordError('model.generate', err, 'ghost');
-      toast('模型调用失败，已退回离线模板：' + shortErr(err));
-      startGhostFlowScripted(el, base);
+      toast('模型没回话，先用本地草稿垫着（不是模型写的）', '重试', function () { startGhostFlow(el, at); });
+      startGhostFlowScripted(el, base, at, context, 'template');
     });
   }
 
-  function startGhostFlowScripted(el, base) {
+  /**
+   * 本地草稿（无模型 / 模型失败兜底）：source 决定灰字 + 「本地草稿」标。
+   * 所有异步回调都先校验 `ghost === flow`（旧 flow 的定时器不得写进新状态）。
+   */
+  function startGhostFlowScripted(el, base, at, context, source) {
+    var src = source || 'template';
+    var reqId = uid('g');
     var cands = ghostCandidates(base);
-    ghost = { el: el, state: 'pending', base: base, candidates: cands, idx: 0, span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null };
+    var flow = {
+      el: el, at: at, before: base, state: 'pending', candidates: cands, idx: 0,
+      span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null,
+      slowTimer: null, stopTimer: null, adapter: null, live: false, reqId: reqId,
+      source: src, slow: false,
+    };
+    ghost = flow;
+    // 从模型失败路径回退进来时，removeGhost() 已清掉 aria-busy，这里重新挂上（pending/streaming 期间 true）
+    prose.setAttribute('aria-busy', 'true');
     updateGhostPill();
-    ghost.timer = setTimeout(function () {
-      if (!ghost) return;
-      ghost.timer = null;
+    armGhostWatch(flow, reqId);
+    flow.timer = setTimeout(function () {
+      if (ghost !== flow) return;
+      flow.timer = null;
       if (!el.isConnected || paraText(el) !== base) {
         removeGhost();
-        toast('这一段的文字变了，补全已取消');
+        toast('这一段变了，续写已取消');
         return;
       }
       var span = document.createElement('span');
-      span.className = 'ghost is-streaming'; span.contentEditable = 'false';
+      span.className = 'ghost is-streaming' + (src === 'template' ? ' is-tpl' : '');
+      span.contentEditable = 'false';
+      span.dataset.source = src;
       var t = document.createElement('span'); t.className = 'ghost-text';
-      var badge = document.createElement('span'); badge.className = 'ghost-badge'; badge.textContent = '1/' + cands.length; badge.hidden = true;
+      var badge = document.createElement('span'); badge.className = 'ghost-badge';
+      badge.textContent = ghostBadgeText(src, 0, cands.length);
+      badge.hidden = true;
       span.appendChild(t); span.appendChild(badge);
-      el.appendChild(span);
-      ghost.span = span; ghost.textEl = t; ghost.badgeEl = badge; ghost.state = 'streaming';
+      insertGhostSpanAt(el, at, span);
+      flow.span = span; flow.textEl = t; flow.badgeEl = badge; flow.state = 'streaming';
       maybePlaceCaret(el);
       updateGhostPill();
-      var full = cands[0], i = 0;
-      ghost.streamTimer = setInterval(function () {
-        if (!ghost) return;
+      var full = cands[0] || '', i = 0;
+      flow.streamTimer = setInterval(function () {
+        if (ghost !== flow) { clearInterval(flow.streamTimer); flow.streamTimer = null; return; }
         i = Math.min(full.length, i + 2);
         t.textContent = full.slice(0, i);
         maybePlaceCaret(el);
         if (i >= full.length) {
-          clearInterval(ghost.streamTimer); ghost.streamTimer = null;
-          ghost.state = 'ready';
+          clearInterval(flow.streamTimer); flow.streamTimer = null;
+          flow.state = 'ready';
           span.classList.remove('is-streaming');
           badge.hidden = false;
+          clearGhostWatch(flow);
+          prose.removeAttribute('aria-busy');
           maybePlaceCaret(el);
           updateGhostPill();
+          announceGhost(src === 'template' ? '本地草稿续写好了，按 Tab 采纳' : 'AI 续写好了，按 Tab 采纳');
         }
       }, 34);
     }, 900 + Math.random() * 700);
@@ -1138,41 +1286,45 @@ import {
   function cycleGhost(dir) {
     if (!ghost || ghost.state !== 'ready') return;
     if (ghost.live) {
-      var gel = ghost.el;
+      // 「换一版」= 同一锚点重开（旧 ghost 先移除，不允许新旧并存）
+      var gel = ghost.el, ga = ghost.at;
       removeGhost();
-      startGhostFlow(gel);
+      startGhostFlow(gel, ga);
       return;
     }
     var n = ghost.candidates.length;
     ghost.idx = (ghost.idx + (dir || 1) + n) % n;
     ghost.textEl.textContent = ghost.candidates[ghost.idx];
-    ghost.badgeEl.textContent = (ghost.idx + 1) + '/' + n;
+    ghost.badgeEl.textContent = ghostBadgeText(ghost.source, ghost.idx, n);
     placeCaretBeforeGhost(ghost.el);
     updateGhostPill();
   }
   function dismissGhost() {
     if (!ghost) return;
-    var el = ghost.el;
+    var el = ghost.el, at = ghost.at;
     var wasReady = ghost.state === 'ready';
     if (isMobile()) { fabMute.el = el; fabMute.until = Date.now() + 3000; }
     removeGhost();
-    if (wasReady && el.isConnected) placeCaretEnd(el);
+    if (wasReady && el.isConnected) placeCaretAtOffset(el, at);
   }
   function acceptGhost() {
     if (!ghost || ghost.state !== 'ready') return;
     var g = ghost;
-    var el = g.el, cands = g.candidates, idx = g.idx, base = g.base;
+    var el = g.el, cand = g.candidates[g.idx], at = g.at, before = g.before;
+    if (!el.isConnected) { removeGhost(); return; }
+    syncActiveFromDom();
     pushUndo();
     removeGhost();
-    el.textContent = base + cands[idx];
+    // 只增不改：before.slice(0, at) + 候选 + before.slice(at)
+    el.textContent = applyContinuation(before, at, cand);
     el.classList.add('is-ai', 'cycling');
     setTimeout(function () { el.classList.remove('cycling'); }, 520);
-    placeCaretEnd(el);
+    placeCaretAtOffset(el, at + cand.length);
     lastAccept = null;
     syncActiveFromDom();
     syncStats();
     hideToolbar();
-    toast('已补全 · 段落标为 ✦ AI 写入', '撤销', undo);
+    toast('已接上 · 标为 ✦ AI 写入 · 再按 ⌘↵ 接着写', '撤销', undo);
   }
 
   function caretPara() {
@@ -1185,11 +1337,10 @@ import {
   prose.addEventListener('keydown', function (e) {
     if (drawer.classList.contains('open')) return;
     if (e.key === 'Tab') {
+      // Tab 只在 ghost ready 时有语义：采纳 / 换一版。无 ghost 完全放行（交还浏览器原生）。
+      if (!ghost) return;
       e.preventDefault();
-      var shift = e.shiftKey;
-      if (ghost && ghost.state === 'ready') { if (shift) cycleGhost(-1); else acceptGhost(); return; }
-      if (ghost) { toast('还在续写，稍等一下'); return; }
-      toast('还没续写呢：点段落末尾的「✦ 续写」，或按 ⌘↵');
+      if (ghost.state === 'ready') { if (e.shiftKey) cycleGhost(-1); else acceptGhost(); }
       return;
     }
     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
@@ -1225,7 +1376,8 @@ import {
   });
 
   prose.addEventListener('input', function () {
-    if (ghost && (ghost.state !== 'pending' || ghost.el === caretPara())) removeGhost();
+    // 在锚点段里打字/删字/Enter 拆段 → 静默取消（其它段输入不影响 ghost）
+    if (ghost && caretPara() === ghost.el) removeGhost();
     lastAccept = null;
     undoStack = [];
     syncActiveFromDom();
@@ -1272,13 +1424,14 @@ import {
     if (ghost) { cancelGhost(); return; }
     var el = (fabTarget && fabTarget.isConnected) ? fabTarget : caretPara();
     if (!el || !el.isConnected) { toast('先点一下要续写的那一段'); return; }
-    startGhostFlow(el);
+    startGhostFlow(el, paraText(el).length);
   });
   bindTap(dockGhost, function () {
     if (ghost) { cancelGhost(); return; }
     var el = caretPara();
     if (!el) { toast('先点一下要续写的那一段'); return; }
-    startGhostFlow(el);
+    var at = caretOffsetIn(el);
+    startGhostFlow(el, at == null ? paraText(el).length : at);
   });
   bindTap(dockKb, function () { try { prose.blur(); } catch (e) {} });
   $$('#dockReady [data-dgb]').forEach(function (b) {
@@ -1296,7 +1449,7 @@ import {
     if (ghost) { cancelGhost(); return; }
     var el = caretPara();
     if (!el) { toast('先把光标放进一段正文里'); return; }
-    startGhostFlow(el);
+    startGhostFlow(el, paraText(el).length);
   });
   ghostBar.addEventListener('mousedown', function (e) { e.preventDefault(); });
   ghostBar.addEventListener('click', function (e) {
@@ -2492,7 +2645,12 @@ import {
         if (ghost) { e.preventDefault(); return; }
         if (document.activeElement === prose) {
           var cpara = caretPara();
-          if (cpara) { e.preventDefault(); startGhostFlow(cpara); return; }
+          if (cpara) {
+            e.preventDefault();
+            var cat = caretOffsetIn(cpara);
+            startGhostFlow(cpara, cat == null ? paraText(cpara).length : cat);
+            return;
+          }
         }
       }
       return;
@@ -2571,7 +2729,7 @@ import {
   /* 视口 / 软键盘事件 */
   if (vv) {
     vv.addEventListener('resize', syncViewport);
-    vv.addEventListener('scroll', function () { if (isMobile()) updateGhostPill(); });
+    vv.addEventListener('scroll', function () { if (isMobile()) scheduleFloatingUpdate(); });
   }
   window.addEventListener('orientationchange', function () { setTimeout(syncViewport, 120); });
   window.addEventListener('focusin', function (e) {
@@ -2598,12 +2756,12 @@ import {
     if (e.target.closest('#prose')) return;
     hideToolbar();
   });
-  editorPane.addEventListener('scroll', function () { if (!selToolbar.hidden) updateToolbar(); updateGhostPill(); });
+  editorPane.addEventListener('scroll', function () { if (!selToolbar.hidden) updateToolbar(); scheduleFloatingUpdate(); });
   window.addEventListener('resize', function () {
     hideToolbar();
     if (isMobile()) { if (selTimer) { clearTimeout(selTimer); selTimer = null; } }
     syncViewport();
-    updateGhostPill();
+    scheduleFloatingUpdate();
     applyFs();
   });
 

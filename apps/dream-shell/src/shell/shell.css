@@ -282,13 +282,18 @@
   .para::selection, .para *::selection { background: var(--selection); }
 
   .ghost { color: var(--ai); pointer-events: none; user-select: none; }
+  /* 四色来源协议：模板/离线来源（本地草稿）不得用 --ai 紫，改灰 + 「本地草稿」小标 */
+  .ghost.is-tpl { color: var(--ink-faint); }
   .ghost-badge {
     display: inline-flex; align-items: center; margin-left: 6px; padding: 0 6px; border-radius: 999px;
     background: var(--ai-soft); color: var(--ai); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 10px; line-height: 18px; opacity: .95; vertical-align: 2px; letter-spacing: 0;
   }
+  .ghost.is-tpl .ghost-badge { background: var(--line-soft); color: var(--ink-faint); }
   .ghost.is-streaming .ghost-text::after { content: '▍'; margin-left: 1px; opacity: .45; animation: blink 1s steps(2) infinite; }
   .ghost-badge[hidden] { display: none; }
+  /* 读屏专用文本（视觉隐藏但仍被 aria-live 播报）：续写就绪公告 #ghostLive 用 */
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
 
   /* 段尾主动续写入口（不自动触发） */
   .ghost-pill {
