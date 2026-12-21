@@ -105,7 +105,18 @@ openssl req -x509 -newkey rsa:2048 -sha256 -days "$((YEARS * 365))" -nodes \
   || die "openssl 生成证书失败"
 
 # 打包为 p12（含私钥）
-openssl pkcs12 -export \
+#
+# 兼容性坑：OpenSSL 3.x 默认用 AES-256-CBC + PBKDF2 封装 p12，而 macOS 的
+# `security import` 只认传统 RC2/3DES 算法，会误报
+#   "SecKeychainItemImport: MAC verification failed during PKCS12 import (wrong password?)"
+# —— 口令其实是对的，是算法不兼容。因此优先用 -legacy；不支持该选项的
+# OpenSSL 1.x 本身就产出传统格式，直接走默认分支即可。
+P12_LEGACY_FLAGS=()
+if openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
+  P12_LEGACY_FLAGS=(-legacy)
+fi
+
+openssl pkcs12 -export "${P12_LEGACY_FLAGS[@]}" \
   -inkey "$TMP/cert.key" -in "$TMP/cert.crt" \
   -name "$CN" -out "$TMP/cert.p12" -passout "pass:$P12_PASS" \
   || die "openssl 导出 p12 失败"
