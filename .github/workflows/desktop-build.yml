@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Record runner architecture
         id: arch
@@ -48,16 +48,16 @@ jobs:
           echo "Runner: $(sw_vers -productName) $(sw_vers -productVersion) / ${ARCH}"
 
       - name: Setup Node 20
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "20"
           cache: npm
 
       - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           # apps/dream-shell/src-tauri 是独立 crate（非 cargo workspace）；target 目录相对该路径。
           workspaces: apps/dream-shell/src-tauri -> target
@@ -130,7 +130,7 @@ jobs:
           cat "$OUT/SHA256SUMS.txt"
 
       - name: Upload macOS artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ai-novel-studio-macos-${{ steps.arch.outputs.arch }}
           path: artifacts/
