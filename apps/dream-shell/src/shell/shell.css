@@ -1148,6 +1148,14 @@
     background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 4px;
   }
   .update-meta b { color: var(--ink-soft); font-weight: 600; }
+  /* release notes：纯文本逐行渲染（外部内容，绝不拼 HTML） */
+  .update-notes {
+    margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line);
+    max-height: 180px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-size: 11.5px; line-height: 1.75; color: var(--ink-soft);
+  }
+  .update-notes b { display: block; margin-bottom: 4px; }
+  .update-notes-line { padding-left: 2px; }
 
   .shelf-body { flex: 1; overflow: auto; padding: 26px 24px 60px; }
   /* 内层限宽 1040：1440 宽时可排 6 列 148px（7 列需 1156，故不会变 7 列） */

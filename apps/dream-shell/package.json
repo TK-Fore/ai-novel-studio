@@ -1,6 +1,6 @@
 {
   "name": "@novel/dream-shell",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "AI 小说工坊 Web 外壳（Vite）：写稿 + 梦境双模式创作工作台",

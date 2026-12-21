@@ -1,6 +1,6 @@
 {
   "name": "ai-novel-kernel",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "AI 小说工坊 · 双模式创作工作台（写稿 + 梦境）+ 故事内核与梦境编排",
@@ -26,6 +26,8 @@
     "@codemirror/view": "^6.44.3",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-http": "^2.10.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },

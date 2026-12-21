@@ -1,14 +1,29 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath, URL } from 'node:url';
+import { readFileSync } from 'node:fs';
 
 const fromRoot = (p: string): string => fileURLToPath(new URL(`../../${p}`, import.meta.url));
+
+/** 构建期版本号：apps/dream-shell/package.json 的 version，注入为 __APP_VERSION__（见 shell/app-updater.ts）。 */
+const APP_VERSION: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(fromRoot('apps/dream-shell/package.json'), 'utf8')) as {
+      version?: string;
+    };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+})();
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   // 相对基址：dist 可部署到任意子路径（如 GitHub Pages 的 /<repo>/）
   base: './',
   plugins: [react()],
+  // 只注入版本号这类非密钥常量；Vite 默认仍只暴露 VITE_ 前缀的环境变量。
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   resolve: {
     alias: {
       '@novel/contracts': fromRoot('packages/contracts/src/index.ts'),

@@ -26,6 +26,11 @@ const SELF = resolve(fileURLToPath(import.meta.url));
 const PREFIX_RULES = [
   { label: 'PREFIX:sk', re: /sk-[A-Za-z0-9]{16,}/g },
   { label: 'PREFIX:sk-ant', re: /sk-ant-[A-Za-z0-9_-]{16,}/g },
+  // minisign 私钥（签名密钥）：明文或 base64 形态都不许入库。公钥不在此列（见 PUBLIC_KEY_MARKER）。
+  {
+    label: 'PREFIX:minisign-secret',
+    re: /(?:untrusted comment: minisign (?:encrypted )?secret key|dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIGVuY3J5cHRlZCBzZWNyZXQga2V5|dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHNlY3JldCBrZXk)/g,
+  },
 ];
 
 const MAX_BYTES = 5 * 1024 * 1024; // 跳过 >5MB 文件
@@ -37,6 +42,10 @@ const ENTROPY_THRESHOLD = 4.5;
 const LOCKFILES = new Set(['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb']);
 // 含这些标记的行是依赖完整性哈希/source map，跳过熵检测。
 const HASH_LINE = /data:|sourceMappingURL|integrity|resolved|sha1-|sha256-|sha384-|sha512-|"hash"\s*:/i;
+// Tauri updater 的 minisign **公钥**：本身就是要随应用分发的公开信息（base64 形态必然触发熵规则）。
+// 只跳过「看起来确实是 minisign 公钥」的行；公钥字段里若塞了私钥 / 其它高熵串，仍会被上面两条规则拦下。
+const PUBLIC_KEY_MARKER = /dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk/;
+const isPublicKeyLine = (line) => /"pubkey"\s*:/.test(line) && PUBLIC_KEY_MARKER.test(line);
 
 function shannon(s) {
   const freq = new Map();
@@ -102,8 +111,8 @@ for (const abs of candidates) {
       if (rule.re.test(line)) findings.push(`${file}:${lineNo}\t${rule.label}`);
     }
 
-    // 高熵长串（lockfile 与哈希行跳过，避免 base64 integrity 误报）
-    if (isLock || HASH_LINE.test(line)) continue;
+    // 高熵长串（lockfile、哈希行与 minisign 公钥字段跳过，避免 base64 integrity / 公钥误报）
+    if (isLock || HASH_LINE.test(line) || isPublicKeyLine(line)) continue;
     const tokens = line.match(/[A-Za-z0-9_-]{32,256}/g) ?? [];
     for (const tok of tokens) {
       if (!/[a-z]/.test(tok) || !/[A-Z]/.test(tok) || !/[0-9]/.test(tok)) continue;

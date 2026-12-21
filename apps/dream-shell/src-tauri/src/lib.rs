@@ -166,10 +166,21 @@ fn secret_delete(provider_id: String) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
         // plugin-http：走 Rust 网络栈绕开 WebView CORS；其 fetch 支持流式响应体，
         // 前端把它作为 fetchImpl 注入 Ollama / BYOK 适配器（见 desktop-fetch.ts）。
-        .plugin(tauri_plugin_http::init())
+        .plugin(tauri_plugin_http::init());
+
+    // 自动更新（仅桌面）：updater 检查 / 下载 / 校验 minisign 签名 / 安装，process 提供 relaunch()。
+    // 公钥与 endpoints 在 tauri.conf.json 的 plugins.updater；签名校验是信任根，不可关闭。
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .plugin(tauri_plugin_updater::Builder::new().build())
+            .plugin(tauri_plugin_process::init());
+    }
+
+    builder
         .setup(|app| {
             let dir = app
                 .path()

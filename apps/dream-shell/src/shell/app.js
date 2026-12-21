@@ -17,6 +17,7 @@ import {
 import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
 import { createWorkspaceStore } from '../data/tauri-store.ts';
 import { createIdSeq, healDocumentIds } from './id-seq.ts';
+import { createUpdater, describeState } from './app-updater.ts';
 import {
   moveDocToTrash,
   restoreTrashEntry,
@@ -3156,37 +3157,92 @@ import {
   }
   function closeConfirmDlg() { if (confirmDlg) confirmDlg.hidden = true; confirmDlgCb = null; }
 
-  /* ---- 版本 / 更新（原型模拟；真实版接 GitHub Releases） ---- */
-  var APP_VERSION = '0.2.0', LATEST_VERSION = '0.3.0', hasUpdate = true;
-  function paintVersion() {
-    if (verText) verText.textContent = 'v' + APP_VERSION;
-    if (verDot) verDot.classList.toggle('is-new', hasUpdate);
-    if (sbUpdateText) sbUpdateText.textContent = hasUpdate ? '有新版本' : '检查更新';
-    if (sbVersion) sbVersion.title = hasUpdate ? ('有新版本 v' + LATEST_VERSION + '，点击更新') : ('当前 v' + APP_VERSION + '，点击检查更新');
+  /* ---- 版本 / 更新（真实自动更新：tauri-plugin-updater，见 shell/app-updater.ts） ---- */
+  var updater = createUpdater({ onChange: paintUpdate });
+  var updateView = null;
+  /** 把更新状态映射到状态条 + 弹层（updater 每次状态变化都会调过来）。 */
+  function paintUpdate(state) {
+    updateView = describeState(state);
+    if (verText) verText.textContent = updateView.versionText;
+    if (verDot) verDot.classList.toggle('is-new', updateView.dotNew);
+    if (sbUpdateText) sbUpdateText.textContent = updateView.statusText;
+    if (sbUpdate) {
+      sbUpdate.classList.toggle('is-busy', updateView.statusBusy);
+      sbUpdate.title = updateView.statusTitle;
+    }
+    if (sbVersion) sbVersion.title = updateView.statusTitle;
+    if (updateDlg && !updateDlg.hidden) renderUpdateDlg();
   }
-  function openUpdateDlg(checking) {
-    if (!updateDlg) return;
-    if (updateDlgDesc) updateDlgDesc.textContent = checking ? '正在检查更新…' : (hasUpdate ? '发现新版本 v' + LATEST_VERSION + '，建议更新以获得最新修复与功能。' : '已是最新版本，无需更新。');
+  function renderUpdateDlg() {
+    if (!updateView) return;
+    if (updateDlgDesc) updateDlgDesc.textContent = updateView.desc;
     if (updateMeta) {
       updateMeta.textContent = '';
-      [['当前版本', 'v' + APP_VERSION], ['最新版本', checking ? '检查中…' : 'v' + LATEST_VERSION], ['更新来源', 'GitHub Releases（TK-Fore/ai-novel-studio）']].forEach(function (r) {
-        updateMeta.appendChild(shelfEl('div', '', r[0] + '：' + r[1]));
+      updateView.meta.forEach(function (r) {
+        var row = shelfEl('div', '', r[0] + '：' + r[1]);
+        updateMeta.appendChild(row);
       });
+      if (updateView.notes) {
+        var notes = shelfEl('div', 'update-notes');
+        var notesTitle = shelfEl('b', '', '更新内容');
+        notes.appendChild(notesTitle);
+        // release notes 来自 GitHub（外部文本）：按纯文本逐行渲染，绝不拼 HTML。
+        updateView.notes.split(/\r?\n/).forEach(function (line) {
+          notes.appendChild(shelfEl('div', 'update-notes-line', line));
+        });
+        updateMeta.appendChild(notes);
+      }
     }
-    if (btnUpdateNow) { btnUpdateNow.textContent = hasUpdate ? '立即更新' : '好'; btnUpdateNow.disabled = !hasUpdate; }
+    if (btnUpdateNow) {
+      btnUpdateNow.textContent = updateView.primaryLabel;
+      btnUpdateNow.disabled = !updateView.primaryEnabled;
+    }
+    var later = $('#btnUpdateLater');
+    if (later) later.textContent = updateView.secondaryLabel;
+  }
+  function openUpdateDlg() {
+    if (!updateDlg) return;
+    renderUpdateDlg();
     updateDlg.hidden = false;
+    if (btnUpdateNow) { try { btnUpdateNow.focus(); } catch (e) {} }
   }
+  function closeUpdateDlg() { if (updateDlg) updateDlg.hidden = true; }
+  function paintVersion() { paintUpdate(updater.state); }
+
+  /** 状态条 / 版本号点击：检查更新（失败也会落到 error 状态，界面给出「检查失败，点此重试」）。 */
   function checkUpdate() {
-    if (sbUpdate) sbUpdate.classList.add('is-busy');
-    if (sbUpdateText) sbUpdateText.textContent = '检查中…';
-    setTimeout(function () {
-      if (sbUpdate) sbUpdate.classList.remove('is-busy');
-      paintVersion();
-      if (hasUpdate) { toast('发现新版本 v' + LATEST_VERSION); openUpdateDlg(false); }
-      else toast('已是最新版本 v' + APP_VERSION);
-    }, 900);
+    if (!updateDlg) return;
+    if (updateView && (updateView.statusBusy || updateView.primaryAction === 'none')) {
+      // 下载 / 安装中：只把弹层翻出来看进度，不重复发起
+      openUpdateDlg();
+      return;
+    }
+    openUpdateDlg();
+    Promise.resolve(updater.check()).then(function (state) {
+      if (state.kind === 'up-to-date') toast('已是最新版本');
+      else if (state.kind === 'available') toast('发现新版本 v' + state.version);
+      else if (state.kind === 'error') toast('检查更新失败，点击「重试」再试一次');
+      else if (state.kind === 'unsupported') toast('网页版不支持自动更新');
+    });
   }
-  function applyUpdate() { toast('原型提示：真实版会下载并替换应用'); if (updateDlg) updateDlg.hidden = true; }
+
+  /** 弹层主按钮：按状态决定 检查 / 安装 / 关闭（安装含下载进度与自动重启）。 */
+  function applyUpdate() {
+    var action = updateView ? updateView.primaryAction : 'close';
+    if (action === 'check') {
+      Promise.resolve(updater.check()).then(function (state) {
+        if (state.kind === 'error') toast('检查更新失败，点击「重试」再试一次');
+      });
+      return;
+    }
+    if (action === 'install') {
+      Promise.resolve(updater.install()).then(function (state) {
+        if (state.kind === 'error') toast('更新失败：' + state.message);
+      });
+      return;
+    }
+    closeUpdateDlg();
+  }
 
   /* ---- 启动：从 store 加载书单与当前书，灌进 state 镜像 ---- */
   function bootShelf() {
@@ -3298,6 +3354,8 @@ import {
   window.addEventListener('resize', closeCardMenu);
 
   initModelSettings({ onChange: updateModelIndicator });
+  // 版本号来自运行中的应用（浏览器回落构建期版本）；不阻塞首屏，失败也只是状态条显示 v0.0.0。
+  void updater.init();
   applyFs();
   updateModelIndicator();
   syncViewport();
