@@ -64,7 +64,7 @@ already_exists() {
 }
 
 if already_exists; then
-  ok "检测到已存在签名证书「$CN」，跳过生成（保持身份连续性）。"
+  ok "检测到已存在签名证书「${CN}」，跳过生成（保持身份连续性）。"
   # 若独立 keychain 已存在，确保它在搜索列表且被解锁，便于本机 codesign 使用
   if [ -f "$KEYCHAIN_PATH" ]; then
     security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH" 2>/dev/null || true

@@ -50,7 +50,7 @@ jobs:
           echo "tag/ref 解析版本 = $TAG_VERSION"
 
           if [ "$TAG_VERSION" != "$CONF_VERSION" ]; then
-            echo "::error::版本不一致：tag=$TAG_VERSION，tauri.conf.json=$CONF_VERSION。请先让二者一致再发布。"
+            echo "::error::版本不一致：tag=${TAG_VERSION}，tauri.conf.json=${CONF_VERSION}。请先让二者一致再发布。"
             exit 1
           fi
           echo "version=$CONF_VERSION" >> "$GITHUB_OUTPUT"
@@ -130,7 +130,7 @@ jobs:
           if security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "\"$SIGNING_IDENTITY\"" >/dev/null; then
             echo "签名身份导入成功：$SIGNING_IDENTITY"
           else
-            echo "::error::导入后未在 keychain 中找到身份「$SIGNING_IDENTITY」，请核对 CN 与 secret"
+            echo "::error::导入后未在 keychain 中找到身份「${SIGNING_IDENTITY}」，请核对 CN 与 secret"
             exit 1
           fi
 
@@ -162,7 +162,7 @@ jobs:
           shopt -s nullglob
           apps=("$MACOS_DIR"/*.app)
           if [ ${#apps[@]} -eq 0 ]; then
-            echo "::error::未找到 .app 产物（$MACOS_DIR）"
+            echo "::error::未找到 .app 产物（${MACOS_DIR}）"
             exit 1
           fi
           APP="${apps[0]}"
@@ -297,7 +297,7 @@ jobs:
             if [ "$IS_DRAFT" = "true" ]; then
               gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
             else
-              echo "::error::已存在同名正式 release $TAG，拒绝覆盖。请先手动处理。"
+              echo "::error::已存在同名正式 release ${TAG}，拒绝覆盖。请先手动处理。"
               exit 1
             fi
           fi
