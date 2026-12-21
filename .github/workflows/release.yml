@@ -126,6 +126,12 @@ jobs:
           # shellcheck disable=SC2086
           security list-keychains -d user -s $EXISTING "$KEYCHAIN"
 
+          # 自签名证书必须显式信任：否则 find-identity -v 报 CSSMERR_TP_NOT_TRUSTED（0 valid identities），
+          # codesign 产出的签名也不带 Authority 行（下面的 Authority 断言会失败）。
+          # 信任写进这个临时 keychain 自身的 trust settings，不需要 sudo、不触碰系统信任库。
+          security find-certificate -c "$SIGNING_IDENTITY" -p "$KEYCHAIN" > "$RUNNER_TEMP/signing-cert.pem"
+          security add-trusted-cert -d -r trustRoot -k "$KEYCHAIN" "$RUNNER_TEMP/signing-cert.pem"
+
           echo "APPLE_SIGNING_IDENTITY=$SIGNING_IDENTITY" >> "$GITHUB_ENV"
           if security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "\"$SIGNING_IDENTITY\"" >/dev/null; then
             echo "签名身份导入成功：$SIGNING_IDENTITY"
