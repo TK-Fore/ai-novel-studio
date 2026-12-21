@@ -874,10 +874,50 @@ import {
    * 模型（D2/D3）：写入点统一为 at（段内字符偏移），只增不改；
    * 单实例；来源分 model / template（模板必须灰 + 「本地草稿」）；超时链 8s 改文案 / 20s 自动停。 */
   var ghost = null, lastAccept = null;
-  var ghostPill = $('#ghostPill'), ghostPillTxt = $('#ghostPillTxt'), ghostBar = $('#ghostBar');
+  var ghostPill = $('#ghostPill'), ghostPillMain = $('#ghostPillMain'), ghostPillTxt = $('#ghostPillTxt'), ghostPillMore = $('#ghostPillMore'), ghostBar = $('#ghostBar');
+  var xMore = $('#xMore');
   var ghostLive = $('#ghostLive');
   var GHOST_SLOW_MS = 8000, GHOST_STOP_MS = 20000;
   var floatRaf = 0;
+  var pillAnchor = null;   // 当前 pill 挂着的段落（供 ▾ 菜单取锚点）
+  var xMoreOpen = false;
+
+  /* ---- ▾ 更多续写选项（.x-more）----
+   * 唯一的下拉面板：开/关、定位、Esc/点外部/滚动即关。菜单项动作在下方 xMore 的 click 里分发。 */
+  function closeXMore(refocus) {
+    if (!xMoreOpen) return;
+    xMoreOpen = false;
+    xMore.hidden = true;
+    ghostPillMore.setAttribute('aria-expanded', 'false');
+    if (refocus && ghostPillMore.isConnected && !ghostPill.hidden) { try { ghostPillMore.focus(); } catch (e) {} }
+  }
+  /* P1-2 / P1-3 的落点（先声明，供 ▾ 菜单触发；实现随对应单元补全） */
+  function startContFlow(anchorEl, n) { void anchorEl; void n; }
+  function openStylePanel(anchorEl, at) { void anchorEl; void at; }
+
+  function placeXMore() {
+    var pr = ghostPill.getBoundingClientRect();
+    var paneR = editorPane.getBoundingClientRect();
+    var w = xMore.offsetWidth || 220, h = xMore.offsetHeight || 150;
+    var bottomLimit = Math.min(paneR.bottom, window.innerHeight) - 8;
+    var left = Math.min(pr.left, window.innerWidth - w - 8);
+    if (left < paneR.left + 8) left = paneR.left + 8;
+    if (left > paneR.right - w - 8) left = Math.max(paneR.left + 8, paneR.right - w - 8);
+    var top = pr.bottom + 6;
+    if (top + h > bottomLimit) top = pr.top - h - 6;   // 下边越界翻到 pill 上方
+    if (top < paneR.top + 8) top = paneR.top + 8;
+    xMore.style.left = Math.round(left) + 'px';
+    xMore.style.top = Math.round(top) + 'px';
+  }
+  function openXMore() {
+    if (!ghostPill || ghostPill.hidden) return;
+    xMoreOpen = true;
+    xMore.hidden = false;
+    ghostPillMore.setAttribute('aria-expanded', 'true');
+    placeXMore();
+    var first = xMore.querySelector('.x-more-item:not([disabled])');
+    if (first) { try { first.focus(); } catch (e) {} }
+  }
 
   function removeGhost() {
     if (ghost) {
@@ -987,8 +1027,10 @@ import {
     return out;
   }
 
-  /** 滚动/缩放后重算 fixed 浮标（pill / bar / fab）：rAF 合并同一帧内的多次触发。 */
+  /** 滚动/缩放后重算 fixed 浮标（pill / bar / fab）：rAF 合并同一帧内的多次触发。
+   *  下拉菜单/面板贴在 fixed 元素上，滚动即失位 → 直接关掉（简单可靠）。 */
   function scheduleFloatingUpdate() {
+    if (xMoreOpen) closeXMore(false);
     if (floatRaf) return;
     floatRaf = requestAnimationFrame(function () { floatRaf = 0; updateGhostPill(); });
   }
@@ -1092,6 +1134,8 @@ import {
     var paneR = editorPane.getBoundingClientRect();
     if (ghost && ghost.state === 'ready') {
       ghostPill.hidden = true;
+      closeXMore(false);
+      pillAnchor = null;
       if (blocked || !ghost.el.isConnected) { ghostBar.hidden = true; return; }
       var gr = endRectOf(ghost.el);
       if (gr.bottom < paneR.top + 4 || gr.top > paneR.bottom - 4) { ghostBar.hidden = true; return; }
@@ -1100,24 +1144,37 @@ import {
       return;
     }
     ghostBar.hidden = true;
-    if (blocked) { ghostPill.hidden = true; return; }
+    if (blocked) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
     var anchor = null, pending = !!ghost;
     if (pending) anchor = ghost.el;
-    else {
-      if (document.activeElement !== prose) { ghostPill.hidden = true; return; }
+    else if (xMoreOpen && pillAnchor && pillAnchor.isConnected) {
+      // ▾ 菜单打开时焦点已离开正文（进了菜单），此时沿用打开前的锚点，别把 pill 收掉
+      anchor = pillAnchor;
+    } else {
+      if (document.activeElement !== prose) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
       var selNow = window.getSelection();
-      if (selNow && selNow.rangeCount && !selNow.isCollapsed) { ghostPill.hidden = true; return; }
+      if (selNow && selNow.rangeCount && !selNow.isCollapsed) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
       anchor = caretPara();
     }
-    if (!anchor || !anchor.isConnected) { ghostPill.hidden = true; return; }
-    if (!pending && paraText(anchor).trim().length < 2) { ghostPill.hidden = true; return; }
+    if (!anchor || !anchor.isConnected) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
+    if (!pending && paraText(anchor).trim().length < 2) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
     var rect = endRectOf(anchor);
-    if (rect.bottom < paneR.top + 4 || rect.top > paneR.bottom - 4) { ghostPill.hidden = true; return; }
+    if (rect.bottom < paneR.top + 4 || rect.top > paneR.bottom - 4) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
+    // ▾ 只在「非 pending 且光标在段尾」时出现；段中续写只给主按钮（连写 n 段只在段尾成立）
+    var atEnd = pending ? true : (function () {
+      var off = caretOffsetIn(anchor);
+      return off == null || off >= paraText(anchor).length;
+    })();
+    var showMore = !pending && atEnd && paraText(anchor).trim().length >= 2;
+    ghostPillMore.hidden = !showMore;
+    if (!showMore) closeXMore(false);
+    pillAnchor = anchor;
     ghostPill.classList.toggle('is-pending', pending);
-    ghostPill.setAttribute('title', pending ? '点击取消这次续写' : '让 AI 接着这一段写下去（⌘↵）');
+    ghostPillMain.setAttribute('title', pending ? '点击取消这次续写' : '让 AI 接着这一段写下去（⌘↵）');
     ghostPillTxt.textContent = pending ? (ghost && ghost.slow ? '还在写…（点一下取消）' : '正在续写…') : '续写';
     ghostPill.hidden = false;
     placeAfter(rect, ghostPill, 8);
+    if (xMoreOpen) placeXMore();
   }
 
   function placeCaretBeforeGhost(el) {
@@ -1445,11 +1502,50 @@ import {
 
   /* 主动触发入口：段尾 «✦ 续写» 与 完成后的操作条 */
   ghostPill.addEventListener('mousedown', function (e) { e.preventDefault(); });
-  ghostPill.addEventListener('click', function () {
+  ghostPillMain.addEventListener('click', function () {
+    if (xMoreOpen) { closeXMore(false); return; }
     if (ghost) { cancelGhost(); return; }
     var el = caretPara();
     if (!el) { toast('先把光标放进一段正文里'); return; }
     startGhostFlow(el, paraText(el).length);
+  });
+  /* ▾：开/关下拉。点 ▾ 不触发主按钮（两个独立 button，互不冒泡）。 */
+  ghostPillMore.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
+  ghostPillMore.addEventListener('click', function (e) {
+    e.preventDefault(); e.stopPropagation();
+    if (xMoreOpen) { closeXMore(true); return; }
+    openXMore();
+  });
+  xMore.addEventListener('mousedown', function (e) { e.preventDefault(); });
+  xMore.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-xmore]'); if (!b) return;
+    var act = b.getAttribute('data-xmore');
+    var anchorEl = pillAnchor || caretPara();
+    if (!anchorEl || !anchorEl.isConnected) { closeXMore(true); return; }
+    var at = paraText(anchorEl).length;
+    closeXMore(false);
+    if (act === 'cont2' || act === 'cont3') {
+      var n = act === 'cont3' ? 3 : 2;
+      removeGhost();
+      startContFlow(anchorEl, n);
+      return;
+    }
+    if (act === 'style') { openStylePanel(anchorEl, at); return; }
+  });
+  /* 点外部（pointerdown）/ Esc / 滚动 / resize → 关下拉 */
+  document.addEventListener('pointerdown', function (e) {
+    if (!xMoreOpen) return;
+    if (xMore.contains(e.target) || ghostPillMore.contains(e.target)) return;
+    closeXMore(false);
+  }, true);
+  xMore.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeXMore(true); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    var items = $$('.x-more-item', xMore).filter(function (it) { return !it.disabled; });
+    var i = items.indexOf(document.activeElement);
+    e.preventDefault();
+    var next = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    if (next) next.focus();
   });
   ghostBar.addEventListener('mousedown', function (e) { e.preventDefault(); });
   ghostBar.addEventListener('click', function (e) {
@@ -2608,6 +2704,7 @@ import {
     var mod = e.metaKey || e.ctrlKey;
 
     if (e.key === 'Escape') {
+      if (xMoreOpen) { closeXMore(true); return; }
       if (!actionSheet.hidden) { hideSheet(); return; }
       if (!trashModal.hidden) { closeTrash(); return; }
       if (logModal && !logModal.hidden) { closeLog(); return; }

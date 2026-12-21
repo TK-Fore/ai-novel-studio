@@ -267,14 +267,24 @@
   <button type="button" class="sel-close" id="selClose" aria-label="取消选中">×</button>
 </div>
 
-<!-- 段尾主动续写入口（不自动触发） -->
-<button type="button" class="ghost-pill" id="ghostPill" hidden title="让 AI 接着这一段写下去（⌘↵）">
-  <span class="gp-ico" aria-hidden="true">✦</span><span class="gp-txt" id="ghostPillTxt">续写</span>
-</button>
+<!-- 段尾主动续写入口（不自动触发）；同一胶囊内右侧 ▾ = 更多续写选项（仅桌面、仅段尾） -->
+<span class="ghost-pill" id="ghostPill" hidden>
+  <button type="button" class="gp-main" id="ghostPillMain" title="让 AI 接着这一段写下去（⌘↵）">
+    <span class="gp-ico" aria-hidden="true">✦</span><span class="gp-txt" id="ghostPillTxt">续写</span>
+  </button>
+  <button type="button" class="gp-more" id="ghostPillMore" aria-haspopup="menu" aria-expanded="false" aria-label="更多续写选项">▾</button>
+</span>
 <div class="ghost-bar" id="ghostBar" hidden role="group" aria-label="补全操作">
   <button type="button" class="gb-btn gb-primary" data-gb="accept">采纳 <kbd>Tab</kbd></button>
   <button type="button" class="gb-btn" data-gb="cycle">换一版 <kbd>⇧Tab</kbd></button>
   <button type="button" class="gb-btn" data-gb="dismiss">忽略 <kbd>Esc</kbd></button>
+</div>
+<!-- 更多续写选项下拉（唯一：连写 2/3 段、换个写法…） -->
+<div class="x-more" id="xMore" hidden role="menu" aria-label="更多续写选项">
+  <button type="button" class="x-more-item" role="menuitem" data-xmore="cont2">连写 2 段</button>
+  <button type="button" class="x-more-item" role="menuitem" data-xmore="cont3">连写 3 段</button>
+  <div class="x-more-sep" role="separator"></div>
+  <button type="button" class="x-more-item" role="menuitem" data-xmore="style">换个写法…</button>
 </div>
 
 <!-- ============ 梦境（= 抉择模式） ============ -->
