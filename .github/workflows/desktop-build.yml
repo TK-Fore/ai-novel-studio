@@ -68,8 +68,11 @@ jobs:
         run: npm ci
 
       # ---- 主路径：.app 必成功 ----
+      # 主配置 bundle.createUpdaterArtifacts=true 且 updater 配了 pubkey，Tauri 会在任何 build 结尾
+      # 生成 updater 产物并要求 TAURI_SIGNING_PRIVATE_KEY——本工作流是 unsigned 快照构建，没有该私钥，
+      # 所以用 --config 临时关掉 updater 产物；正式的签名+updater 产物由 release.yml（tag 触发）产出。
       - name: Build app bundle (.app, unsigned)
-        run: npm run build:app -- --bundles app
+        run: npm run build:app -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       # 必须在 DMG 步骤之前归档 .app：`--bundles dmg` 打包完成后会清理 bundle/macos 下的 .app。
       - name: Archive .app bundle
@@ -94,7 +97,7 @@ jobs:
       - name: Build DMG (best-effort, Finder automation may be unavailable on CI)
         id: dmg
         continue-on-error: true
-        run: npm run build:app -- --bundles dmg
+        run: npm run build:app -- --bundles dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       # 上传前扫描构建产物与跟踪文件（scripts/scan-secrets.mjs，与 ci.yml 同命令）；命中即失败。
       - name: Run secret scan on build artifacts
