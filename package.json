@@ -16,6 +16,8 @@
     "demo": "tsx apps/debug-shell/src/main.ts",
     "dream": "tsx apps/dream-shell/src/demo.ts",
     "dev:dream": "vite --config apps/dream-shell/vite.config.ts",
+    "dev:dream:lan": "vite --config apps/dream-shell/vite.config.ts --host 0.0.0.0",
+    "preview:dream": "vite preview --config apps/dream-shell/vite.config.ts",
     "build:dream": "vite build --config apps/dream-shell/vite.config.ts",
     "dev:app": "tauri dev --config apps/dream-shell/src-tauri/tauri.conf.json",
     "build:app": "tauri build --config apps/dream-shell/src-tauri/tauri.conf.json"

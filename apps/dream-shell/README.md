@@ -8,15 +8,24 @@ AI 小说工坊的 Web 外壳：**写稿**（一段一行）+ **梦境（抉择�
 ## 开发
 
 ```bash
-npm run dev:dream      # http://127.0.0.1:5173
+npm run dev:dream      # http://127.0.0.1:5173（热更新；底部「开发预览」条可切 PC / 手机 390×844 / 平板 820×1180）
+npm run dev:dream:lan  # 监听 0.0.0.0，手机/平板用局域网 IP 真机预览
+npm run preview:dream  # 预览生产构建（先 build:dream，http://127.0.0.1:4173）
 npm run build:dream    # 产物在 apps/dream-shell/dist（相对路径资源，可部署到任意子路径）
 ```
+
+### 开发预览条（仅 dev 模式）
+
+- 手机 / 平板模式 = 同源 iframe 按 390×844 / 820×1180 真实视口启动应用，CSS 媒体查询按该宽度生效；设备存 `sessionStorage['ai-novel-studio:dev-preview:device']`，浮条收起状态存 `...:dev-preview:collapsed`。
+- 只给框内 `<html>` 设 `--tap: 44px` 近似触摸目标；`(pointer: coarse)` / `(hover: none)` 无法伪造，真机触控请用 `dev:dream:lan`。
+- `src/shell/dev-preview.ts` 只在 `import.meta.env.DEV` 下由 `main.js` 动态载入，生产构建被摇掉；单测见 `src/__tests__/dev-preview.test.ts`。
 
 ## 目录
 
 | 路径 | 说明 |
 |---|---|
 | `src/shell/shell.css` | 双主题语义 token、四档断点与全部组件样式 |
+| `src/shell/dev-preview.ts` | 仅 dev 的设备预览（底部切换条 + 手机/平板同源 iframe 外框），生产构建不包含 |
 | `src/shell/app.js` | 编辑器、主动续写（ghost）、工具条、梦境暂存稿、导出、字号调节、移动端壳层、本地持久化 |
 | `src/shell/model-settings.ts` | 设置里的「当前模型 / 模型提供商」：聚合模型下拉、提供商表单、密钥（桌面端系统钥匙串 / 网页端会话内存）、真实模型适配器 |
 | `src/document/` | 段落行模型与软折行工具（纯函数，带单测） |
@@ -61,7 +70,7 @@ npm run build:dream    # 产物在 apps/dream-shell/dist（相对路径资源，
 ```bash
 npm run typecheck               # TS 类型检查（根 + Shell 独立 tsconfig）
 npm run build                   # tsc 构建
-npm test                        # 全部单测（317）
+npm test                        # 全部单测（470）
 npm run dream                   # 梦境无 key 完整一轮
 npm run build:dream             # 浏览器外壳生产构建
 node scripts/scan-secrets.mjs   # 构建产物与跟踪文件密钥扫描

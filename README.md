@@ -65,7 +65,7 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 
 **工程**
 
-- TypeScript 严格模式类型检查、27 个测试文件 / 432 条用例、Rust `cargo test` 23 条（CI 独立 job）、Vite 生产构建、密钥扫描门禁（CI 与桌面打包上传前）
+- TypeScript 严格模式类型检查、30 个测试文件 / 470 条用例、Rust `cargo test` 23 条（CI 独立 job）、Vite 生产构建、密钥扫描门禁（CI 与桌面打包上传前）
 - `packages/kernel`：H1–H7 硬约束故事内核；`packages/dream-core`：提案编排与四通道模型适配器（OpenAI Chat Completions / Anthropic Messages / Google Gemini / 本机 Ollama）
 
 ## 本地运行
@@ -75,11 +75,25 @@ v0.1 把此前反复打磨的全交互设计稿落成了可构建、可运行、
 ```bash
 npm install
 
-npm run dev:dream      # 网页开发：http://127.0.0.1:5173
+npm run dev:dream      # 网页开发：http://127.0.0.1:5173（热更新 + 底部「开发预览」设备切换条）
+npm run dev:dream:lan  # 同上，监听 0.0.0.0：手机/平板用局域网 IP 真机预览（终端打印 Network 地址）
+npm run preview:dream  # 预览生产构建 → http://127.0.0.1:4173（需先 build:dream；无开发预览条）
 npm run build:dream    # 网页生产构建 → apps/dream-shell/dist
 npm run typecheck      # 类型检查
-npm test               # 432 条用例
+npm test               # 470 条用例
 ```
+
+### 开发预览（仅 dev 模式，不进打包产物）
+
+日常打磨交互只跑 `npm run dev:dream`，不用反复打包：
+
+- **PC 模式**：页面底部（状态条上方）有一条「开发预览」浮条：`PC` / `手机 390×844` / `平板 820×1180` / `收起`。可收起成 `◐` 小圆钮，刷新后保持（`sessionStorage['ai-novel-studio:dev-preview:collapsed']`）。
+- **手机 / 平板模式**：页面切成一个设备外框，应用本体在**同源 iframe** 里以 390×844 或 820×1180 的真实视口启动 → CSS 媒体查询（767 / 1023 / 1239 断点）按该宽度真实生效，不是把桌面布局挤窄。窗口放不下时设备框会等比缩放适配（最小 0.25）；`刷新框内` 只重载 iframe。当前设备存于 `sessionStorage['ai-novel-studio:dev-preview:device']`（`pc` | `phone` | `tablet`）。
+- **边界**：`(pointer: coarse)` / `(hover: none)` 无法在桌面浏览器里伪造，只给框内 `<html>` 设了 `--tap: 44px` 近似触摸目标；真正的触控/悬停手感请用 `npm run dev:dream:lan` 在真机打开，或 Chrome DevTools 设备模式。`npm run dev:app`（Tauri 桌面窗口）不挂浮条（窗口最小宽度 980）。
+- **打包不受影响**：`dev-preview` 模块只在 `import.meta.env.DEV` 时被 `main.js` 动态 `import()`；`build:dream` / `build:app` / Release 产物里经 rollup 常量折叠 + 死代码消除后**完全不包含**它（`dist/assets/*.js` 搜不到 `dev-preview` / `dp-pill`）。
+- **数据口径**：浏览器 dev 模式读写的是浏览器 `localStorage['ai-novel-studio:workspace']`，与桌面 App 的 SQLite 库不互通；要看桌面真实数据用 `npm run dev:app`。
+
+建议节奏：功能与交互迭代全部在 `dev:dream` / `dev:dream:lan`（必要时 `dev:app`）完成；一个比较大的迭代收尾或要发给别人试用时，再 `npm run build:dream` 或打 `v*` 标签走 Release。
 
 桌面 App（Tauri 2，需 Rust 工具链；首次编译较久）：
 

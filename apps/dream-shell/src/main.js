@@ -26,6 +26,13 @@ if (typeof window !== 'undefined') {
 }
 
 async function boot() {
+  // 开发模式设备预览（PC / 手机 / 平板）：仅 import.meta.env.DEV 时存在，生产构建整块被摇掉。
+  // 返回 'host' 表示当前是「设备外框」页：应用本体只在框内 iframe 里启动，这里直接 return。
+  if (import.meta.env.DEV) {
+    const { initDevPreview } = await import('./shell/dev-preview.ts');
+    if (initDevPreview() === 'host') return;
+  }
+
   const tauri =
     typeof window !== 'undefined' &&
     typeof window.__TAURI_INTERNALS__ !== 'undefined';
