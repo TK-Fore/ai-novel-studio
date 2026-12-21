@@ -21,6 +21,15 @@ test-results/
 apps/dream-shell/src-tauri/target/
 apps/dream-shell/src-tauri/gen/
 
+# 签名/更新密钥材料：绝不入库
+*.key
+*.key.pub
+*.p12
+*.p12.base64
+apps/dream-shell/src-tauri/*.key
+# 证书脚本的导出目录（含私钥）
+build/macos-signing/
+
 # 技术方案 / 原型设计讨论 / 独立复核报告：不随代码仓库提交
 # 这类讨论性产物统一放在工作区根目录（非 git 仓库），代码仓库只留代码、测试、配置与 README
 docs/
