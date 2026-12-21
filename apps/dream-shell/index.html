@@ -32,6 +32,20 @@
     <span class="sub">创作台</span>
     <span class="proto-chip" title="v0.1 初版">v0.1</span>
   </div>
+  <button type="button" class="shelf-btn" id="btnShelf" title="返回书架（看全部作品）" aria-label="书架">
+    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="9.5" y="4" width="5" height="16" rx="1"/><path d="M16.5 5.2l4 1-3.2 12.6-4-1z"/></svg>
+    <span class="lbl">书架</span>
+  </button>
+  <div class="book-slot">
+    <button type="button" class="book-pick" id="btnBookPick" aria-haspopup="listbox" aria-expanded="false" title="切换作品（也可直接去书架）">
+      <span class="nm" id="bookPickName">未命名作品</span>
+      <span class="caret" aria-hidden="true">▾</span>
+    </button>
+    <div class="picker" id="pickerMenu" hidden>
+      <div class="picker-list" id="pickerList" role="listbox" aria-label="作品列表"></div>
+      <div class="picker-foot"><button type="button" id="pickerMore">书架…（看全部作品）</button></div>
+    </div>
+  </div>
   <button type="button" class="m-title" id="mTitle" aria-label="当前章节，点击改标题">第 1 章 雨夜</button>
   <div class="top-right">
     <button type="button" class="top-btn" id="btnExport">导出 <kbd>⌘E</kbd></button>
@@ -43,6 +57,124 @@
   <button type="button" class="icon-btn m-only" id="mDreamBtn" aria-label="进入梦境">✦</button>
   <button type="button" class="icon-btn m-only" id="mMoreBtn" aria-label="更多">⋯</button>
 </header>
+
+<!-- ============ 书架层（与工作台互斥显示） ============ -->
+<section class="shelf-layer" id="shelfLayer" aria-label="书架" aria-hidden="true">
+  <div class="shelf-header">
+    <div class="shelf-header-inner">
+      <div class="shelf-heading">我的作品<strong id="shelfCount">共 0 本</strong></div>
+      <div class="shelf-toolbar">
+        <div class="seg" id="shelfViewSeg" role="group" aria-label="书架视图">
+          <button type="button" data-view="grid" aria-pressed="true">卡片</button>
+          <button type="button" data-view="list" aria-pressed="false">列表</button>
+        </div>
+        <select class="shelf-sort" id="shelfSort" aria-label="排序方式">
+          <option value="updated">最近编辑</option>
+          <option value="name">书名</option>
+          <option value="words">字数</option>
+        </select>
+        <button type="button" class="shelf-trash" id="btnShelfTrash" aria-haspopup="dialog" title="回收站：已删除的作品可恢复">
+          <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-t"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
+          回收站<span class="trash-badge" id="shelfTrashCount">0</span>
+        </button>
+        <button type="button" class="shelf-new" id="btnNewBook">＋ 新建作品</button>
+      </div>
+    </div>
+  </div>
+  <div class="shelf-body">
+    <div class="shelf-inner">
+      <div class="shelf-empty" id="shelfEmpty" hidden>
+        <div class="shelf-empty-art" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
+        <h2>书架还空着</h2>
+        <p>写下第一本作品的第一章。所有内容都存在本机，随时回来续写。</p>
+        <div class="shelf-empty-acts">
+          <button type="button" class="shelf-new" id="btnNewBookEmpty">新建第一本作品</button>
+        </div>
+      </div>
+      <div class="shelf-grid" id="shelfGrid"></div>
+      <div class="shelf-list" id="shelfList" hidden></div>
+    </div>
+  </div>
+  <footer class="statusbar shelf-statusbar" aria-label="书架状态条">
+    <div class="sb-group">
+      <span class="sb-item" id="sbShelfStats">0 本 · 0 章 · 0 字</span>
+      <span class="sb-item sb-saved" title="所有作品自动保存在本机"><i class="sb-dot"></i>已自动保存</span>
+    </div>
+    <div class="sb-group">
+      <span class="sb-item" id="sbShelfTrashMeta">回收站 0 本</span>
+      <button type="button" class="sb-item" id="sbVersion" title="检查新版本">
+        <i class="ver-dot" id="verDot"></i><span id="verText">v0.2.0</span>
+      </button>
+      <button type="button" class="sb-item" id="sbUpdate" title="检查更新">
+        <span id="sbUpdateText">检查更新</span>
+      </button>
+    </div>
+  </footer>
+</section>
+
+<div class="card-menu" id="cardMenu" hidden role="menu" aria-label="作品操作">
+  <button type="button" data-act="rename" role="menuitem">✎ 重命名</button>
+  <button type="button" data-act="pin" role="menuitem" id="cardMenuPin">☆ 固定置顶</button>
+  <button type="button" data-act="delete" class="is-danger" role="menuitem">✕ 删除</button>
+</div>
+
+<div class="dlg" id="trashDlg" hidden role="dialog" aria-modal="true" aria-labelledby="trashDlgTitle">
+  <div class="dlg-backdrop" data-dlg="trash"></div>
+  <div class="dlg-panel dlg-wide">
+    <div class="dlg-head-row">
+      <h2 id="trashDlgTitle">回收站</h2>
+      <button type="button" class="icon-btn" id="trashDlgClose" aria-label="关闭回收站">×</button>
+    </div>
+    <p id="trashDlgDesc" class="dlg-desc">删除的作品会先放在这里，可随时恢复或彻底删除。</p>
+    <ul class="trash-list" id="shelfTrashList"></ul>
+    <p class="trash-empty" id="shelfTrashEmpty" hidden>回收站是空的。</p>
+    <div class="dlg-acts trash-acts">
+      <button type="button" class="btn-ghost" id="btnTrashEmptyAll">清空回收站</button>
+      <button type="button" class="btn-ghost" id="btnTrashDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="updateDlg" hidden role="dialog" aria-modal="true" aria-labelledby="updateDlgTitle">
+  <div class="dlg-backdrop" data-dlg="update"></div>
+  <div class="dlg-panel">
+    <div class="dlg-head-row">
+      <h2 id="updateDlgTitle">软件更新</h2>
+      <button type="button" class="icon-btn" id="updateDlgClose" aria-label="关闭">×</button>
+    </div>
+    <p id="updateDlgDesc" class="dlg-desc"></p>
+    <div class="update-meta" id="updateMeta"></div>
+    <div class="dlg-acts">
+      <button type="button" class="btn-ghost" id="btnUpdateLater">稍后</button>
+      <button type="button" class="btn-primary" id="btnUpdateNow">立即更新</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="inputDlg" hidden role="dialog" aria-modal="true" aria-labelledby="inputDlgTitle">
+  <div class="dlg-backdrop" data-dlg="input"></div>
+  <div class="dlg-panel">
+    <h2 id="inputDlgTitle">重命名</h2>
+    <p id="inputDlgDesc"></p>
+    <input type="text" class="dlg-field" id="inputDlgField" aria-label="输入内容" autocomplete="off" spellcheck="false">
+    <div class="dlg-acts">
+      <button type="button" class="btn-ghost" data-dlg="input">取消</button>
+      <button type="button" class="btn" id="inputDlgOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="dlg" id="confirmDlg" hidden role="dialog" aria-modal="true" aria-labelledby="confirmDlgTitle">
+  <div class="dlg-backdrop" data-dlg="confirm"></div>
+  <div class="dlg-panel">
+    <h2 id="confirmDlgTitle">确认</h2>
+    <p id="confirmDlgDesc"></p>
+    <div class="dlg-acts">
+      <button type="button" class="btn-ghost" data-dlg="confirm">取消</button>
+      <button type="button" class="btn" id="confirmDlgOk">确定</button>
+    </div>
+  </div>
+</div>
 
 <main class="workbench" id="workbench">
   <aside class="sidebar" aria-label="作品文件树">
