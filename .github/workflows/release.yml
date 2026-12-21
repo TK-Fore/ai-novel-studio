@@ -134,7 +134,9 @@ jobs:
             exit 1
           fi
 
-      # ── 构建（app + updater 产物）：走 tauri.conf.json 的 targets=all（含 app+dmg+updater）──
+      # ── 构建（app + updater 产物）：只出 app bundle。createUpdaterArtifacts=true 会顺带产出
+      #    .app.tar.gz + .sig；不要用 targets=all，否则 DMG（本工作流视为可选、且 macOS 上易失败）
+      #    会进入关键路径，DMG 失败会连同整条发布一起失败。 ──
       - name: Build app with signature + updater artifacts
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -145,7 +147,7 @@ jobs:
             echo "::error::缺少 secret TAURI_SIGNING_PRIVATE_KEY（updater 签名私钥）"
             exit 1
           fi
-          npm run build:app
+          npm run build:app -- --bundles app
 
       # ── 关键顺序：任何 DMG 打包都会清理 bundle/macos 下的 .app。必须在 DMG 之前归档并校验 app+updater 产物 ──
       - name: Archive .app + updater artifacts, verify signature (before DMG cleanup)
@@ -199,10 +201,12 @@ jobs:
           echo "tarball=$(basename "$TARBALL")" >> "$GITHUB_OUTPUT"
 
       # ── DMG（可选；失败不阻断发布，app.tar.gz 已归档）──
+      # 关掉 updater 产物：这一步没有也不该依赖 TAURI_SIGNING_PRIVATE_KEY，否则必然在签名环节失败；
+      # 签名身份经 GITHUB_ENV 的 APPLE_SIGNING_IDENTITY 继承，DMG 内的 .app 仍用同一张证书签名。
       - name: Build DMG (best-effort)
         id: dmg
         continue-on-error: true
-        run: npm run build:app -- --bundles dmg
+        run: npm run build:app -- --bundles dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
       - name: Collect DMG
         id: collect
