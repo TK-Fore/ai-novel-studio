@@ -1,0 +1,17 @@
+# 本应用其余 Tauri 命令的显式放行。
+# Tauri 2 默认允许所有 app 命令；一旦引入 app ACL（本目录中的任意权限文件），
+# 未出现在任何 capability allow 列表中的 app 命令会在编译期被剔除并在运行期被拒绝。
+# 依据：https://v2.tauri.app/security/capabilities/
+
+[[permission]]
+identifier = "allow-app-commands"
+description = "允许工作区、提供商配置、模型选择与遗留数据迁移命令；不含钥匙串命令。"
+commands.allow = [
+  "workspace_load",
+  "workspace_save",
+  "providers_list",
+  "providers_save",
+  "selection_get",
+  "selection_set",
+  "legacy_import",
+]

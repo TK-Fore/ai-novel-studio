@@ -1,10 +1,15 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口最小权限：核心 API + 受作用域约束的 HTTP（本机 Ollama 与外部 BYOK 模型 API）",
+  "description": "主窗口最小权限：核心 API + 受作用域约束的 HTTP（本机 Ollama 与外部 BYOK 模型 API）+ 显式 app 命令（含四个系统钥匙串命令）",
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "allow-app-commands",
+    "allow-secret-set",
+    "allow-secret-get",
+    "allow-secret-has",
+    "allow-secret-delete",
     {
       "identifier": "http:default",
       "allow": [
