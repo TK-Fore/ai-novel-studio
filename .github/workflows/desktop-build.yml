@@ -1,8 +1,9 @@
 name: Desktop Build
 
-# 桌面端（Tauri 2 / macOS）未签名测试构建。
-# 产出：.app（zip）+ 可选 .dmg + SHA256SUMS，经 artifact 供内部测试下载。
-# 不做代码签名 / 公证 / GitHub Release；签名与公证需 Apple Developer 账号与证书，当前暂缓（见 README「当前边界」）。
+# 桌面端（Tauri 2 / macOS）未签名测试构建（分支 push 触发）。
+# 产出：.app（zip）+ 可选 .dmg + SHA256SUMS，经 artifact 供内部测试下载；不做发布。
+# 正式签名发布走 release.yml（tag v* 触发，自签名证书 + updater 产物 + GitHub Release）。
+# 注：自签名证书（scripts/macos-signing-cert.sh 生成）不需要 Apple Developer 账号；Apple 公证仍暂缓。
 
 on:
   workflow_dispatch:

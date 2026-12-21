@@ -1,0 +1,333 @@
+name: Release
+
+# tag（v*）触发的**签名发布**流水线：构建 macOS app（自签名证书）+ updater 产物（minisign），
+# 生成 latest.json 清单并发布 GitHub Release。与 desktop-build.yml（分支 push 的未签名测试构建）互补。
+#
+# 安全规范（与 desktop-build.yml 一致）：所有第三方 action 均 pin 到 40 位 commit SHA，禁止 @vN 浮动引用。
+# 不引用任何长期密钥明文；签名材料全部来自 GitHub Secrets，导入临时 keychain 后即用即弃。
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# 建 Release 需要写权限；其余最小化。
+permissions:
+  contents: write
+
+env:
+  DEEPSEEK_API_KEY: ""
+
+# 同一 tag 的发布只保留最新一次；发布动作不做并发取消（避免 draft 残留），故仅置组不取消。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-macos:
+    name: macOS signed release (arm64)
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Resolve version (tag ↔ tauri.conf.json 一致性)
+        id: ver
+        run: |
+          set -euo pipefail
+          CONF="apps/dream-shell/src-tauri/tauri.conf.json"
+          CONF_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$CONF")"
+          echo "tauri.conf.json version = $CONF_VERSION"
+
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+          else
+            TAG_VERSION="$CONF_VERSION"
+            echo "::warning::非 tag 触发（workflow_dispatch），使用 tauri.conf.json 版本 $TAG_VERSION 作为发布版本"
+          fi
+          echo "tag/ref 解析版本 = $TAG_VERSION"
+
+          if [ "$TAG_VERSION" != "$CONF_VERSION" ]; then
+            echo "::error::版本不一致：tag=$TAG_VERSION，tauri.conf.json=$CONF_VERSION。请先让二者一致再发布。"
+            exit 1
+          fi
+          echo "version=$CONF_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=v$CONF_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Verify updater config present in tauri.conf.json
+        run: |
+          set -euo pipefail
+          CONF="apps/dream-shell/src-tauri/tauri.conf.json"
+          python3 - "$CONF" <<'PY'
+          import json, sys
+          cfg = json.load(open(sys.argv[1]))
+          problems = []
+          if cfg.get("bundle", {}).get("createUpdaterArtifacts") not in (True, "v1Compatible"):
+              problems.append("bundle.createUpdaterArtifacts 未设为 true（updater 产物不会生成）")
+          pubkey = (cfg.get("plugins", {}).get("updater", {}) or {}).get("pubkey", "")
+          if not pubkey:
+              problems.append("plugins.updater.pubkey 缺失（自动更新无法校验签名）")
+          if problems:
+              for p in problems:
+                  print("::error:: - " + p)
+              sys.exit(1)
+          print("updater 配置就绪：createUpdaterArtifacts + pubkey 均存在")
+          PY
+
+      - name: Setup Node 20
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: apps/dream-shell/src-tauri -> target
+          key: ${{ runner.os }}-release-arm64
+
+      - name: Install dependencies
+        run: npm ci
+
+      # ── 代码签名证书导入（自签名，非 Apple 公证）──────────────────────────────
+      - name: Import self-signed code signing certificate
+        env:
+          CERT_P12_BASE64: ${{ secrets.APPLE_SIGNING_CERT_P12_BASE64 }}
+          CERT_P12_PASSWORD: ${{ secrets.APPLE_SIGNING_CERT_P12_PASSWORD }}
+          SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY || secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CERT_P12_BASE64:-}" ]; then
+            echo "::error::缺少 secret APPLE_SIGNING_CERT_P12_BASE64（运行 scripts/macos-signing-cert.sh 生成后配置）"
+            exit 1
+          fi
+          if [ -z "${SIGNING_IDENTITY:-}" ]; then
+            echo "::error::缺少 APPLE_SIGNING_IDENTITY（证书 CN，见脚本输出）"
+            exit 1
+          fi
+
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 16)"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+          printf '%s' "$CERT_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" \
+            -P "${CERT_P12_PASSWORD:-}" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN"
+
+          EXISTING="$(security list-keychains -d user | sed -e 's/^[[:space:]]*//' -e 's/"//g' | tr '\n' ' ')"
+          # shellcheck disable=SC2086
+          security list-keychains -d user -s $EXISTING "$KEYCHAIN"
+
+          echo "APPLE_SIGNING_IDENTITY=$SIGNING_IDENTITY" >> "$GITHUB_ENV"
+          if security find-identity -v -p codesigning "$KEYCHAIN" | grep -F "\"$SIGNING_IDENTITY\"" >/dev/null; then
+            echo "签名身份导入成功：$SIGNING_IDENTITY"
+          else
+            echo "::error::导入后未在 keychain 中找到身份「$SIGNING_IDENTITY」，请核对 CN 与 secret"
+            exit 1
+          fi
+
+      # ── 构建（app + updater 产物）：走 tauri.conf.json 的 targets=all（含 app+dmg+updater）──
+      - name: Build app with signature + updater artifacts
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            echo "::error::缺少 secret TAURI_SIGNING_PRIVATE_KEY（updater 签名私钥）"
+            exit 1
+          fi
+          npm run build:app
+
+      # ── 关键顺序：任何 DMG 打包都会清理 bundle/macos 下的 .app。必须在 DMG 之前归档并校验 app+updater 产物 ──
+      - name: Archive .app + updater artifacts, verify signature (before DMG cleanup)
+        id: archive
+        run: |
+          set -euo pipefail
+          ARCH="$(uname -m)"
+          MACOS_DIR="apps/dream-shell/src-tauri/target/release/bundle/macos"
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          mkdir -p "$OUT"
+
+          shopt -s nullglob
+          apps=("$MACOS_DIR"/*.app)
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "::error::未找到 .app 产物（$MACOS_DIR）"
+            exit 1
+          fi
+          APP="${apps[0]}"
+          echo "APP=$APP"
+
+          # ① 代码签名断言（此时 .app 仍在，必须在 DMG 清理前做）
+          codesign -dv --verbose=4 "$APP" 2>&1 | tee "$RUNNER_TEMP/codesign.txt" || true
+          if grep -q "Signature=adhoc" "$RUNNER_TEMP/codesign.txt"; then
+            echo "::error::产物是 ad-hoc 签名，自签名证书未生效（APPLE_SIGNING_IDENTITY 与证书 CN 不匹配？）"
+            exit 1
+          fi
+          if ! grep -qF "Authority=${APPLE_SIGNING_IDENTITY}" "$RUNNER_TEMP/codesign.txt"; then
+            echo "::error::codesign Authority 未包含预期身份「${APPLE_SIGNING_IDENTITY}」；实际输出见上。"
+            exit 1
+          fi
+
+          # ② 归档 .app（人工核验用）
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/AI-novel-studio.app.zip"
+
+          # ③ updater 产物：.app.tar.gz + .sig 必须存在且非空
+          tarballs=("$MACOS_DIR"/*.app.tar.gz)
+          if [ ${#tarballs[@]} -eq 0 ]; then
+            echo "::error::未找到 updater 产物 *.app.tar.gz（确认 createUpdaterArtifacts=true 且 TAURI_SIGNING_PRIVATE_KEY 已设）"
+            exit 1
+          fi
+          TARBALL="${tarballs[0]}"
+          [ -s "${TARBALL}.sig" ] || { echo "::error::缺少或空的签名文件 ${TARBALL}.sig"; exit 1; }
+          tar -tzf "$TARBALL" >/dev/null || { echo "::error::$TARBALL 无法被 tar 读取"; exit 1; }
+          TOP="$(tar -tzf "$TARBALL" | head -1)"
+          [ -n "$TOP" ] || { echo "::error::$TARBALL 顶层目录为空"; exit 1; }
+          echo "tarball top entry: $TOP"
+
+          cp "$TARBALL" "$OUT/"
+          cp "${TARBALL}.sig" "$OUT/"
+          echo "arch=$ARCH" >> "$GITHUB_OUTPUT"
+          echo "tarball=$(basename "$TARBALL")" >> "$GITHUB_OUTPUT"
+
+      # ── DMG（可选；失败不阻断发布，app.tar.gz 已归档）──
+      - name: Build DMG (best-effort)
+        id: dmg
+        continue-on-error: true
+        run: npm run build:app -- --bundles dmg
+
+      - name: Collect DMG
+        id: collect
+        run: |
+          set -euo pipefail
+          DMG_DIR="apps/dream-shell/src-tauri/target/release/bundle/dmg"
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          dmg_found=0
+          shopt -s nullglob
+          dmgs=("$DMG_DIR"/*.dmg)
+          if [ ${#dmgs[@]} -gt 0 ]; then
+            cp "${dmgs[0]}" "$OUT/"
+            dmg_found=1
+            echo "DMG=${dmgs[0]}"
+          else
+            echo "::warning::未生成 DMG（不阻断发布；仍发布 app.tar.gz 供自动更新）"
+          fi
+          echo "dmg_found=$dmg_found" >> "$GITHUB_OUTPUT"
+
+      - name: Generate latest.json
+        id: latest
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          VERSION="${{ steps.ver.outputs.version }}"
+          TAG="${{ steps.ver.outputs.tag }}"
+          REPO="${GITHUB_REPOSITORY}"
+          ARCH="${{ steps.archive.outputs.arch }}"
+          TARBALL_BASENAME="${{ steps.archive.outputs.tarball }}"
+          SIG_BASENAME="${TARBALL_BASENAME}.sig"
+
+          ENCODED="$(python3 -c 'import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1]))' "$TARBALL_BASENAME")"
+          URL="https://github.com/${REPO}/releases/download/${TAG}/${ENCODED}"
+
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          { echo "AI 小说工坊 ${TAG}"; echo; echo "自签名发布（无 Apple 公证，首次安装需绕过 Gatekeeper）。"; echo; } > "$NOTES_FILE"
+          git fetch --tags --force >/dev/null 2>&1 || true
+          TAG_MSG="$(git tag -l --format='%(contents)' "$TAG" 2>/dev/null || true)"
+          if [ -n "$TAG_MSG" ]; then printf '%s\n' "$TAG_MSG" >> "$NOTES_FILE"; fi
+
+          python3 - "$OUT" "$SIG_BASENAME" "$VERSION" "$ARCH" "$URL" "$NOTES_FILE" <<'PY'
+          import json, sys, datetime, pathlib
+          out, sig_name, version, arch, url, notes_file = sys.argv[1:7]
+          sig = pathlib.Path(out, sig_name).read_text().strip()
+          if not sig:
+              print("::error::.sig 内容为空"); sys.exit(1)
+          notes = pathlib.Path(notes_file).read_text().strip()
+          platform = "darwin-aarch64" if arch == "arm64" else "darwin-x86_64"
+          manifest = {
+              "version": version,
+              "notes": notes,
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": {platform: {"signature": sig, "url": url}},
+          }
+          pathlib.Path(out, "latest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
+          print("latest.json:", json.dumps(manifest, ensure_ascii=False)[:180], "...")
+          PY
+          cat "$OUT/latest.json"
+
+      - name: Generate SHA256SUMS (after latest.json)
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          (cd "$OUT" && shasum -a 256 ./* > SHA256SUMS.txt)
+          ls -lh "$OUT"
+          cat "$OUT/SHA256SUMS.txt"
+
+      - name: Upload artifacts (workflow artifact, for debugging)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-macos-${{ steps.archive.outputs.arch }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 7
+
+      # ── 发布：先建 draft → 上传全部 → 再 publish，避免 latest.json 先于产物可见 ──
+      - name: Create draft release and upload assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          OUT="$GITHUB_WORKSPACE/artifacts"
+          TAG="${{ steps.ver.outputs.tag }}"
+          VERSION="${{ steps.ver.outputs.version }}"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            IS_DRAFT="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft)"
+            if [ "$IS_DRAFT" = "true" ]; then
+              gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes
+            else
+              echo "::error::已存在同名正式 release $TAG，拒绝覆盖。请先手动处理。"
+              exit 1
+            fi
+          fi
+
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "AI 小说工坊 $VERSION" \
+            --draft \
+            --verify-tag \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+
+          # 上传：.dmg（可能不存在则跳过）、.app.tar.gz、.sig、latest.json、SHA256SUMS
+          shopt -s nullglob
+          assets=("$OUT"/*.dmg "$OUT"/*.app.tar.gz "$OUT"/*.app.tar.gz.sig "$OUT"/latest.json "$OUT"/SHA256SUMS.txt)
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${assets[@]}" --clobber
+
+      - name: Publish release (draft → published)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+      - name: Write job summary
+        if: always()
+        run: |
+          {
+            echo "## AI 小说工坊 · 签名发布（${{ steps.ver.outputs.tag || github.ref_name }}）"
+            echo ""
+            echo "- 版本：\`${{ steps.ver.outputs.version || 'unknown' }}\`"
+            echo "- 架构：\`${{ steps.archive.outputs.arch || 'unknown' }}\`"
+            echo "- DMG：\`${{ steps.collect.outputs.dmg_found == '1' && '已生成' || '未生成（可选）' }}\`"
+            echo "- 代码签名：自签名证书（无 Apple 公证）—— 首次安装需绕过 Gatekeeper："
+            echo "  \`xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'\`（或系统设置→隐私与安全性→仍要打开）"
+            echo "- 自动更新清单：\`latest.json\` 已附于 Release；客户端 updater 用 minisign 公钥校验"
+          } >> "$GITHUB_STEP_SUMMARY"

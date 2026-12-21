@@ -139,14 +139,15 @@ ai-novel-kernel/
 
 - 写稿里的「续写 / 改写 / 扩写 / 精简」与梦境的叙述 / 选项卡：配置了提供商 + 模型即走真实模型——外部模型走 BYOK（需 API 密钥），本机 Ollama 免密钥；未配置或调用失败时退回**内置脚本**，并在 toast 里明确说明「已退回离线模板」，不伪装成模型实时输出。
 - 梦境的模型接入只生成**叙述与选项卡**，复用现有 effects → 暂存稿 → 确定合并链路；尚未接入 `dream-core` 的 `DreamMachine` / 故事内核（世界事实、硬冲突校验）。
-- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用；API 密钥持久化到系统钥匙串（跨重启保留）；GitHub Actions 可自动打包未签名的 macOS `.app` / `.dmg` 测试产物（见 `desktop-build.yml`；`.dmg` 为可选产物，失败不阻断，至少产出 `.app.zip`；未签名 artifact 仅内部测试，公开仓库登录用户可下载，勿用于生产）。DMG 签名公证与自动更新暂缓（需 Apple Developer 账号与证书），应用锁按个人使用场景暂不纳入范围。
+- 桌面 App（Tauri 2）已可本地构建运行：作品与模型配置存本地 SQLite；本机 Ollama 与外部模型经 Rust 侧网络通道可用；API 密钥持久化到系统钥匙串（跨重启保留）；GitHub Actions 可自动打包未签名的 macOS `.app` / `.dmg` 测试产物（见 `desktop-build.yml`；`.dmg` 为可选产物，失败不阻断，至少产出 `.app.zip`；未签名 artifact 仅内部测试，公开仓库登录用户可下载，勿用于生产）。
+- **自动更新与签名**：tag（`v*`）触发 `release.yml` 发布签名版本——用 Tauri updater + minisign 签名实现自动更新（客户端通过 `tauri.conf.json` 内的公钥校验），代码签名采用**自签名证书**（`scripts/macos-signing-cert.sh` 生成；身份锚定证书而非 cdhash，保证钥匙串授权跨版本稳定、更新后不再反复弹密码框）。未做 Apple 公证，**首次安装仍需绕过 Gatekeeper**：系统设置→隐私与安全性→「仍要打开」，或执行 `xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'`。应用锁按个人使用场景暂不纳入范围。
 - 网页版（GitHub Pages）仍是纯前端体验版：数据存 `localStorage`，直连 Ollama 受 CORS 限制（仅本地 dev 源可用），用于在线试用与跨端预览。
 - 网络与排障：桌面 App 里发往本机（`127.0.0.1` / `localhost` / `::1`）的模型请求已显式绕过系统与环境代理（`noProxy`），不再被终端里失效的代理拦住；远程模型请求仍走系统 / 环境代理——如遇远程请求失败，请检查终端 `http_proxy` / `https_proxy`。运行期错误（模型调用、本地保存、全局未捕获异常）会记录到「设置 → 错误日志」：对已知密钥形态自动脱敏（Bearer / Basic 头、`sk-`、`api_key` 参数、URL userinfo 等，**非穷举**），日志仍可能包含请求 URL 与本机堆栈路径；只存本机 `localStorage`，保留最近 100 条 / 7 天，可复制全部或随时清空。
 
 ## 路线图
 
-- **v0.2 已完成**：① 本地模型双通道（本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（SQLite 本地库 / plugin-http 绕开 CORS）④ API 密钥系统钥匙串持久化 ⑤ 桌面版 CI 打包（未签名测试产物）
-- **暂缓（不在 v0.2）**：应用锁、DMG 签名公证与自动更新
+- **v0.2 已完成**：① 本地模型双通道（本机 Ollama + 外部 BYOK）② 数据层接口与迁移（WorkspacePort / SQLite）③ Tauri 2 桌面壳（SQLite 本地库 / plugin-http 绕开 CORS）④ API 密钥系统钥匙串持久化 ⑤ 桌面版 CI 打包（未签名测试产物）⑥ 签名发布与自动更新（tag 触发 `release.yml`：自签名证书 + updater minisign 产物 + GitHub Release + `latest.json`）
+- **暂缓（不在 v0.2）**：应用锁、Apple 公证（自签名发布已支持，首次安装需绕过 Gatekeeper）
 - **v0.3**：把 `dream-core` 内核（世界事实 / 硬冲突）接入梦境决策；故事圣经（人物 / 设定 / 伏笔）与一致性提示
 - **v0.4**：Markdown / docx 双向导入导出、版本历史、多端同步
 
