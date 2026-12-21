@@ -39,6 +39,16 @@ export const LS_KEYS = {
 /** 需要迁移归档的全部 legacy 键（供 SQLite 迁移保留原始数据）。 */
 export const LEGACY_KEYS: readonly string[] = Object.values(LS_KEYS);
 
+/**
+ * 多书（书架）专用键，**故意不进 LEGACY_KEYS**：它们是 v0.3 新数据，
+ * 不是需要从 localStorage 迁往 SQLite 的 v0.1 legacy 键；桌面端书架走 SQLite。
+ * works 键存元数据 + 回收站；每本书正文存 `ai-novel-studio:work:<id>`（与 workspace 键兼容的格式）。
+ */
+export const BOOK_KEYS = {
+  works: 'ai-novel-studio:works',
+  workPrefix: 'ai-novel-studio:work:',
+} as const;
+
 /* ================= 领域类型（对齐 app.js 的 state.docs / activeId / exportOpts） ================= */
 
 export interface WorkspacePara {
@@ -68,6 +78,43 @@ export interface WorkspaceSnapshot {
   trash: TrashEntry[];
 }
 
+/** 作品元数据（书架卡片所需字段，不含正文）。对齐 Rust WorkMeta。 */
+export interface WorkMeta {
+  id: string;
+  name: string;
+  pinned: boolean;
+  updatedAt: string;
+  chapterCount: number;
+  charCount: number;
+}
+
+/** 作品回收站列表项（不含 payload）。对齐 Rust TrashedWorkMeta。 */
+export interface TrashedWorkMeta {
+  id: string;
+  name: string;
+  deletedAt: number;
+  origSortOrder: number;
+  chapterCount: number;
+}
+
+/** 多书管理接口：桌面走 SQLite 语义命令，浏览器走 localStorage。 */
+export interface WorksPort {
+  listWorks(): Promise<WorkMeta[]>;
+  currentWorkId(): Promise<string>;
+  /** 切换当前作品并加载其快照（桌面会同步写 current_work_id）。 */
+  openWork(id: string): Promise<WorkspaceSnapshot | null>;
+  /** id 由调用方生成；返回新 id。 */
+  createWork(id: string, name: string): Promise<string>;
+  renameWork(id: string, name: string): Promise<void>;
+  pinWork(id: string, pinned: boolean): Promise<void>;
+  deleteWork(id: string): Promise<void>;
+  listWorkTrash(): Promise<TrashedWorkMeta[]>;
+  /** newId 用于原 id 冲突时改派；返回实际恢复的 id。 */
+  restoreWork(trashId: string, newId: string): Promise<string>;
+  purgeWork(trashId: string): Promise<void>;
+  emptyWorkTrash(): Promise<void>;
+}
+
 export const DEFAULT_EXPORT_OPTS: ExportOpts = { indent: true, blank: true, skipEmpty: true };
 
 /* ================= 存储抽象 ================= */
@@ -75,6 +122,8 @@ export const DEFAULT_EXPORT_OPTS: ExportOpts = { indent: true, blank: true, skip
 export interface KVStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  /** 可选：删除键。多书删除时用于清理 work:<id> 正文；localStorage 原生支持。 */
+  removeItem?(key: string): void;
 }
 
 function safeLocalStorage(): KVStorage | null {
@@ -223,7 +272,7 @@ export function applyLegacySnapshot(data: LegacyRawData, storage?: KVStorage | n
 
 /* ================= WorkspacePort 接口 ================= */
 
-export interface WorkspacePort {
+export interface WorkspacePort extends WorksPort {
   loadWorkspace(): Promise<WorkspaceSnapshot | null>;
   saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void>;
   /** 把 legacy localStorage 键的原始值导入（迁移入口）；返回可解析出的快照。 */
@@ -262,8 +311,13 @@ export class LocalStorageStore implements WorkspacePort {
   async saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void> {
     const s = this.store;
     if (!s) return;
+    const raw = serializeWorkspaceSnapshot(snapshot);
     try {
-      s.setItem(LS_KEYS.workspace, serializeWorkspaceSnapshot(snapshot));
+      s.setItem(LS_KEYS.workspace, raw);
+      // 多书模式（works 索引存在）下，同步把正文写回当前书的 work:<id> 键；
+      // 单书模式（无索引）保持 v0.1 行为——只写 workspace 键，满足零回归测试。
+      const idx = this.readWorksIndex();
+      if (idx.currentWorkId) s.setItem(BOOK_KEYS.workPrefix + idx.currentWorkId, raw);
     } catch {
       // 隐私模式 / 配额满：静默
     }
@@ -289,4 +343,226 @@ export class LocalStorageStore implements WorkspacePort {
   async setSelection(selection: ModelSelection): Promise<void> {
     saveSelectionToStore(selection, this.store);
   }
+
+  /* ---- 多书（书架）：浏览器实现，键与桌面 SQLite 语义一一对应 ---- */
+
+  private readWorksIndex(): WorksIndex {
+    const s = this.store;
+    if (!s) return emptyWorksIndex();
+    try {
+      const raw = s.getItem(BOOK_KEYS.works);
+      if (raw) return sanitizeWorksIndex(JSON.parse(raw));
+    } catch { /* 损坏则回退空索引，不丢正文 */ }
+    return emptyWorksIndex();
+  }
+
+  private writeWorksIndex(idx: WorksIndex): void {
+    const s = this.store;
+    if (!s) return;
+    try { s.setItem(BOOK_KEYS.works, JSON.stringify(idx)); } catch { /* 配额满静默 */ }
+  }
+
+  async listWorks(): Promise<WorkMeta[]> {
+    return this.readWorksIndex().works.slice().sort(worksSort).map((w) => ({
+      id: w.id, name: w.name, pinned: w.pinned, updatedAt: w.updatedAt,
+      chapterCount: w.chapterCount, charCount: w.charCount,
+    }));
+  }
+
+  async currentWorkId(): Promise<string> {
+    return this.readWorksIndex().currentWorkId || 'default';
+  }
+
+  async openWork(id: string): Promise<WorkspaceSnapshot | null> {
+    const s = this.store;
+    const idx = this.readWorksIndex();
+    if (!idx.works.some((w) => w.id === id)) return null;
+    if (!s) return null;
+    // 先保存现场：把 workspace 键（当前书最新正文）写回旧书的 work:<id>。
+    const oldId = idx.currentWorkId;
+    if (oldId && oldId !== id) {
+      try {
+        const cur = s.getItem(LS_KEYS.workspace);
+        if (cur) s.setItem(BOOK_KEYS.workPrefix + oldId, cur);
+      } catch { /* ignore */ }
+    }
+    idx.currentWorkId = id;
+    this.writeWorksIndex(idx);
+    let raw: string | null = null;
+    try { raw = s.getItem(BOOK_KEYS.workPrefix + id); } catch { return null; }
+    const snap = buildWorkspaceSnapshot(raw);
+    // 让编辑器读到的 workspace 键就是目标书正文。
+    if (snap) {
+      try { s.setItem(LS_KEYS.workspace, serializeWorkspaceSnapshot(snap)); } catch { /* ignore */ }
+    }
+    return snap;
+  }
+
+  async createWork(id: string, name: string): Promise<string> {
+    const idx = this.readWorksIndex();
+    const seed: WorkspaceSnapshot = {
+      docs: [{ id: `${id}-d1`, title: '第 1 章', paras: [{ id: `${id}-p1`, text: '', ai: false }] }],
+      activeId: `${id}-d1`,
+      exportOpts: { ...DEFAULT_EXPORT_OPTS },
+      trash: [],
+    };
+    this.store?.setItem(BOOK_KEYS.workPrefix + id, serializeWorkspaceSnapshot(seed));
+    const order = idx.works.reduce((m, w) => Math.max(m, w.sortOrder), -1) + 1;
+    idx.works.push({
+      id, name, pinned: false, updatedAt: new Date().toISOString(),
+      chapterCount: seed.docs.length, charCount: 0, sortOrder: order,
+    });
+    if (!idx.currentWorkId) idx.currentWorkId = id;
+    this.writeWorksIndex(idx);
+    return id;
+  }
+
+  async renameWork(id: string, name: string): Promise<void> {
+    const idx = this.readWorksIndex();
+    const w = idx.works.find((x) => x.id === id);
+    if (w) { w.name = name; w.updatedAt = new Date().toISOString(); }
+    this.writeWorksIndex(idx);
+  }
+
+  async pinWork(id: string, pinned: boolean): Promise<void> {
+    const idx = this.readWorksIndex();
+    const w = idx.works.find((x) => x.id === id);
+    if (w) w.pinned = pinned;
+    this.writeWorksIndex(idx);
+  }
+
+  async deleteWork(id: string): Promise<void> {
+    const s = this.store;
+    const idx = this.readWorksIndex();
+    const w = idx.works.find((x) => x.id === id);
+    if (!w) return;
+    let payload: string | null = null;
+    try { payload = s?.getItem(BOOK_KEYS.workPrefix + id) ?? null; } catch { /* ignore */ }
+    idx.trash.push({
+      id, name: w.name, deletedAt: Date.now(), origSortOrder: w.sortOrder,
+      chapterCount: w.chapterCount, payload,
+    });
+    idx.works = idx.works.filter((x) => x.id !== id);
+    if (idx.currentWorkId === id) {
+      const next = idx.works.slice().sort(worksSort)[0];
+      idx.currentWorkId = next ? next.id : '';
+    }
+    this.writeWorksIndex(idx);
+    try { s?.removeItem?.(BOOK_KEYS.workPrefix + id); } catch { /* ignore */ }
+  }
+
+  async listWorkTrash(): Promise<TrashedWorkMeta[]> {
+    return this.readWorksIndex().trash.slice().sort((a, b) => b.deletedAt - a.deletedAt).map((t) => ({
+      id: t.id, name: t.name, deletedAt: t.deletedAt,
+      origSortOrder: t.origSortOrder, chapterCount: t.chapterCount,
+    }));
+  }
+
+  async restoreWork(trashId: string, newId: string): Promise<string> {
+    const s = this.store;
+    const idx = this.readWorksIndex();
+    const t = idx.trash.find((x) => x.id === trashId);
+    if (!t) return trashId;
+    const occupied = idx.works.some((w) => w.id === trashId);
+    const restoreId = occupied ? newId : trashId;
+    try {
+      if (t.payload) s?.setItem(BOOK_KEYS.workPrefix + restoreId, t.payload);
+      else if (s) s.setItem(BOOK_KEYS.workPrefix + restoreId, serializeWorkspaceSnapshot({
+        docs: [{ id: `${restoreId}-d1`, title: '第 1 章', paras: [] }],
+        activeId: `${restoreId}-d1`, exportOpts: { ...DEFAULT_EXPORT_OPTS }, trash: [],
+      }));
+    } catch { /* ignore */ }
+    idx.works.push({
+      id: restoreId, name: t.name, pinned: false, updatedAt: new Date().toISOString(),
+      chapterCount: t.chapterCount, charCount: 0, sortOrder: t.origSortOrder,
+    });
+    idx.trash = idx.trash.filter((x) => x.id !== trashId);
+    this.writeWorksIndex(idx);
+    return restoreId;
+  }
+
+  async purgeWork(trashId: string): Promise<void> {
+    const idx = this.readWorksIndex();
+    idx.trash = idx.trash.filter((x) => x.id !== trashId);
+    this.writeWorksIndex(idx);
+  }
+
+  async emptyWorkTrash(): Promise<void> {
+    const idx = this.readWorksIndex();
+    idx.trash = [];
+    this.writeWorksIndex(idx);
+  }
+}
+
+/* ================= 多书索引（浏览器 localStorage 内部结构） ================= */
+
+/** WorkMeta 的内部存储额外带 sortOrder；对外 WorkMeta 不含该字段。 */
+interface WorkIndexEntry extends WorkMeta {
+  sortOrder: number;
+}
+interface TrashedWorkEntry {
+  id: string;
+  name: string;
+  deletedAt: number;
+  origSortOrder: number;
+  chapterCount: number;
+  /** 该书的 workspace JSON（与 workspace 键同格式），恢复时直接写回 work:<id> 键。 */
+  payload: string | null;
+}
+interface WorksIndex {
+  works: WorkIndexEntry[];
+  currentWorkId: string;
+  trash: TrashedWorkEntry[];
+}
+
+function emptyWorksIndex(): WorksIndex {
+  return { works: [], currentWorkId: '', trash: [] };
+}
+
+function worksSort(a: WorkIndexEntry, b: WorkIndexEntry): number {
+  if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+  return b.updatedAt.localeCompare(a.updatedAt);
+}
+
+/** 逐字段容错，坏数据不抛；对外 WorkMeta 由调用方映射时去掉 sortOrder。 */
+function sanitizeWorksIndex(raw: unknown): WorksIndex {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyWorksIndex();
+  const obj = raw as Record<string, unknown>;
+  const works: WorkIndexEntry[] = [];
+  if (Array.isArray(obj.works)) {
+    obj.works.forEach((v, i) => {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+      const w = v as Record<string, unknown>;
+      if (typeof w.id !== 'string' || typeof w.name !== 'string') return;
+      works.push({
+        id: w.id, name: w.name,
+        pinned: Boolean(w.pinned),
+        updatedAt: typeof w.updatedAt === 'string' ? w.updatedAt : '',
+        chapterCount: typeof w.chapterCount === 'number' ? w.chapterCount : 0,
+        charCount: typeof w.charCount === 'number' ? w.charCount : 0,
+        sortOrder: typeof w.sortOrder === 'number' ? w.sortOrder : i,
+      });
+    });
+  }
+  const trash: TrashedWorkEntry[] = [];
+  if (Array.isArray(obj.trash)) {
+    obj.trash.forEach((v) => {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return;
+      const t = v as Record<string, unknown>;
+      if (typeof t.id !== 'string' || typeof t.name !== 'string') return;
+      trash.push({
+        id: t.id, name: t.name,
+        deletedAt: typeof t.deletedAt === 'number' ? t.deletedAt : 0,
+        origSortOrder: typeof t.origSortOrder === 'number' ? t.origSortOrder : 0,
+        chapterCount: typeof t.chapterCount === 'number' ? t.chapterCount : 0,
+        payload: typeof t.payload === 'string' ? t.payload : null,
+      });
+    });
+  }
+  return {
+    works,
+    currentWorkId: typeof obj.currentWorkId === 'string' ? obj.currentWorkId : '',
+    trash,
+  };
 }

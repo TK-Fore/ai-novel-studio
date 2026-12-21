@@ -16,6 +16,8 @@ import { isTauriRuntime } from './tauri-env.js';
 import {
   LocalStorageStore,
   type LegacyRawData,
+  type TrashedWorkMeta,
+  type WorkMeta,
   type WorkspacePort,
   type WorkspaceSnapshot,
 } from './workspace-store.js';
@@ -49,6 +51,53 @@ export class TauriWorkspaceStore implements WorkspacePort {
 
   async setSelection(selection: ModelSelection): Promise<void> {
     await invoke('selection_set', { selection });
+  }
+
+  /* ---- 多书（书架）：桌面 SQLite 语义命令 ---- */
+
+  async listWorks(): Promise<WorkMeta[]> {
+    return invoke<WorkMeta[]>('works_list');
+  }
+
+  async currentWorkId(): Promise<string> {
+    return invoke<string>('current_work_id');
+  }
+
+  async openWork(id: string): Promise<WorkspaceSnapshot | null> {
+    // Rust work_open 会写 current_work_id 并返回该书快照。
+    return invoke<WorkspaceSnapshot | null>('work_open', { workId: id });
+  }
+
+  async createWork(id: string, name: string): Promise<string> {
+    return invoke<string>('work_create', { id, name });
+  }
+
+  async renameWork(id: string, name: string): Promise<void> {
+    await invoke('work_rename', { workId: id, name });
+  }
+
+  async pinWork(id: string, pinned: boolean): Promise<void> {
+    await invoke('work_pin', { workId: id, pinned });
+  }
+
+  async deleteWork(id: string): Promise<void> {
+    await invoke('work_delete', { workId: id });
+  }
+
+  async listWorkTrash(): Promise<TrashedWorkMeta[]> {
+    return invoke<TrashedWorkMeta[]>('work_trash_list');
+  }
+
+  async restoreWork(trashId: string, newId: string): Promise<string> {
+    return invoke<string>('work_restore', { trashId, newId });
+  }
+
+  async purgeWork(trashId: string): Promise<void> {
+    await invoke('work_trash_purge', { trashId });
+  }
+
+  async emptyWorkTrash(): Promise<void> {
+    await invoke('work_trash_empty');
   }
 }
 
