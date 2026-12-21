@@ -14,14 +14,16 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 pub const DEFAULT_WORK_ID: &str = "default";
-/// v2：新增章节回收站表 trash_chapters / trash_paragraphs（老库打开时 CREATE TABLE IF NOT EXISTS 自动补建）。
-pub const SCHEMA_VERSION: &str = "2";
+/// v3：works 增加 name/pinned/sort_order（多作品）；新增 book_trash（作品回收站）。
+/// 老库通过 migrate() 里的幂等 ALTER 补列，CREATE TABLE IF NOT EXISTS 补表。
+pub const SCHEMA_VERSION: &str = "3";
 
 pub const LEGACY_KEY_PROVIDERS: &str = "dream-shell.providers";
 pub const LEGACY_KEY_SELECTION: &str = "dream-shell.model-selection";
 pub const LEGACY_ARCHIVE_KEY: &str = "legacy-localstorage-v1";
 pub const META_LEGACY_IMPORTED: &str = "legacy_imported_v1";
 pub const META_SCHEMA_VERSION: &str = "schema_version";
+pub const META_CURRENT_WORK: &str = "current_work_id";
 
 /* ================= 与 TS 侧对齐的数据契约（camelCase JSON） ================= */
 
@@ -72,6 +74,37 @@ pub struct WorkspaceSnapshot {
     /// 章节回收站（旧调用方不传该字段时为空 vec，向前兼容）。
     #[serde(default)]
     pub trash: Vec<TrashDoc>,
+}
+
+/// 作品元数据（书架卡片所需字段，不含正文，避免列表读取把整库捞进内存）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkMeta {
+    pub id: String,
+    pub name: String,
+    pub pinned: bool,
+    pub updated_at: String,
+    pub chapter_count: i64,
+    pub char_count: i64,
+}
+
+/// 作品回收站列表项（不含 payload 正文；payload 存的是完整 WorkspaceSnapshot JSON）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashedWorkMeta {
+    pub id: String,
+    pub name: String,
+    pub deleted_at: i64,
+    pub orig_sort_order: i64,
+    pub chapter_count: i64,
+}
+
+/// epoch 毫秒（与前端 Date.now() 同单位），避免引入 chrono 依赖。
+fn chrono_now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 /// 回收站条目：被删章节的完整内容 + 删除时间（epoch ms）+ 删除前在 docs 中的下标（恢复时插回原位置）。
@@ -142,14 +175,27 @@ pub struct Database {
 const MIGRATION_SQL: &str = r#"
 PRAGMA foreign_keys = ON;
 
--- 作品：当前快照是一个隐式单作品（id='default'），存 activeId 与导出排版偏好
+-- 作品：多作品；每本书一行，存名称/置顶/排序与当前章节、导出排版偏好。
+-- 老库（v2 单作品）通过 migrate() 的幂等 ALTER 补 name/pinned/sort_order 三列。
 CREATE TABLE IF NOT EXISTS works (
   id TEXT PRIMARY KEY,
+  name TEXT NOT NULL DEFAULT '未命名书',
+  pinned INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   active_chapter_id TEXT NOT NULL DEFAULT '',
   export_indent INTEGER NOT NULL DEFAULT 1,
   export_blank INTEGER NOT NULL DEFAULT 1,
   export_skip_empty INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL
+);
+
+-- 作品回收站：被删作品的完整快照（JSON payload），可恢复。
+CREATE TABLE IF NOT EXISTS book_trash (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  payload TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL DEFAULT 0,
+  orig_sort_order INTEGER NOT NULL DEFAULT 0
 );
 
 -- 章节：对应 WorkspaceSnapshot.docs
@@ -247,6 +293,28 @@ impl Database {
 
     fn migrate(&self) -> rusqlite::Result<()> {
         self.conn.execute_batch(MIGRATION_SQL)?;
+        // 老库（v2）works 表已存在但没有多书列：幂等补列。
+        // 用 PRAGMA table_info 判断，避免重复 ALTER 报错。
+        for (col, ddl) in [
+            ("name", "ALTER TABLE works ADD COLUMN name TEXT NOT NULL DEFAULT '未命名书'"),
+            ("pinned", "ALTER TABLE works ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"),
+            ("sort_order", "ALTER TABLE works ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"),
+        ] {
+            let exists = {
+                let mut stmt = self.conn.prepare("PRAGMA table_info(works)")?;
+                let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
+                let mut found = false;
+                for r in rows {
+                    if r? == col { found = true; break; }
+                }
+                found
+            };
+            if !exists {
+                self.conn.execute(ddl, [])?;
+            }
+        }
+        // 首次启用：把隐式单作品 default 纳入书架（老库本来就有这行，新库在首次 save 时创建）。
+        // current_work_id 缺省为空，workspace_load 会回退到 default。
         self.conn.execute(
             "INSERT INTO migration_meta(key, value) VALUES(?1, ?2)
              ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -257,14 +325,50 @@ impl Database {
 
     /* ---------- 工作区 ---------- */
 
-    /// 读取工作区快照；空库 / 无章节 → None。
+    /// 当前作品 id：未设置时回退到 default（兼容老库与首次启动）。
+    pub fn current_work_id(&self) -> rusqlite::Result<String> {
+        let v: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM migration_meta WHERE key = ?1",
+                params![META_CURRENT_WORK],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(v.filter(|s| !s.is_empty()).unwrap_or_else(|| DEFAULT_WORK_ID.to_string()))
+    }
+
+    /// 设置当前作品 id（前置校验：作品须存在）。
+    pub fn set_current_work(&mut self, work_id: &str) -> rusqlite::Result<()> {
+        let exists: Option<String> = self
+            .conn
+            .query_row("SELECT id FROM works WHERE id = ?1", params![work_id], |row| row.get(0))
+            .optional()?;
+        if exists.is_none() {
+            return Err(rusqlite::Error::QueryReturnedNoRows);
+        }
+        self.conn.execute(
+            "INSERT INTO migration_meta(key, value) VALUES(?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![META_CURRENT_WORK, work_id],
+        )?;
+        Ok(())
+    }
+
+    /// 读取当前作品快照；空库 / 无章节 → None。
     pub fn workspace_load(&self) -> rusqlite::Result<Option<WorkspaceSnapshot>> {
+        let wid = self.current_work_id()?;
+        self.workspace_load_for(&wid)
+    }
+
+    /// 读取指定作品快照（书架切书用）；空库 / 无章节 → None。
+    pub fn workspace_load_for(&self, work_id: &str) -> rusqlite::Result<Option<WorkspaceSnapshot>> {
         let work: Option<(String, bool, bool, bool)> = self
             .conn
             .query_row(
                 "SELECT active_chapter_id, export_indent, export_blank, export_skip_empty
                  FROM works WHERE id = ?1",
-                params![DEFAULT_WORK_ID],
+                params![work_id],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -283,7 +387,7 @@ impl Database {
             let mut stmt = self.conn.prepare(
                 "SELECT id, title FROM chapters WHERE work_id = ?1 ORDER BY position ASC, id ASC",
             )?;
-            let mapped = stmt.query_map(params![DEFAULT_WORK_ID], |row| {
+            let mapped = stmt.query_map(params![work_id], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?;
             mapped.collect::<rusqlite::Result<Vec<_>>>()?
@@ -317,7 +421,7 @@ impl Database {
                  WHERE work_id = ?1 ORDER BY position ASC, id ASC",
             )?;
             let trash_rows = tc_stmt
-                .query_map(params![DEFAULT_WORK_ID], |row| {
+                .query_map(params![work_id], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
@@ -354,10 +458,16 @@ impl Database {
         }))
     }
 
-    /// 整树替换保存：单事务；任何一步失败（如重复 id）→ 事务回滚，旧数据保持不动。
+    /// 保存当前作品：单事务整树替换。
     pub fn workspace_save(&mut self, snapshot: &WorkspaceSnapshot) -> rusqlite::Result<()> {
+        let wid = self.current_work_id()?;
+        self.workspace_save_for(&wid, snapshot)
+    }
+
+    /// 保存指定作品（书架/恢复时用）：单事务；任何一步失败 → 回滚，旧数据不动。
+    pub fn workspace_save_for(&mut self, work_id: &str, snapshot: &WorkspaceSnapshot) -> rusqlite::Result<()> {
         let tx = self.conn.transaction()?;
-        write_workspace_tx(&tx, snapshot)?;
+        write_workspace_tx(&tx, work_id, snapshot)?;
         tx.commit()?;
         Ok(())
     }
@@ -459,7 +569,7 @@ impl Database {
             }
         }
         if let Some(snap) = &raw.snapshot {
-            write_workspace_tx(&tx, snap)?;
+            write_workspace_tx(&tx, DEFAULT_WORK_ID, snap)?;
         }
         tx.execute(
             "INSERT INTO migration_meta(key, value) VALUES(?1, '1')
@@ -468,6 +578,220 @@ impl Database {
         )?;
         tx.commit()?;
         self.workspace_load()
+    }
+
+    /* ---------- 作品（书架） ---------- */
+
+    /// 列出全部作品（不含正文），置顶优先、其次按 sort_order。
+    /// char_count 用字符数（与前端 Array.from 一致：中文按 1 字计），SQL length 对 UTF-8 是字节数，
+    /// 故逐段在 Rust 侧用 chars().count() 累加；规模为单机小说，可接受。
+    pub fn works_list(&self) -> rusqlite::Result<Vec<WorkMeta>> {
+        let rows: Vec<(String, String, i64, String)> = {
+            let mut stmt = self.conn.prepare(
+                "SELECT id, name, pinned, updated_at FROM works
+                 ORDER BY pinned DESC, sort_order ASC, updated_at DESC",
+            )?;
+            let mapped = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, String>(3)?))
+            })?;
+            mapped.collect::<rusqlite::Result<Vec<_>>>()?
+        };
+        let mut out = Vec::with_capacity(rows.len());
+        for (id, name, pinned, updated_at) in rows {
+            let chapter_count: i64 = self.conn.query_row(
+                "SELECT COUNT(*) FROM chapters WHERE work_id = ?1",
+                params![id.as_str()],
+                |row| row.get(0),
+            )?;
+            let char_count: i64 = {
+                let mut stmt = self.conn.prepare(
+                    "SELECT p.text FROM paragraphs p
+                     JOIN chapters c ON c.id = p.chapter_id WHERE c.work_id = ?1",
+                )?;
+                let texts = stmt.query_map(params![id.as_str()], |row| row.get::<_, String>(0))?;
+                let mut total = 0i64;
+                for t in texts {
+                    total += t?.chars().count() as i64;
+                }
+                total
+            };
+            out.push(WorkMeta {
+                id,
+                name,
+                pinned: pinned != 0,
+                updated_at,
+                chapter_count,
+                char_count,
+            });
+        }
+        Ok(out)
+    }
+
+    /// 新建作品：生成一个带 1 个空章节的初始快照（保证打开即有正文可写），返回新 id。
+    pub fn work_create(&mut self, name: &str, id: &str) -> rusqlite::Result<String> {
+        let snap = WorkspaceSnapshot {
+            docs: vec![SnapshotDoc {
+                id: format!("{id}-d1"),
+                title: "第 1 章".into(),
+                paras: vec![SnapshotPara { id: format!("{id}-p1"), text: String::new(), ai: false }],
+            }],
+            active_id: format!("{id}-d1"),
+            export_opts: ExportOpts::default(),
+            trash: vec![],
+        };
+        let max_order: i64 = self.conn.query_row(
+            "SELECT COALESCE(MAX(sort_order), -1) FROM works",
+            [],
+            |row| row.get(0),
+        )?;
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO works(id, name, pinned, sort_order, updated_at)
+             VALUES(?1, ?2, 0, ?3, strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+            params![id, name, max_order + 1],
+        )?;
+        write_workspace_tx(&tx, id, &snap)?;
+        tx.commit()?;
+        Ok(id.to_string())
+    }
+
+    pub fn work_rename(&mut self, work_id: &str, name: &str) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE works SET name = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?1",
+            params![work_id, name],
+        )?;
+        Ok(())
+    }
+
+    pub fn work_pin(&mut self, work_id: &str, pinned: bool) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "UPDATE works SET pinned = ?2 WHERE id = ?1",
+            params![work_id, pinned as i64],
+        )?;
+        Ok(())
+    }
+
+    /// 删除作品：把完整快照打包进 book_trash，再删子表与作品行。事务保证原子。
+    /// 若删的是当前作品，把 current_work_id 指向剩下的第一本（无则置空）。
+    pub fn work_delete(&mut self, work_id: &str) -> rusqlite::Result<()> {
+        let cur = self.current_work_id()?;
+        let snapshot = self.workspace_load_for(work_id)?;
+        let name: String = self.conn.query_row(
+            "SELECT name FROM works WHERE id = ?1", params![work_id], |row| row.get(0),
+        )?;
+        let sort_order: i64 = self.conn.query_row(
+            "SELECT sort_order FROM works WHERE id = ?1", params![work_id], |row| row.get(0),
+        )?;
+        let deleted_at = chrono_now_ms();
+        let payload = serde_json::to_string(&snapshot).unwrap_or_else(|_| "null".to_string());
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO book_trash(id, name, payload, deleted_at, orig_sort_order)
+             VALUES(?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, payload=excluded.payload,
+               deleted_at=excluded.deleted_at, orig_sort_order=excluded.orig_sort_order",
+            params![work_id, name, payload, deleted_at, sort_order],
+        )?;
+        tx.execute(
+            "DELETE FROM paragraphs WHERE chapter_id IN (SELECT id FROM chapters WHERE work_id = ?1)",
+            params![work_id],
+        )?;
+        tx.execute("DELETE FROM chapters WHERE work_id = ?1", params![work_id])?;
+        tx.execute(
+            "DELETE FROM trash_paragraphs WHERE trash_chapter_id IN (SELECT id FROM trash_chapters WHERE work_id = ?1)",
+            params![work_id],
+        )?;
+        tx.execute("DELETE FROM trash_chapters WHERE work_id = ?1", params![work_id])?;
+        tx.execute("DELETE FROM works WHERE id = ?1", params![work_id])?;
+        if cur == work_id {
+            let next: Option<String> = tx.query_row(
+                "SELECT id FROM works ORDER BY pinned DESC, sort_order ASC LIMIT 1",
+                [],
+                |row| row.get(0),
+            ).optional()?;
+            tx.execute(
+                "INSERT INTO migration_meta(key, value) VALUES(?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![META_CURRENT_WORK, next.unwrap_or_default()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// 回收站列表（不含 payload 正文，避免列表读取整库）。
+    pub fn work_trash_list(&self) -> rusqlite::Result<Vec<TrashedWorkMeta>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, deleted_at, orig_sort_order FROM book_trash ORDER BY deleted_at DESC",
+        )?;
+        let rows: Vec<(String, String, i64, i64)> = stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut out = Vec::new();
+        for (id, name, deleted_at, orig_sort_order) in rows {
+            let chapter_count: i64 = {
+                let payload: String = self.conn.query_row(
+                    "SELECT payload FROM book_trash WHERE id = ?1", params![id.as_str()],
+                    |row| row.get(0),
+                )?;
+                match serde_json::from_str::<Option<WorkspaceSnapshot>>(&payload) {
+                    Ok(Some(s)) => s.docs.len() as i64,
+                    _ => 0,
+                }
+            };
+            out.push(TrashedWorkMeta { id, name, deleted_at, orig_sort_order, chapter_count });
+        }
+        Ok(out)
+    }
+
+    /// 从回收站恢复作品：payload 还原为 books 表 + 子表；若 id 冲突则改用 new_id。
+    pub fn work_restore(&mut self, trash_id: &str, new_id: &str) -> rusqlite::Result<String> {
+        let payload: String = self.conn.query_row(
+            "SELECT payload FROM book_trash WHERE id = ?1", params![trash_id], |row| row.get(0),
+        )?;
+        let snapshot: Option<WorkspaceSnapshot> = serde_json::from_str(&payload).unwrap_or(None);
+        let snapshot = snapshot.unwrap_or(WorkspaceSnapshot {
+            docs: vec![], active_id: String::new(), export_opts: ExportOpts::default(), trash: vec![],
+        });
+        let name: String = self.conn.query_row(
+            "SELECT name FROM book_trash WHERE id = ?1", params![trash_id], |row| row.get(0),
+        )?;
+        let orig_order: i64 = self.conn.query_row(
+            "SELECT orig_sort_order FROM book_trash WHERE id = ?1", params![trash_id], |row| row.get(0),
+        )?;
+        // 若原 id 已被占用，则用 new_id；否则沿用原 id。
+        let occupied: Option<String> = self.conn.query_row(
+            "SELECT id FROM works WHERE id = ?1", params![trash_id], |row| row.get(0),
+        ).optional()?;
+        let restore_id = if occupied.is_some() { new_id } else { trash_id };
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT INTO works(id, name, pinned, sort_order, updated_at)
+             VALUES(?1, ?2, 0, ?3, strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+            params![restore_id, name, orig_order],
+        )?;
+        write_workspace_tx(&tx, restore_id, &snapshot)?;
+        tx.execute("DELETE FROM book_trash WHERE id = ?1", params![trash_id])?;
+        tx.commit()?;
+        Ok(restore_id.to_string())
+    }
+
+    /// 彻底删除回收站中的一条（不可恢复）。
+    pub fn work_trash_purge(&mut self, trash_id: &str) -> rusqlite::Result<()> {
+        self.conn.execute("DELETE FROM book_trash WHERE id = ?1", params![trash_id])?;
+        Ok(())
+    }
+
+    /// 清空回收站。
+    pub fn work_trash_empty(&mut self) -> rusqlite::Result<()> {
+        self.conn.execute("DELETE FROM book_trash", [])?;
+        Ok(())
     }
 
     /// 测试/诊断用：读取归档原始 payload。
@@ -484,7 +808,7 @@ impl Database {
 
 /* ================= 复用的事务内写入 ================= */
 
-fn write_workspace_tx(tx: &Transaction<'_>, snap: &WorkspaceSnapshot) -> rusqlite::Result<()> {
+fn write_workspace_tx(tx: &Transaction<'_>, work_id: &str, snap: &WorkspaceSnapshot) -> rusqlite::Result<()> {
     tx.execute(
         "INSERT INTO works(id, active_chapter_id, export_indent, export_blank, export_skip_empty, updated_at)
          VALUES(?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
@@ -495,22 +819,29 @@ fn write_workspace_tx(tx: &Transaction<'_>, snap: &WorkspaceSnapshot) -> rusqlit
            export_skip_empty = excluded.export_skip_empty,
            updated_at = excluded.updated_at",
         params![
-            DEFAULT_WORK_ID,
+            work_id,
             snap.active_id,
             snap.export_opts.indent as i64,
             snap.export_opts.blank as i64,
             snap.export_opts.skip_empty as i64,
         ],
     )?;
-    // 整树替换：先清子表再清父表（外键顺序），随后按 position 插入
-    tx.execute("DELETE FROM paragraphs", [])?;
-    tx.execute("DELETE FROM chapters", [])?;
-    tx.execute("DELETE FROM trash_paragraphs", [])?;
-    tx.execute("DELETE FROM trash_chapters", [])?;
+    // 整树替换：只清本作品的子表（外键顺序），绝不能 DELETE 全表——否则切书保存会删掉别的作品。
+    // paragraphs / trash_paragraphs 通过所属 chapter / trash_chapter 间接限定 work_id。
+    tx.execute(
+        "DELETE FROM paragraphs WHERE chapter_id IN (SELECT id FROM chapters WHERE work_id = ?1)",
+        params![work_id],
+    )?;
+    tx.execute("DELETE FROM chapters WHERE work_id = ?1", params![work_id])?;
+    tx.execute(
+        "DELETE FROM trash_paragraphs WHERE trash_chapter_id IN (SELECT id FROM trash_chapters WHERE work_id = ?1)",
+        params![work_id],
+    )?;
+    tx.execute("DELETE FROM trash_chapters WHERE work_id = ?1", params![work_id])?;
     for (ci, doc) in snap.docs.iter().enumerate() {
         tx.execute(
             "INSERT INTO chapters(id, work_id, title, position) VALUES(?1, ?2, ?3, ?4)",
-            params![doc.id, DEFAULT_WORK_ID, doc.title, ci as i64],
+            params![doc.id, work_id, doc.title, ci as i64],
         )?;
         for (pi, para) in doc.paras.iter().enumerate() {
             tx.execute(
@@ -531,7 +862,7 @@ fn write_workspace_tx(tx: &Transaction<'_>, snap: &WorkspaceSnapshot) -> rusqlit
         tx.execute(
             "INSERT INTO trash_chapters(id, work_id, title, deleted_at, orig_index, position)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
-            params![t.id, DEFAULT_WORK_ID, t.title, t.deleted_at, t.orig_index, ti as i64],
+            params![t.id, work_id, t.title, t.deleted_at, t.orig_index, ti as i64],
         )?;
         for (pi, para) in t.paras.iter().enumerate() {
             tx.execute(
@@ -911,5 +1242,97 @@ mod tests {
 
         drop(db);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn multi_work_save_does_not_touch_other_works() {
+        let mut db = Database::open_in_memory().unwrap();
+        // 默认作品写入两章
+        let a = sample_snapshot();
+        db.workspace_save(&a).unwrap();
+        // 新建第二本
+        db.work_create("第二本", "w2").unwrap();
+        assert_eq!(db.current_work_id().unwrap(), DEFAULT_WORK_ID);
+        // 切到第二本，改成一章不同内容并保存
+        db.set_current_work("w2").unwrap();
+        let mut b = db.workspace_load().unwrap().unwrap();
+        b.docs[0].title = "第二本的章".into();
+        b.docs[0].paras[0].text = "第二本独有正文".into();
+        db.workspace_save(&b).unwrap();
+        // 切回默认作品，内容应原封不动（这是多书改造最关键的回归点）
+        db.set_current_work(DEFAULT_WORK_ID).unwrap();
+        let a2 = db.workspace_load().unwrap().unwrap();
+        assert_eq!(a2, a);
+        // 第二本也仍是自己的内容
+        db.set_current_work("w2").unwrap();
+        let b2 = db.workspace_load().unwrap().unwrap();
+        assert_eq!(b2, b);
+    }
+
+    #[test]
+    fn works_list_reports_metadata_and_sorting() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.workspace_save(&sample_snapshot()).unwrap(); // default：2 章，含 ai 段落
+        db.work_create("乙书", "w-b").unwrap();
+        db.work_create("甲书", "w-a").unwrap();
+        db.work_pin("w-a", true).unwrap();
+        let list = db.works_list().unwrap();
+        assert_eq!(list.len(), 3);
+        // 置顶的甲书排第一
+        assert_eq!(list[0].name, "甲书");
+        assert!(list[0].pinned);
+        assert_eq!(list[0].chapter_count, 1);
+        // default 有 2 章；“雨下了整夜。”(6) + “他推开门。”(5) + “钥匙在桌上。”(6) 按字符计
+        let def = list.iter().find(|w| w.id == DEFAULT_WORK_ID).unwrap();
+        assert_eq!(def.chapter_count, 2);
+        assert_eq!(def.char_count, (6 + 5 + 6) as i64);
+    }
+
+    #[test]
+    fn work_delete_to_trash_and_restore_roundtrip() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.workspace_save(&sample_snapshot()).unwrap();
+        db.work_create("待删书", "w-del").unwrap();
+        let full = db.workspace_load_for("w-del").unwrap().unwrap();
+        // 删除第二本（非当前），应进回收站且不影响当前作品
+        db.work_delete("w-del").unwrap();
+        assert_eq!(db.current_work_id().unwrap(), DEFAULT_WORK_ID);
+        assert!(db.workspace_load_for("w-del").unwrap().is_none());
+        let trash = db.work_trash_list().unwrap();
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].name, "待删书");
+        assert_eq!(trash[0].chapter_count, 1);
+        // 恢复
+        let rid = db.work_restore("w-del", "w-del-new").unwrap();
+        assert_eq!(rid, "w-del"); // 原 id 未冲突，沿用
+        assert_eq!(db.workspace_load_for("w-del").unwrap().unwrap(), full);
+        assert!(db.work_trash_list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn deleting_current_work_repoints_to_next() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.workspace_save(&sample_snapshot()).unwrap();
+        db.work_create("另一本", "w-next").unwrap();
+        db.set_current_work("w-next").unwrap();
+        // 删除当前作品后，current 应自动指向剩下的 default
+        db.work_delete("w-next").unwrap();
+        assert_eq!(db.current_work_id().unwrap(), DEFAULT_WORK_ID);
+        assert!(db.workspace_load().unwrap().is_some());
+    }
+
+    #[test]
+    fn purge_and_empty_trash() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.workspace_save(&sample_snapshot()).unwrap();
+        db.work_create("A", "w-a").unwrap();
+        db.work_create("B", "w-b").unwrap();
+        db.work_delete("w-a").unwrap();
+        db.work_delete("w-b").unwrap();
+        assert_eq!(db.work_trash_list().unwrap().len(), 2);
+        db.work_trash_purge("w-a").unwrap();
+        assert_eq!(db.work_trash_list().unwrap().len(), 1);
+        db.work_trash_empty().unwrap();
+        assert!(db.work_trash_list().unwrap().is_empty());
     }
 }

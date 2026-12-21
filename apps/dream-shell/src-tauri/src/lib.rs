@@ -6,7 +6,10 @@
 mod db;
 mod secrets;
 
-use db::{Database, LegacyImportInput, ModelSelection, ProviderConfig, WorkspaceSnapshot};
+use db::{
+    Database, LegacyImportInput, ModelSelection, ProviderConfig, TrashedWorkMeta, WorkMeta,
+    WorkspaceSnapshot,
+};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
@@ -31,6 +34,77 @@ fn workspace_load(db: State<'_, AppDb>) -> Result<Option<WorkspaceSnapshot>, Str
 fn workspace_save(db: State<'_, AppDb>, snapshot: WorkspaceSnapshot) -> Result<(), String> {
     let mut guard = db.0.lock().map_err(|_| lock_err())?;
     guard.workspace_save(&snapshot).map_err(db_err)
+}
+
+/* ---- 作品（书架）命令：语义化 invoke，前端经 WorkspacePort 调用 ---- */
+
+#[tauri::command]
+fn works_list(db: State<'_, AppDb>) -> Result<Vec<WorkMeta>, String> {
+    let guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.works_list().map_err(db_err)
+}
+
+#[tauri::command]
+fn current_work_id(db: State<'_, AppDb>) -> Result<String, String> {
+    let guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.current_work_id().map_err(db_err)
+}
+
+#[tauri::command]
+fn work_open(db: State<'_, AppDb>, work_id: String) -> Result<Option<WorkspaceSnapshot>, String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.set_current_work(&work_id).map_err(db_err)?;
+    guard.workspace_load().map_err(db_err)
+}
+
+/// id 由前端生成（time + 随机），避免 Rust 侧引入 rand 依赖。
+#[tauri::command]
+fn work_create(db: State<'_, AppDb>, id: String, name: String) -> Result<String, String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_create(&name, &id).map_err(db_err)
+}
+
+#[tauri::command]
+fn work_rename(db: State<'_, AppDb>, work_id: String, name: String) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_rename(&work_id, &name).map_err(db_err)
+}
+
+#[tauri::command]
+fn work_pin(db: State<'_, AppDb>, work_id: String, pinned: bool) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_pin(&work_id, pinned).map_err(db_err)
+}
+
+#[tauri::command]
+fn work_delete(db: State<'_, AppDb>, work_id: String) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_delete(&work_id).map_err(db_err)
+}
+
+#[tauri::command]
+fn work_trash_list(db: State<'_, AppDb>) -> Result<Vec<TrashedWorkMeta>, String> {
+    let guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_trash_list().map_err(db_err)
+}
+
+/// new_id 由前端生成，用于原 id 冲突时改派。
+#[tauri::command]
+fn work_restore(db: State<'_, AppDb>, trash_id: String, new_id: String) -> Result<String, String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_restore(&trash_id, &new_id).map_err(db_err)
+}
+
+#[tauri::command]
+fn work_trash_purge(db: State<'_, AppDb>, trash_id: String) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_trash_purge(&trash_id).map_err(db_err)
+}
+
+#[tauri::command]
+fn work_trash_empty(db: State<'_, AppDb>) -> Result<(), String> {
+    let mut guard = db.0.lock().map_err(|_| lock_err())?;
+    guard.work_trash_empty().map_err(db_err)
 }
 
 #[tauri::command]
@@ -111,6 +185,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             workspace_load,
             workspace_save,
+            works_list,
+            current_work_id,
+            work_open,
+            work_create,
+            work_rename,
+            work_pin,
+            work_delete,
+            work_trash_list,
+            work_restore,
+            work_trash_purge,
+            work_trash_empty,
             providers_list,
             providers_save,
             selection_get,
