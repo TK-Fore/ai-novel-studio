@@ -29,6 +29,7 @@ export default defineConfig({
       '@novel/contracts': fromRoot('packages/contracts/src/index.ts'),
       '@novel/dream-core': fromRoot('packages/dream-core/src/index.ts'),
       '@novel/kernel': fromRoot('packages/kernel/src/index.ts'),
+      '@novel/usecase': fromRoot('packages/usecase/src/index.ts'),
     },
   },
   server: { port: 5173, host: '127.0.0.1' },

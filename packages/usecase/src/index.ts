@@ -1,0 +1,93 @@
+/**
+ * @novel/usecase —— 应用用例层出口。
+ *
+ * 定位：`ui → usecase → ports ← adapters` 里最内层的「做什么」。
+ * 零 DOM、零 IO、零 Node 专有 API（由 `scripts/check-arch.mjs` 门禁把守）；
+ * 所有外部依赖都经 `ports.ts` 的 Promise 接口注入。
+ *
+ * 依赖图（DAG，无环）：
+ *   style/types   ← 叶子（无 import）
+ *   style/stats   ← 依赖 style/types
+ *   style/card    ← 依赖 style/types + style/stats
+ *   style/events  ← 依赖 style/types
+ *   ports         ← 依赖 style/types + @novel/dream-core（只要它的 ModelAdapter 类型）
+ */
+
+export type {
+  ChoiceAnchor,
+  ChoiceEvent,
+  ChoiceKind,
+  ChoiceMeta,
+  DescDensityBand,
+  SentenceLenBand,
+  StyleCard,
+  StyleCardSample,
+  StyleContrastItem,
+  StyleMetrics,
+  StyleRule,
+  StyleRuleKind,
+  StyleSample,
+} from './style/types.js';
+
+export type {
+  CardErrorCode,
+  CardReadResult,
+  DocReader,
+  DocView,
+  ModelPort,
+  ModelPortKind,
+  ParaView,
+  Ports,
+  RecordChoiceInput,
+  ReplaceParaErrorCode,
+  ReplaceParaResult,
+  RuleToggleResult,
+  SecretErrorCode,
+  SecretResult,
+  SecretStore,
+  StyleCardRepo,
+  SyncPort,
+  WorksPort,
+  WorkspacePort,
+  WorkMetaView,
+} from './ports.js';
+
+export { CHOICE_KINDS } from './ports.js';
+
+export {
+  CONTRAST_MAX,
+  CARD_NAME,
+  CARD_READY_CHOICES,
+  RULE_KIND_ORDER,
+  RULES_MAX,
+  RULES_PER_KIND_MAX,
+  SAMPLE_MIN_PARAS,
+  applyRuleEnabled,
+  buildStyleCard,
+  collectRules,
+  foldDecisions,
+  isSerializableCard,
+  type DecisionUnit,
+} from './style/card.js';
+
+export {
+  DESC_DENSITY_HIGH_MIN,
+  DESC_DENSITY_LOW_MAX,
+  SAMPLE_MAX_CHARS,
+  SENTENCE_LEN_LONG_MIN,
+  SENTENCE_LEN_SHORT_MAX,
+  averageSentenceLen,
+  computeMetrics,
+  countUserParas,
+  descDensityBand,
+  descMarkerDensity,
+  detectPov,
+  dialogueDensity,
+  extractDialogue,
+  pickSample,
+  removeDialogue,
+  sentenceLenBand,
+  splitSentences,
+} from './style/stats.js';
+
+export { CHOICE_ID_BUCKET_MS, deriveChoiceId, makeChoiceEvent } from './style/events.js';

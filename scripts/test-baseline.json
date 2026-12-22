@@ -1,0 +1,2675 @@
+{
+  "note": "测试用例基线（只增不减）。由 scripts/check-test-baseline.mjs 校验；条目仅在「同一提交里删被测代码 + 删条目 + 记原因」时才准动。",
+  "frozenOn": "2026-12-22",
+  "head": "948ae6a",
+  "total": 497,
+  "files": 31,
+  "frozenLegacy": 64,
+  "mixed": 11,
+  "protectedFloor": 422,
+  "frozenFiles": [
+    "apps/dream-shell/src/__tests__/theme.test.ts",
+    "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+    "apps/dream-shell/src/__tests__/flow-lines.test.ts"
+  ],
+  "mixedFiles": [
+    "apps/dream-shell/src/__tests__/independent-state-validation.test.ts"
+  ],
+  "entries": [
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 check 失败 → error(stage=check)，消息截断到 300 字且不抛错",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 check 把超时传给插件（死代理下能尽快失败）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 getVersion 失败时回落构建期版本，不让 init 抛错",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 install 失败 → error(stage=install)，不调 relaunch，且保留句柄以便重试",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 install：Started/Progress/Finished 驱动进度，最后 relaunch 一次",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 安装成功但 relaunch 失败 → error 提示手动重启",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 忙碌期间重复点击 check / install 直接返回当前状态，不重复发请求",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 无更新 → up-to-date；有更新 → available（带 body / version）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 没有待安装句柄时 install() 退化为一次检查（弹层「重试」路径）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 浏览器环境 init → unsupported，且 check 不会再发请求",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · createUpdater 流程 重复 check 会释放上一次的更新句柄（避免 Rust 侧资源泄漏）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） available：亮圆点、显示真实版本与 release notes、主按钮立即更新",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） checking：文案「检查中…」且按钮禁用、忙碌",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） downloading：有总长显示百分比，未知总长显示已下载字节",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） error：检查失败给「重试」并回到 check，install 失败也给「重试」但重试安装",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） idle：主按钮是「立即检查」，副按钮「稍后」",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） installing / installed：不再接受点击，安装完提示重启",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） unsupported：明说网页版不支持自动更新，主按钮只是关闭",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） up-to-date：显示已是最新版本，两个版本号一致",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · describeState（状态 → 视图纯映射） 版本号缺失时不显示「vundefined」",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · 版本号与格式化工具 buildVersion 在无构建期注入时回落到 0.0.0（不抛错）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · 版本号与格式化工具 bytesLabel 给 B / KB / MB 且异常值兜到 0 B",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/app-updater.test.ts",
+      "fullName": "app-updater · 版本号与格式化工具 progressPercent：有总长算百分比并夹在 0–100，未知总长返回 null",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "applyContinuation：只增不改 段中插入：原文前半 + 候选 + 原文后半（原文逐字保留）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "applyContinuation：只增不改 段尾插入：追加在原文之后",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "applyContinuation：只增不改 空段：at=0 时结果就是候选本身",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "applyContinuation：只增不改 越界/非法 at 被夹回 [0, len]（不丢字、不篡改）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "buildContinuationRequest：请求拼装 system 固定提示词 + user 为上下文；temperature 0.9 / maxTokens 420",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "buildContinuationRequest：请求拼装 上下文为空也返回合法结构（不抛错）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "cleanContinuation：清洗模型输出 null / undefined 安全返回空串",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "cleanContinuation：清洗模型输出 去 \\r、把换行拍平、去首尾引号、压缩多空格",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "cleanContinuation：清洗模型输出 按码点截断：默认 360 字，且不把代理对截半",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "ghostBadgeText：来源徽标 模型来源：单候选无徽标，多候选只有序号",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "ghostBadgeText：来源徽标 模板来源一律带「本地草稿」；多候选追加序号",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 at 为 null/缺省 → 取段尾（at=len）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 at 越界时夹回段尾，不产生非法锚点",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 段中 at 落在段中：context 只取 at 之前，不泄露后文",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 段中短前文：先前文段落（近→远）补到 240 字，拼接顺序为 远…近 + 本段",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 空段且有上文 → at=0，context 取上文尾部（≤240 字，保留尾部）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 空段且没有上文 → need-first-line（先写一句开头）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 空段：多段上文按 远→近 拼回时间顺序",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 纯空白前缀且无上文 → no-context",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 补到 240 字即停：近段已足够长时不再往前取远段",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 超长 before：context 上限 600 字且保留尾部",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "resolveAnchor：at 锚点解析 非空段且 at=0 → at-start（光标在句首不是锚点）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "stripRepeatedPrefix：裁掉模型复述的原文尾部 at < 6 → 无法判断重复，原样返回",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "stripRepeatedPrefix：裁掉模型复述的原文尾部 候选以原文尾部 24 字开头 → 取最长命中裁 24 字",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "stripRepeatedPrefix：裁掉模型复述的原文尾部 候选以原文尾部 6 字开头 → 裁掉重复前缀",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "stripRepeatedPrefix：裁掉模型复述的原文尾部 没有重复 → 原样返回",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/continuation.test.ts",
+      "fullName": "stripRepeatedPrefix：裁掉模型复述的原文尾部 裁掉后只剩空白 → 返回空串（调用方按\"模型返回为空\"处理）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "loopbackProxy 本机目标注入 proxy，且 noProxy 覆盖 127.0.0.1 / localhost",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "loopbackProxy 相对路径 / 空串 / 非 http(s) 一律判非本机",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "loopbackProxy 非本机目标返回 null（保留系统 / 环境代理行为）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "readRequestUrl string / URL / Request 都能读出绝对地址",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "readRequestUrl 取不到地址的输入返回空串",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "readRequestUrl 相对地址用 globalThis.location.href 补全，没有 location 时返回空串",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy init 为 undefined 时也能注入（基于空对象）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy init 是不可用值时安全降级（不抛）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy loopback 目标注入 proxy，且不改动传入的 init 原对象",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy 相对路径 / 空串不会误注入 proxy",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy 调用方自带 proxy 时不覆盖",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy 非 loopback 且 init 为 undefined 时返回空对象",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/desktop-fetch-proxy.test.ts",
+      "fullName": "withLoopbackProxy 非 loopback 目标不注入 proxy 键（原样返回同一个 init）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / computeFrameScale 下限 0.25：极小视口也不会缩到看不见",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / computeFrameScale 尺寸为 0 / 负值时退回 1，不产生 NaN",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / computeFrameScale 平板高 1180 在 900 高窗口里会被缩到 < 1",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / computeFrameScale 视口不够大时按较紧的一轴等比缩小（留出 margin）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / computeFrameScale 视口够大时不缩放（手机 390×844 放进 1440×900 窗口）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / resolvePreviewRole dev + pc → bar（应用本体 + 底部切换条）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / resolvePreviewRole dev + 手机 / 平板 → host（只渲染设备外框，应用在 iframe 里启动）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / resolvePreviewRole 非 dev、Tauri 窗口、iframe 内一律 plain（不挂任何开发 UI）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / 设备规格 pc 没有外框规格；未知输入归一到 pc",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/dev-preview.test.ts",
+      "fullName": "dev-preview / 设备规格 手机视口 390×844、平板视口 820×1180",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A1 addParagraph 不改入参，返回新文档且追加在末尾",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A2 updateParagraph 不改入参，命中段落替换；patch 不能劫持 id",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A3 removeParagraph 不改入参，未命中段落保持对象引用",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A4 moveParagraph 不改入参（原顺序保持），返回新顺序",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A5 acceptDraft 不改入参（原草稿仍在），返回草稿已清的新段落",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A6 rejectDraft 不改入参，只清草稿不动正文/来源",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A7 splitParagraph 不改入参（原仍为 3 段），返回 4 段新文档",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A8 toPlainText 对冻结文档只读不抛",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "A · 不可变性：deepFreeze 入参后调用不得改写原对象 A9 createDocument 不改写 partial（冻结 partial 亦可调用）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "B · 无操作短路：未命中 / 零位移 / 无草稿返回同一引用 B1 updateParagraph / removeParagraph / splitParagraph 未命中返回原 doc",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "B · 无操作短路：未命中 / 零位移 / 无草稿返回同一引用 B2 moveParagraph 未命中或 delta=0 返回原 doc",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "B · 无操作短路：未命中 / 零位移 / 无草稿返回同一引用 B3 acceptDraft / rejectDraft 对无草稿段落返回原 doc",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "B · 无操作短路：未命中 / 零位移 / 无草稿返回同一引用 B4 moveParagraph 被钳制回原位时返回原 doc（不产生假更新）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "C · splitParagraph 边界与归属 C1 中段切分：左段保留原 id，右段新 id，拼接等于原文",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "C · splitParagraph 边界与归属 C2 offset=0：左段空文本但保留 id，右段为全文",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "C · splitParagraph 边界与归属 C3 offset=text.length：左段全文，右段空文本且仍生成新段",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "C · splitParagraph 边界与归属 C4 负 offset 与超长 offset 钳制到 [0, len]",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "C · splitParagraph 边界与归属 C5 anchors 深拷贝到右段（不与左段共享数组引用）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "C · splitParagraph 边界与归属 C6 切分后两段都不带草稿层（CONCERN-1 修复：草稿针对整段，切分后语义不再对应）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "D · 接受 / 拒绝草稿 D1 接受 template 草稿：source 变为 template 且草稿字段不泄漏",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "D · 接受 / 拒绝草稿 D2 拒绝草稿：正文、来源、锚点均保持原样",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "E · moveParagraph 钳制与顺序稳定 E1 上移 / 下移位置精确，段落集合不丢不重",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "E · moveParagraph 钳制与顺序稳定 E2 越过尾部钳制到末位，段落不丢失",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "E · moveParagraph 钳制与顺序稳定 E3 越过首部钳制到首位，段落不丢失",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "E · moveParagraph 钳制与顺序稳定 E4 单段落文档任意 delta 都保持原引用",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "F · toPlainText F1 按段落顺序以单个换行连接",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "F · toPlainText F2 空段落保留为空行，不吞段落",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "F · toPlainText F3 零段落返回空串",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "G · uid 注入与复位 G1 注入后 createDocument 的 doc/para id 可预测",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "G · uid 注入与复位 G2 addParagraph 与 splitParagraph 复用同一个注入生成器",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "G · uid 注入与复位 G3 resetDocUid 恢复默认计数器且从 doc-1 重新计数（doc/para 共享计数器，故 doc id 跳号）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "G · uid 注入与复位 G4 setDocUid(null) 同样恢复默认生成器",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "H · db.ts 地基：密钥白名单与无库降级（零新增依赖） H1 saveProviders 落盘对象仅含白名单字段，apiKey/secret/token/嵌套密钥全被裁掉",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "H · db.ts 地基：密钥白名单与无库降级（零新增依赖） H2 loadProviders 对历史脏数据二次裁剪（防御旧版本落盘密钥）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "H · db.ts 地基：密钥白名单与无库降级（零新增依赖） H3 saveProviders 丢弃空 id 项，不写无效行",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/docmodel-validation.test.ts",
+      "fullName": "H · db.ts 地基：密钥白名单与无库降级（零新增依赖） H4 无 indexedDB 时全部方法静默降级为空读 / 静默写，不抛错",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "appendEntry 60s 内同 scope + message 去重（返回原数组）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "appendEntry 上限 100 条（新的最多）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "appendEntry 写入前脱敏 + 截断",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "appendEntry 同 scope 但 message 不同、或 scope 不同、或超过 60s 都可再次记录",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "appendEntry 新的在前，且不修改入参数组",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "formatLogText / formatLogTime 单条形如 `时间 [scope] message`，detail 下一行缩进",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "formatLogText / formatLogTime 时间格式为本地时间 YYYY-MM-DD HH:mm:ss",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "parseStoredEntries 坏 JSON / 非数组 / 空值 → []",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "parseStoredEntries 按 t 降序，最多取最新 100 条",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "parseStoredEntries 超过 7 天的过滤掉；明显在未来的（>1 天）过滤掉；轻微未来保留",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "parseStoredEntries 超长 message / detail 截断，且内容被脱敏",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "parseStoredEntries 逐条校验：非法项丢弃",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 不误伤普通文案，且幂等",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 脱敏 Authorization: Basic（大小写不敏感）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 脱敏 Bearer token",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 脱敏 URL userinfo（保留协议），不带 userinfo 的地址不误伤",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 脱敏 URL 查询参数 ?key= / &key= / &token= / &api_key=",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 脱敏 api_key / apiKey / apikey 的 = : 与 JSON 值",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "redactSecrets 脱敏 sk- 开头的长串",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） AbortError 不入库",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） recordError：Error 取 `${name}: ${message}` + stack",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） recordError：非 Error 取 String(err)",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） recordMessage 写入，同一文案 60s 内去重",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） 无 localStorage 时也能记录、读取、清空（不抛）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） 无 localStorage 时重复 initErrorLog 不清空已记录的内存条目",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（无 localStorage：退化为纯内存） 记录进日志的文案同样脱敏",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（有 localStorage：持久化 / 载入 / 清空） initErrorLog 从 localStorage 载入并裁剪，把规范值写回",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（有 localStorage：持久化 / 载入 / 清空） localStorage 抛错时静默降级（不把主流程弄挂）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/error-log.test.ts",
+      "fullName": "运行时 API（有 localStorage：持久化 / 载入 / 清空） 写入后落 localStorage，clearErrorLog 后键被移除",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "A docToFlow A1 普通段落逐段成行，保留 id/source/text",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "A docToFlow A2 草稿段（text 为空且有 draft）不进入编辑行",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "A docToFlow A3 段落 text 含 \\n 时按行拆分：首行沿用原 id，续行用确定性派生 id 且 source 不变",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "A docToFlow A4 全是草稿段 / 空文档时兜底一条空行，且 id 由 doc.id 派生、多次调用结果一致",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "A docToFlow A5 多次调用不共享可变数据（不可变）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "B flowToParagraphs B1 往返：doc → flow → paragraphs 文本/来源/id 不变，草稿段仍在末尾",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "B flowToParagraphs B2 草稿段绝不丢失：doc 只有草稿段时，往返也保留它（流里另有兜底空行）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "B flowToParagraphs B3 带 text 又有 draft 的旧段落按 id 保留 draft；anchors 深拷贝不共享引用",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "B flowToParagraphs B4 用户新增的行（新 id）不带旧 draft，source 按新行传入值",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "C flowText / flowMeta / sameFlow / isDraftParagraph C1 flowText 用单个换行连接，flowMeta 只取 id/source",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "C flowText / flowMeta / sameFlow / isDraftParagraph C2 sameFlow 对 id / source / text / 长度任一不同都返回 false",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "C flowText / flowMeta / sameFlow / isDraftParagraph C3 isDraftParagraph：只有「有 draft 且 text 为空」才算草稿段",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D1 行内插入字符：meta 完全不变，不变量成立",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D2 行尾 Enter：原行保留 id/source，新行是新 id + source user",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D3 行首 Enter：原文所在行保住旧 id/source，空的新行是 source user（不能把 AI 段洗成用户段）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D4 行中 Enter：前半行保留旧 id/source，后半行是新段",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D5 删除换行合并两行：合并行沿用起始行，被删行消失，后续行归属不错位",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D6 多行粘贴替换第 2 行中的片段：首行沿用 l2，其余新行是 user，第三行仍是 l3",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D7 跨行替换选区（第 1 行尾到第 2 行中）：首行沿用 l1，被覆盖的 l2 不再出现，l3 保留",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D8 旧 meta 缺失或比行数短：按新段补齐，不越界、不抛出",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/flow-lines.test.ts",
+      "fullName": "D nextMeta D9 大量随机变更下不变量恒成立：meta.length 始终等于行数",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "createIdSeq absorb 取尾部数字且只升不降，忽略无效输入",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "createIdSeq absorbAll 吸收一组 id（忽略非法项）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "createIdSeq 空序号从 1 开始自增并按前缀拼接",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 回归：加载已保存的 d1/d2/p1..p3 后，新建 id 不与其相撞",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 回归：首次启动的硬编码默认文档（d1/d2 + p1..p5）同样不撞号",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 对已 heal 的文档再调用一次是幂等的：返回 0 且 id 不变",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 段落 id 与章节 id 相撞时也会换新 id（全局唯一）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 空的章节 id 会被重新分配",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 重复 / 空的段落 id 会被重新分配（全局去重），计数正确",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/id-seq.test.ts",
+      "fullName": "healDocumentIds 重复的章节 id 去重：保留第一个，后出现者换新 id，顺序不变",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.A 显式 mock：effective.kind=mock 且状态行匹配",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.B provider 缺失：effective.kind=mock 且状态行匹配",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.C modelId 空：effective.kind=mock 且状态行匹配",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.D 密钥空：effective.kind=mock 且状态行匹配",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.E provider 生效：effective.kind=provider 且状态行匹配",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.F 目录外 modelId 也生效（状态行与 effective 一致）",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S1 状态一致性：effectiveStatus 与 effective 四分支 IV-S1.G 自由输入分支口径 = effective.kind（mock 记笔记 / provider 真生成）",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S2 localStorage 密钥边界 IV-S2.1 saveProviders + saveSelection 写入文本不含密钥、只写两个键",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S2 localStorage 密钥边界 IV-S2.2 刷新语义：删光提供商后 loadProviders 得 []，不复活预设",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S2 localStorage 密钥边界 IV-S2.3 selection 指向已删 provider 时回落 mock（不抛错）",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/independent-state-validation.test.ts",
+      "fullName": "IV-S2 localStorage 密钥边界 IV-S2.4 密钥只存在于 secrets 内存对象，从不进入持久化结构",
+      "status": "mixed"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 deleteSecret → secret_delete；空 id 不发命令",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 getSecret → secret_get；有值返回去空白后的字符串，null / 空白 / 非字符串视为未保存",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 getSecret 空 id 直接返回 null 且不发命令",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 hasSecret → secret_has；空 id 返回 false 且不发命令",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 hasSecret 把后端返回值转成布尔",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 saveSecret → secret_set，参数为 camelCase 的 providerId / secret，并裁掉首尾空白",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 命令与参数形状 saveSecret 忽略空 id / 空白密钥（与 MemoryVault 一致，不发命令）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 错误包装不泄露密钥 Error / 字符串拒绝都包装为「系统钥匙串访问失败（动作）：原因」",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 错误包装不泄露密钥 Rust 侧已带「系统钥匙串」前缀的错误原样透传，不重复加前缀",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "KeyringVault · 错误包装不泄露密钥 底层错误信息意外夹带密钥时，先脱敏再抛出",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "secret-vault 工厂 · 运行时选择 MemoryVault 忽略空白 id / 密钥",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "secret-vault 工厂 · 运行时选择 存在 __TAURI_INTERNALS__ → KeyringVault，持久化",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/keyring-vault.test.ts",
+      "fullName": "secret-vault 工厂 · 运行时选择 无 Tauri 运行时（node / 浏览器）→ MemoryVault，非持久化",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 25 模型提供商：下拉含全部 25 个 model 项 + 1 个 manual，顺序保留，currentValue 不影响其他项",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 mock：currentValue=MOCK，manualProvider=null，不含 invalid 项",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 modelId 为空（含纯空白）：currentValue 是该提供商组的 manual option，不显示 custom",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 option label：有 label 用 `label（id）`，无 label 用 id",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 provider 不存在：追加 disabled invalid 项且 currentValue=INVALID，manualProvider=null",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 多提供商：所有模型都出现在 groups（跨 provider），空目录 provider 也保留 manual 组",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 目录外 modelId：在该提供商组补 custom 项且它就是 currentValue",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 空 providers 列表：只有 mock 顶层项（selection 指向 provider 时再加 invalid 项）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · buildModelPicker 聚合全部模型 选中目录内模型：currentValue 命中该 model option，manualProvider 为该提供商",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · 编码/解码 manual option value 解码为 kind:manual + providerId",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · 编码/解码 目录外任意 ID（含特殊字符）往返不丢字",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · 编码/解码 跨提供商模型 encode → decode 还原 providerId + modelId",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · 编码/解码 非法输入（空串 / 非 JSON / 非对象 / 缺字段 / 未知 kind / 空 providerId）返回 null 不抛",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/model-picker.test.ts",
+      "fullName": "model-picker · 编码/解码 顶层哨兵值与 invalid 哨兵值可解码",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · explainOfflineFallback（选好了却仍在跑模板的原因横幅） 密钥只有空白也算没填",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · explainOfflineFallback（选好了却仍在跑模板的原因横幅） 显式离线模板 / 真 AI 生效时不出横幅",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · explainOfflineFallback（选好了却仍在跑模板的原因横幅） 没选模型 ID → model-missing；提供商被删 → provider-missing",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · explainOfflineFallback（选好了却仍在跑模板的原因横幅） 选了真实模型但没有可用密钥（浏览器刷新后内存为空 / 钥匙串未保存）→ 提示缺密钥、正在跑固定模板",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 不修改入参 selection 对象（无副作用）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 复现修复：无密钥时选了目录外 modelId，编辑填密钥保存后不被覆盖，且立即生效",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 当前指向另一个提供商 → 保存别的提供商不劫持选择",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 当前指向该提供商且 modelId 为空白 → 视为空并补第一个模型",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 当前指向该提供商但 modelId 为空 → 保存后补第一个目录模型",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 当前指向该提供商但目录为空且 modelId 为空 → 保持空（不凭空编造模型）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 当前是离线模板 → 仅新增时自动切到新提供商；编辑已有提供商不打断离线选择",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 新增带目录的提供商（mock → 自动选中）：取第一个目录模型",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-save-selection.test.ts",
+      "fullName": "provider-store · nextSelectionAfterProviderSave 新增空目录提供商：选中该提供商但 modelId 为空，等用户输入",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · providers 坏 JSON / 非数组回落默认",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · providers 持久化往返稳定，且序列化文本不含任何密钥字样",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · providers 无存储 / 无记录时默认 [DeepSeek]",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · providers 无存储时 save 静默不抛",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · providers 裁决：合法空数组不回落预设",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 1) selection 为 mock → mock",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 2) provider 不存在 → mock",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 3) modelId 空（含纯空白）→ mock",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 4) 密钥空 → mock",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 5) 正常 → provider + modelId + apiKey",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 6) ollama-native 无密钥也生效（豁免密钥门槛）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · resolveEffectiveModel 五种分支 目录外 modelId 也可直接生效（不校验目录）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · selection providerId 合法但 modelId 缺失 → 空字符串，等用户输入",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · selection 往返稳定且只写 selection 键",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/provider-store.test.ts",
+      "fullName": "provider-store · selection 无记录 / 坏 JSON / 结构非法 → mock",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · SecretRevisions（水合版本号） 未 bump 过为 0，bump 逐次 +1，不同 providerId 互不影响",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · createKeyedQueue（按 providerId 串行化写操作） 不同 id 互不阻塞（快任务不必等慢任务）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · createKeyedQueue（按 providerId 串行化写操作） 任务抛错不阻断同 id 的后续任务，且 run 返回的 Promise 以 resolve 结束",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · createKeyedQueue（按 providerId 串行化写操作） 同一 id 任务全部完成后队列清空（再次提交立即执行）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · createKeyedQueue（按 providerId 串行化写操作） 同一 id 的写操作严格按提交顺序执行（先保存后清除不会乱序完成）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideHydrate（水合结果能否落进会话缓存） 协议已改成本机 Ollama → 丢弃 local",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideHydrate（水合结果能否落进会话缓存） 提供商已被删除 → 丢弃 missing",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideHydrate（水合结果能否落进会话缓存） 版本已变（期间保存了新密钥 / 清除 / 删除 / 改协议）→ 丢弃 stale，旧值绝不顶掉新值",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideHydrate（水合结果能否落进会话缓存） 版本未变、提供商仍在且非本机 Ollama → apply，并裁掉首尾空白",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideHydrate（水合结果能否落进会话缓存） 钥匙串无值 / 空白 → 丢弃 empty",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideSaveVaultOp（保存时对钥匙串的动作） 从其它协议改成本机 Ollama 保存 → delete（清掉此前保存的旧条目）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideSaveVaultOp（保存时对钥匙串的动作） 本机 Ollama → 本机 Ollama：无密钥残留则 none，有残留则 delete",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideSaveVaultOp（保存时对钥匙串的动作） 本机 Ollama：绝不写钥匙串；新建 → none（即使表单残留密钥文本）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/secret-sync.test.ts",
+      "fullName": "secret-sync · decideSaveVaultOp（保存时对钥匙串的动作） 非本机协议：填了新密钥 → set；留空 → none（绝不覆盖为空）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） applyTheme 同步 data-theme 与原生控件 color-scheme",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） nextTheme 只在明 / 暗之间切换",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） 写入后可读回（保存键与 index.html 首屏脚本一致）",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） 存储抛错（隐私模式）不崩，退回默认暗色 / 静默忽略写入",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） 存过的明色 / 暗色都被尊重",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） 没有任何记录时默认暗色，不跟随系统",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/theme.test.ts",
+      "fullName": "主题偏好（默认暗色） 非法值（旧版 / 脏数据）回落暗色",
+      "status": "frozen"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "moveDocToTrash 找不到 id 返回 entry:null 且原样返回入参",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "moveDocToTrash 移出章节生成 entry（origIndex 为原下标），unshift 进新数组，不改原数组",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "purgeTrashEntry / clearTrash 只移除目标条目，且不改原数组",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "restoreTrashEntry id 冲突时重新分配（含段落），且 seq 之后生成的不再撞",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "restoreTrashEntry 不冲突时保留原 id（含段落）",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "restoreTrashEntry 删除 → 恢复往返：内容一致、位置还原、回收站清空",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "restoreTrashEntry 按 origIndex 插回原位置；origIndex 越界夹到末尾；找不到 entry 返回 null",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "sanitizeTrashEntries 逐条容错：非法条目丢弃，缺省值补齐，段落 ai 强制布尔",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/trash.test.ts",
+      "fullName": "sanitizeTrashEntries 非数组 / 缺省输入返回空数组",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/works-store.test.ts",
+      "fullName": "WorksPort · LocalStorageStore 多书 createWork / listWorks / openWork 切书互不污染",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/works-store.test.ts",
+      "fullName": "WorksPort · LocalStorageStore 多书 currentWorkId 随 openWork 更新，删除当前书后指向另一本",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/works-store.test.ts",
+      "fullName": "WorksPort · LocalStorageStore 多书 删除进回收站，可恢复；彻底删除与清空生效",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/works-store.test.ts",
+      "fullName": "WorksPort · LocalStorageStore 多书 损坏的 works 索引不抛异常，回退空索引",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/works-store.test.ts",
+      "fullName": "WorksPort · LocalStorageStore 多书 置顶优先排序，rename/pin 生效",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "MemoryVault 存取删语义正确；trim 后空值不写入；hasSecret 不泄露值",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "MemoryVault 绝不落盘：写入后假 storage 与 localStorage 均无密钥痕迹",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "WorkspacePort · LocalStorageStore listProviders / saveProviders / getSelection / setSelection 复用现有键",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "WorkspacePort · LocalStorageStore loadWorkspace / saveWorkspace 往返稳定，且只写 workspace 键",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "WorkspacePort · LocalStorageStore saveWorkspace 使用与 app.js 一致的字段顺序",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "WorkspacePort · LocalStorageStore 无存储（null storage）时 load/save 静默不抛",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "buildWorkspaceSnapshot · 异常数据容错 null / 空串 / 坏 JSON / 非对象 / docs 非数组或空 → null",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "buildWorkspaceSnapshot · 异常数据容错 trash：缺省为 []，带回收站的快照往返保留，非法条目被剔除",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "buildWorkspaceSnapshot · 异常数据容错 逐字段过滤：非法文档/段落被丢弃，缺 id 补生成，ai 强制布尔",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "legacy 迁移：buildLegacySnapshot / applyLegacySnapshot LocalStorageStore.importLegacy 写入并返回快照",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "legacy 迁移：buildLegacySnapshot / applyLegacySnapshot applyLegacySnapshot 在无存储时安全返回 0",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "legacy 迁移：buildLegacySnapshot / applyLegacySnapshot 无可用 workspace 时 snapshot 为 null，但原始键值仍被完整保留",
+      "status": "live"
+    },
+    {
+      "file": "apps/dream-shell/src/__tests__/workspace-store.test.ts",
+      "fullName": "legacy 迁移：buildLegacySnapshot / applyLegacySnapshot 采集全部 legacy 键原始值并解析快照；往返后原始数据保留",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "DeepSeekAdapter readDeepSeekKey 读取并裁剪环境变量，缺失返回 null",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "DeepSeekAdapter 无 key 时构造抛错，且不打印密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "DeepSeekAdapter 浏览器环境无 process 全局时不抛 ReferenceError",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "DeepSeekAdapter 用假 fetch 验证 SSE 流解析与 Authorization 头（密钥只在头里）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "MockAdapter cancel() 后 generate 抛出 AbortError",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "MockAdapter loop=true 时脚本耗尽后回到开头，不再抛错",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "MockAdapter reset() 后游标归零，可重新走脚本",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "MockAdapter 流式吐出完整 JSON 且标记 template",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "MockAdapter 脚本耗尽默认不循环：抛 ScriptExhausted（上层据此进入「先到这儿」）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "SSE 增量解析器 忽略非 data 行、注释行与非法 JSON",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/adapters.test.ts",
+      "fullName": "SSE 增量解析器 跨 chunk 的半行 JSON 能正确拼接并提取 delta",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "ContextAssembler summarizeSnapshot 折叠六组状态为可读文本",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "ContextAssembler 已登记实体名录装入提示（entityId + 类型 + 人话名称），并约束只能使用这些 entityId",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "ContextAssembler 把基调、确定性快照、对话历史都装入提示",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "ContextAssembler 没有实体名录时显式写（无），不把 undefined 塞进提示",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "ContextAssembler 纯函数：相同输入产出完全相同消息",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "extractPartialNarration（流式只显示正文，不显示原始 JSON） 与 parseProposal 一致：同一段 JSON 的 narration 完全一致",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "extractPartialNarration（流式只显示正文，不显示原始 JSON） 字段未到时返回空串；非 JSON 文本不误取；仅含其他字段的 JSON 返回空串",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "extractPartialNarration（流式只显示正文，不显示原始 JSON） 完整字段 → 取到整段正文",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "extractPartialNarration（流式只显示正文，不显示原始 JSON） 流式到一半（字符串未闭合）→ 只返回已到达的正文",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "extractPartialNarration（流式只显示正文，不显示原始 JSON） 转义序列：\\n、\\\"、\\uXXXX 正确还原；末尾不完整转义不输出半个字符",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "提案解析与事件补全 extractJson 容忍 markdown 代码块",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "提案解析与事件补全 parseProposal 容错缺字段并保留 consequences",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/context.test.ts",
+      "fullName": "提案解析与事件补全 seedToEvents 注入 scope/source，且 hash 稳定可幂等",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 上下文接续（不机械的关键） 历史写入「人话选了什么」而非内部 id，且下一轮提示带上已登记实体名录",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 Blocked 后 change_time 裁决改写事件并回到 preview 可重检",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 取消流式生成不会写入世界",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 定基调 → 提案 → 选卡 → 预览 → 提交 → 快照刷新",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 模型解析失败时降级为模板提案（明确标记 template）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 流式 token 回调可驱动打字机",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 点选即生效 → 自动下一轮 → 脚本耗尽抛 ScriptExhausted",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 硬冲突 → Blocked 且携带 resolutionOptions 与可裁决预览",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/dream-machine.test.ts",
+      "fullName": "DreamMachine 完整一轮 自由输入优先：记录 user turn 后再提案",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.1 三协议 URL / body / 错误信息（401/403/404/429/5xx）系统性扫描",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.2 网络异常（fetch 抛出带密钥 message）-> redactKey 生效，文案不含密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.3【探针】流读取中途抛错且 message 含密钥 -> 观测是否脱敏（redactKey 覆盖全路径？）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.4 fetchProviderModels 各失败路径（401/403/404/429/5xx、坏 JSON、网络异常）不含密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.5 构造异常（空 key / 空 modelId / 非法 baseUrl）文案不含密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.6 cancel 路径文案不含密钥且收敛为 AbortError",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-1 密钥边界：全路径不出现 apiKey IV-1.7 ProviderConfig 结构里不存在密钥字段（结构性保证，非仅文案）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-2 三协议请求构造逐字段比对官方格式 IV-2.1 OpenAI: Bearer / /chat/completions / messages 含 system / stream / max_tokens",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-2 三协议请求构造逐字段比对官方格式 IV-2.2 Anthropic: x-api-key / anthropic-version / browser header / 顶层 system / 首条 user / max_tokens 必填",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-2 三协议请求构造逐字段比对官方格式 IV-2.3 Anthropic 首条 assistant 时是否补 user（官方要求）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-2 三协议请求构造逐字段比对官方格式 IV-2.4 Gemini: x-goog-api-key 且不进 URL / systemInstruction / contents role=model|user / :streamGenerateContent?alt=sse / maxOutputTokens",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-2 三协议请求构造逐字段比对官方格式 IV-2.5 Gemini 模型目录 URL 不带密钥且用 pageSize",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-2 三协议请求构造逐字段比对官方格式 IV-2.6 SSE 三解析器协议内自洽（含跨 chunk 半行 / 非法 JSON / [DONE] 容错）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-3 容错对抗性输入与 append-only 语义 IV-3.1 parseProviderList：null/空串/坏JSON/非数组 -> 预设；合法空数组/全非法项 -> 不复活预设",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-3 容错对抗性输入与 append-only 语义 IV-3.2 upsertProvider 编辑不存在 id -> 报错，不悄悄变新增",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-3 容错对抗性输入与 append-only 语义 IV-3.3 删光后序列化往返仍是 []（不复活预设）；selection 指向已删 provider 由 UI 回落",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/independent-provider-validation.test.ts",
+      "fullName": "IV-3 容错对抗性输入与 append-only 语义 IV-3.4 normalizeProviderBaseUrl 对抗输入",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaAdapter cancel() 中止当前请求，抛 name=AbortError",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaAdapter jsonMode 时请求体带 format:\"json\"；默认不带",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaAdapter kind=byok；URL/headers/body 正确，content 聚合，thinking 不喂 onToken",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaAdapter 思考模型预算耗尽、正文全空 → 抛明确错误，不静默返回空串",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaAdapter 构造时拒绝非 loopback 地址与空 modelId",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaAdapter 流中 error 行 → 抛错；HTTP 404 读 {\"error\"} 文案",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaDeltaParser · NDJSON 单行 {\"error\":...} 抛错；坏 JSON 安全跳过",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaDeltaParser · NDJSON 只取 message.content，忽略 thinking，跨 chunk 半行安全",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "createOllamaDeltaParser · NDJSON 尾部无换行的最后一行经 flush 吐出",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "fetchOllamaModels GET /api/tags，过滤 embedding-only，去重，不带鉴权头",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "fetchOllamaModels 非 loopback 拒绝；HTTP 错误与格式错误文案",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "ollama-native 协议门槛 isLoopbackUrl 覆盖常见本机地址，拒绝远程与相似域名",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/ollama-adapter.test.ts",
+      "fullName": "ollama-native 协议门槛 validateProvider 对 ollama-native 强制 loopback，其他协议不受影响",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · anthropic-messages base 已含 /messages 时原样使用；无 system 时不传 system 字段",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · anthropic-messages system 合并顶层、首条补 user、默认 max_tokens=1200、密钥只在 x-api-key",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · gemini URL 带 encodeURIComponent + alt=sse，密钥只在 x-goog-api-key，body 结构正确",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · gemini contents 为空时 throw；无 maxTokens 时不带 maxOutputTokens",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · openai-chat URL / 头 / body 结构正确，密钥只在 Authorization，SSE 增量聚合",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · openai-chat base 已含 /chat/completions 时不重复拼接",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 取消与错误 HTTP 401/404/429/500 文案映射，且 message 不含密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 取消与错误 cancel() 中止当前请求，抛 name=AbortError",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 取消与错误 外部 signal 取消同样收敛为 AbortError",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 取消与错误 生成流读取中途抛错（message 含密钥）→ 包装为「生成流中断」并脱敏，releaseLock 仍执行",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 取消与错误 生成流读取抛 AbortError → 收敛为「生成已取消」，不被包装成「生成流中断」",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 取消与错误 网络异常包装为「网络请求失败」且脱敏",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "createModelAdapter · 构造与门面 kind/name 正确；空 key、空 modelId、非法 baseUrl 直接 throw 且不泄密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels anthropic-messages：带三个头，读 display_name 为 label，root 去 /messages",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels gemini：pageSize=1000 + x-goog-api-key，去 models/ 前缀并过滤不支持 generateContent 的项",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels json() 抛错时按格式无法识别处理",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels openai-chat：GET /models + Bearer，解析 data[].id 并去重",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels openai-chat：base 含 /chat/completions 时 root 去掉端点",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels 空密钥直接 throw，不发请求",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "fetchProviderModels 非 2xx 与格式错误路径文案，且都不含密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "新增 SSE 解析器 Anthropic 只取 content_block_delta / text_delta，跨 chunk 半行安全",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "新增 SSE 解析器 Anthropic 忽略非 text_delta 事件（message_delta / content_block_start）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/provider-adapters.test.ts",
+      "fullName": "新增 SSE 解析器 Gemini 按序吐出多 part，跨 chunk 半行安全，忽略非 data 行",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · validateProvider id：合法 / 缺失 / 格式错 / 与 existing 重复 / 编辑自身不冲突",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · validateProvider models：trim / 去空 / 去重保留首个 / label 可选；undefined 与 null 按空目录容错",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · validateProvider name / baseUrl / protocol / models 逐字段错误文案",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · validateProvider 合法草稿归一化为 ProviderConfig",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 parseProviderList 丢弃非法项、按 id 去重、容忍旧配置缺 models",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 parseProviderList 对 null / 空串 / 坏 JSON / 非数组回退 DeepSeek 预设",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 removeProvider 只删目标且返回新数组",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 serialize / parse 往返稳定",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 upsert 新增 / 编辑（id 不变）/ 失败不改原数组",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 裁决：editingId 找不到时返回错误，编辑不悄悄变成新增",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 列表纯函数 裁决：合法空数组返回 []，不让已删光的预设复活",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 常量与工具 API_PROTOCOLS 四个枚举与标签齐备；DEEPSEEK_PROVIDER 自身合法",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/providers.test.ts",
+      "fullName": "providers · 常量与工具 normalizeProviderBaseUrl 去尾斜杠、只接受 http(s)",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "I · 来源诚实：注入值压过模型自报 origin（parseProposalLoose 路径） I1 自报 ai + 注入 template → 顶层与每个选项都被强制为 template",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "I · 来源诚实：注入值压过模型自报 origin（parseProposalLoose 路径） I2 自报 template + 注入 ai → 顶层与选项都被强制为 ai（与开发者测试方向相反）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "I · 来源诚实：注入值压过模型自报 origin（parseProposalLoose 路径） I3 走 JSON 修复分支时 origin 仍由调用方注入（自报 ai / 尾逗号 / 注入 template）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "J · 字符串未闭合：宁可失败也不猜正文 J1 narration 字符串未闭合 → ok:false 且不回显疑似密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "J · 字符串未闭合：宁可失败也不猜正文 J2 选项内字符串未闭合 → ok:false（不让半截选项混入提案）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "J · 字符串未闭合：宁可失败也不猜正文 J3 结尾是半个转义符 → ok:false（不输出半个字符）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "K · baseUrl 凭据的百分号编码绕过探针 K1 单层编码的 key / api_key / 大小写变体仍被识别",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "K · baseUrl 凭据的百分号编码绕过探针 K2 双重编码 %256bey 已被识别（CONCERN-2 修复：参数名二次解码后匹配）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "K · baseUrl 凭据的百分号编码绕过探针 K3 validateProvider 对单层编码 key 同样硬拦截",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "K · baseUrl 凭据的百分号编码绕过探针 K4 userinfo 优先命中且检测函数不回显凭据值",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "L · seedToEvents 幂等哈希：审计字段不进哈希，业务字段必须进哈希 L1 多事件下不同 proposedBy + 不同 recordedAt 不改变任何一条 contentHash",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "L · seedToEvents 幂等哈希：审计字段不进哈希，业务字段必须进哈希 L2 contentHash 与直接 seedHash 计算一致，证明审计字段未进入哈希基",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "L · seedToEvents 幂等哈希：审计字段不进哈希，业务字段必须进哈希 L3 业务字段或 scope 变化必须改变哈希（防止常量哈希伪幂等）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "L · seedToEvents 幂等哈希：审计字段不进哈希，业务字段必须进哈希 L4 recordedAt 逐事件由注入 clock 生成，非 epoch 且为合法 ISO",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "L · seedToEvents 幂等哈希：审计字段不进哈希，业务字段必须进哈希 L5 默认审计值：proposedBy=user / source=user / recordedAt 非 epoch / valid 为半开区间",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-independent.test.ts",
+      "fullName": "L · seedToEvents 幂等哈希：审计字段不进哈希，业务字段必须进哈希 L6 显式 valid / requires / causeEventIds 不被默认值覆盖",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-1 来源诚实：不采信模型自报 origin parseProposal 注入 origin=template 时，即使模型自报 ai 也强制为 template",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-1 来源诚实：不采信模型自报 origin parseProposal 默认 origin=ai，忽略 JSON 内自报的 template",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-2 JSON 宽松兜底 parseProposalLoose 不可修复时返回失败原因，且不含原文/密钥",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-2 JSON 宽松兜底 parseProposalLoose 合法 JSON：repaired=false",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-2 JSON 宽松兜底 parseProposalLoose 字符串内裸换行转义后可解析",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-2 JSON 宽松兜底 parseProposalLoose 尾逗号可修复，repaired=true",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-2 JSON 宽松兜底 parseProposalLoose 截断 JSON 补全括号可修复",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-3 baseUrl 凭据拦截 normalize 后仍保留路径，但校验层已拦截",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-3 baseUrl 凭据拦截 validateProvider 拒绝带凭据的地址（领域层硬拦截）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-3 baseUrl 凭据拦截 命中 userinfo（URL 内嵌账号密码）",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-3 baseUrl 凭据拦截 命中常见凭据参数名",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-3 baseUrl 凭据拦截 普通地址不误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-4 proposedBy + 真实时间戳 proposedBy/时间戳变化不破坏 contentHash 幂等",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-4 proposedBy + 真实时间戳 seedToEvents 写入 proposedBy，recordedAt 非 epoch",
+      "status": "live"
+    },
+    {
+      "file": "packages/dream-core/src/__tests__/wave0-p0.test.ts",
+      "fullName": "P0-4 proposedBy + 真实时间戳 默认 proposedBy=user，recordedAt 是真实时间（非 epoch）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/birth-requires-regression.test.ts",
+      "fullName": "出生前引用保险（H3 alive 默认 true 的配套约束） 历史 requires 已写入、本次才补 birth -> 同样拦截",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/birth-requires-regression.test.ts",
+      "fullName": "出生前引用保险（H3 alive 默认 true 的配套约束） 同实体自身事件早于出生（原 C-H5-2 路径）仍被拦截",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/birth-requires-regression.test.ts",
+      "fullName": "出生前引用保险（H3 alive 默认 true 的配套约束） 对照：实体先出生、后引用 -> 放行",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/birth-requires-regression.test.ts",
+      "fullName": "出生前引用保险（H3 alive 默认 true 的配套约束） 跨 branch 隔离：另一分支的 birth 不应干扰本分支引用",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/birth-requires-regression.test.ts",
+      "fullName": "出生前引用保险（H3 alive 默认 true 的配套约束） 跨实体 requires 引用尚未出生的实体 -> H5_TIME_MONOTONICITY",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/engine.test.ts",
+      "fullName": "DomainEventBus 按类型过滤 + since 回放 + 退订",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/engine.test.ts",
+      "fullName": "UnitOfWork 事务原子性 fn 抛错 → 整体回滚，store 不变",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/engine.test.ts",
+      "fullName": "overlaps 半开区间端点语义 from == 前一个 to 不重叠；to=null 按 +∞",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/engine.test.ts",
+      "fullName": "snapshotAt 时序查询（valid.from <= at < valid.to） at == to 时失效（右开）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/engine.test.ts",
+      "fullName": "snapshotAt 时序查询（valid.from <= at < valid.to） 按 entityType 分组，端点右开，跨 branch/timeline 隔离",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/engine.test.ts",
+      "fullName": "内核零 UI 依赖（源码静态检查） kernel 源码不得出现 React/CSS/DOM 引用",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H1-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H1-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H1-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H1-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H1-5 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H2-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H2-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H2-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H2-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H3-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H3-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H3-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H3-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H4-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H4-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H4-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H4-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H5-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H5-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H5-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H5-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H6-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H6-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H6-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H6-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H7-1 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H7-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H7-3 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） A-H7-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H1-1 [必拦] → H1_OVERLAP",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H1-2 [必拦] → H1_OVERLAP",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H1-3 [必拦] → H1_DUPLICATE_AT",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H2-1 [必拦] → H2_ILLEGAL_TRANSITION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H2-2 [必拦] → H2_ILLEGAL_TRANSITION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H3-1 [必拦] → H3_PRECONDITION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H3-2 [必拦] → H3_PRECONDITION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H3-3 [必拦] → H3_PRECONDITION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H4-1 [必拦] → H4_CAUSAL_INVERSION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H4-2 [必拦] → H4_CAUSAL_INVERSION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H5-1 [必拦] → H5_TIME_MONOTONICITY",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H5-2 [必拦] → H5_TIME_MONOTONICITY",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H6-1 [必拦] → H6_UNIQUENESS",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H6-2 [必拦] → H6_UNIQUENESS",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H7-1 [必拦] → H7_DANGLING_REF",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） C-H7-2 [必拦] → H7_DANGLING_REF",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） G-1 [必拦] → H1_OVERLAP",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） G-2 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） G-3 [必拦] → H2_ILLEGAL_TRANSITION",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） G-4 [必放] → 零误报",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "H1–H7 Golden Cases（QA 基线 49 条） 基线规模：18 conflict + 31 allow = 49",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "R2 整批原子性 / R9 预检一致 / R8 幂等 G-1：冲突批次中\"好事件\"也不得写入（整批回滚）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "R2 整批原子性 / R9 预检一致 / R8 幂等 G-2：相同 contentHash 重复提交 → 去重放行，只写一次",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/h1-h7-golden.test.ts",
+      "fullName": "R2 整批原子性 / R9 预检一致 / R8 幂等 G-3：precheck 与 commitEvents 的 code 集合一致，且 precheck 零写入",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "A 规格确认：出生时序 + alive 默认 true A1 跨实体 requires 引用尚未出生的实体 -> 必须 H5_TIME_MONOTONICITY（复验本轮修复的漏报）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "A 规格确认：出生时序 + alive 默认 true A2 反向：先出生(t=0)、后引用(t=10) -> 必须放行",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "A 规格确认：出生时序 + alive 默认 true A3 requires 一个永远不存在的非 alive 属性 eq true -> 必须 H3_PRECONDITION（确认非 alive 无默认值兜底）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "A 规格确认：出生时序 + alive 默认 true A4 历史 requires 已写入、本次才补 birth -> 仍须拦截（回归防护）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "A 规格确认：出生时序 + alive 默认 true A5 跨 branch 的 birth 不应干扰本分支引用 -> 放行",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B1 半开区间端点相等 [0,10)/[10,20) 不同值 -> 无 H1",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B2 同刻不同 hash(值不同) -> 仅 H1_DUPLICATE_AT，不叠加 H1_OVERLAP",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B3 owner 唯一属性重叠 -> 只报 H6，不叠加 H1",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B4 跨 branch 同名实体互不冲突 -> 放行",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B5 跨 timeline 同名实体互不冲突 -> 放行",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B6 批次原子性：一批含 1 个冲突事件 -> 用 snapshotAt 证明好事件也不落库",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B7 幂等：相同 contentHash 重复提交 -> ok:true 且事件总线 size 不增",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B8 事件总线 since 回放：只回放指定 id 之后的事件",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "B 边界探针 B9 H4/H7 区分：cause 悬空 -> H7；cause 存在但不早于结果 -> H4",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "C 缺口探测（观测真实行为） C1【核心判断】无 birth 的实体被 requires alive eq true 引用 -> 观测是否放行",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "C 缺口探测（观测真实行为） C2 同刻同值不同 hash -> 观测是否漏报 H1_DUPLICATE_AT",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "C 缺口探测（观测真实行为） C3 progress=destroyed 后恢复 -> 观测 H2 是否触发（非 alive 终止态）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "C 缺口探测（观测真实行为） C4 precheck 与 commit 对同一批返回一致 code（R9）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "C 缺口探测（观测真实行为） C5 作用域不一致（预注册 line-1、事件用 line-9）-> 观测 H7（证明隔离是调用方责任）",
+      "status": "live"
+    },
+    {
+      "file": "packages/kernel/src/__tests__/independent-validation.test.ts",
+      "fullName": "C 缺口探测（观测真实行为） C6 跨 timeline 的 birth 不干扰 requires（作用域隔离）",
+      "status": "live"
+    }
+  ],
+  "rustMapping": [
+    {
+      "rustId": "db::empty_db_loads_none_and_defaults",
+      "vitestId": "electron/db/workspace.test.ts::空库读出 null 与默认值",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::save_then_load_roundtrip",
+      "vitestId": "electron/db/workspace.test.ts::写入后读回逐字段相等（含 origin 映射）",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::save_replaces_whole_tree_and_orders_positions",
+      "vitestId": "electron/db/workspace.test.ts::整树替换且 position 有序",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::transaction_rolls_back_on_failure",
+      "vitestId": "electron/db/workspace.test.ts::事务失败回滚后旧数据仍在",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::providers_roundtrip_and_no_secret_column",
+      "vitestId": "electron/db/workspace.test.ts::provider 往返且表结构无密钥列",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::selection_roundtrip",
+      "vitestId": "electron/db/workspace.test.ts::selection 往返",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::legacy_import_is_idempotent_and_archives_raw",
+      "vitestId": "",
+      "state": "dropped",
+      "reason": "用户已确认「无人使用 + 取消 Tauri→Electron 数据迁移」：不写 localStorage legacy 键 → SQLite 的导入/归档路径，该断言对象在 Electron 侧不存在（db 17 → 15 的第 1 条丢弃）"
+    },
+    {
+      "rustId": "db::legacy_import_without_snapshot_still_imports_providers",
+      "vitestId": "",
+      "state": "dropped",
+      "reason": "同上：legacy 导入路径整体取消（db 17 → 15 的第 2 条丢弃）"
+    },
+    {
+      "rustId": "db::trash_roundtrip_preserves_order_metadata_and_origin",
+      "vitestId": "electron/db/trash.test.ts::回收站往返保留顺序/元数据/origin",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::snapshot_json_without_trash_defaults_to_empty",
+      "vitestId": "electron/db/workspace.test.ts::无 trash 字段的快照读出空回收站",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::saving_without_trash_clears_old_trash",
+      "vitestId": "electron/db/trash.test.ts::保存空回收站会清掉旧回收站",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::v1_database_gains_trash_tables_on_open",
+      "vitestId": "electron/db/workspace.test.ts::打开库即建全量 schema（含 trash_*），无需 v1 升级路径",
+      "state": "mapped",
+      "reason": "迁移取消后 schema 从 1 起，断言从「v1 升级补建 trash 表」改写为「新库建表即含 trash_*」，语义守恒"
+    },
+    {
+      "rustId": "db::multi_work_save_does_not_touch_other_works",
+      "vitestId": "electron/db/workspace.test.ts::保存一本书不影响其它书",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::works_list_reports_metadata_and_sorting",
+      "vitestId": "electron/db/workspace.test.ts::works 列表返回元数据与排序",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::work_delete_to_trash_and_restore_roundtrip",
+      "vitestId": "electron/db/trash.test.ts::删书进回收站与恢复往返",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::deleting_current_work_repoints_to_next",
+      "vitestId": "electron/db/workspace.test.ts::删当前书回退 current_work_id",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "db::purge_and_empty_trash",
+      "vitestId": "electron/db/trash.test.ts::彻底删除与清空回收站",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::service_and_account_shape",
+      "vitestId": "electron/secrets.test.ts::service 名与 account 形状（provider:<id>，id 去空白）",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::rejects_empty_provider_id",
+      "vitestId": "electron/secrets.test.ts::空 id 被拒绝（set/get/has/delete）",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::rejects_malformed_provider_ids",
+      "vitestId": "electron/secrets.test.ts::非法 id 被拒绝（大写/数字开头/连字符开头/空格/斜杠/控制字符/中文/超长），32 位边界合法",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::accepts_valid_provider_id_shapes",
+      "vitestId": "electron/secrets.test.ts::合法 id 形状可往返",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::rejects_too_long_secret_without_echoing_it",
+      "vitestId": "electron/secrets.test.ts::超长密钥被拒绝且报文不含密钥片段（上限 4096）",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::rejects_empty_or_blank_secret_without_writing",
+      "vitestId": "electron/secrets.test.ts::空/纯空白密钥被拒绝且不写入",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::missing_entry_is_none_and_delete_is_idempotent",
+      "vitestId": "electron/secrets.test.ts::缺失条目为 null 且 delete 幂等",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::set_get_has_overwrite_delete_roundtrip",
+      "vitestId": "electron/secrets.test.ts::set/get/has/覆盖/delete 往返（后端用 FakeSafeStorage）",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::secret_is_trimmed_on_write_and_ids_are_trimmed",
+      "vitestId": "electron/secrets.test.ts::写入时 trim 密钥与 id",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::backend_errors_are_wrapped_and_never_contain_secret",
+      "vitestId": "electron/secrets.test.ts::后端错误被包装且不含密钥（FakeSafeStorage 可注入失败）",
+      "state": "mapped",
+      "reason": ""
+    },
+    {
+      "rustId": "secrets::keyring_error_display_is_safe",
+      "vitestId": "electron/secrets.test.ts::后端错误摘要可读且不含密码",
+      "state": "merged",
+      "reason": "与上一条同属「错误文案安全性」，实现由 keyring::Error 换成 safeStorage 的 Error 后合并断言"
+    }
+  ]
+}

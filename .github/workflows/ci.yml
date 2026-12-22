@@ -33,14 +33,19 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # 纯 node 静态扫描、毫秒级：放在最前 fail-fast（usecase 不碰 DOM/Node API，ui 不直连 invoke/fetch）。
+      - name: Architecture boundary check
+        run: npm run check:arch
+
       - name: Typecheck
         run: npm run typecheck
 
       - name: Test
-        run: npm run test
+        run: npm run test -- --reporter=default --reporter=json --outputFile coverage/vitest-report.json
 
-      - name: Build (tsc)
-        run: npm run build
+      # 「用例零删除」的机器门禁：总数只增不减 + 零失败 + 零 skip/todo + 磁盘与收集对等 + 基线名单逐条 passed。
+      - name: Test baseline gate
+        run: npm run check:baseline
 
       - name: Build Dream Shell (Vite bundle)
         run: npm run build:dream
@@ -87,5 +92,7 @@ jobs:
           workspaces: apps/dream-shell/src-tauri -> target
 
       # 首次运行需联网拉取 crates（不要加 --offline）。
+      # E5 会删掉 src-tauri/：届时整个 job 自动变绿跳过，不再需要一个「把 job 删掉」的同步动作。
       - name: Cargo test (src-tauri)
+        if: hashFiles('apps/dream-shell/src-tauri/Cargo.toml') != ''
         run: cargo test --manifest-path apps/dream-shell/src-tauri/Cargo.toml

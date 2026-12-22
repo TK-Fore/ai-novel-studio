@@ -14,7 +14,9 @@
     "baseUrl": ".",
     "paths": {
       "@novel/contracts": ["packages/contracts/src/index.ts"],
-      "@novel/dream-core": ["packages/dream-core/src/index.ts"]
+      "@novel/dream-core": ["packages/dream-core/src/index.ts"],
+      "@novel/kernel": ["packages/kernel/src/index.ts"],
+      "@novel/usecase": ["packages/usecase/src/index.ts"]
     },
     "isolatedModules": true,
     "declaration": true,

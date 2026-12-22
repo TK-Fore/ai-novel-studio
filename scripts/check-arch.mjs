@@ -1,0 +1,486 @@
+#!/usr/bin/env node
+/**
+ * check-arch.mjs — 架构边界门禁（纯 Node、零依赖、毫秒级）
+ *
+ * 两条红线（总纲 §4「分层与依赖方向」/ 汇编 §6 门禁表）：
+ *   A. `packages/usecase/src/**`  —— 用例层零 DOM、零 Node 专有 API
+ *      不得出现：document / window / process.* / 导入 fs · path（含 node: 前缀）
+ *   B. `apps/dream-shell/src/ui/**` —— UI 层不直连外部
+ *      不得出现：invoke / fetch / adapter / generate
+ *
+ * 四条设计约束（踩过坑才有的）：
+ *   1) **剥注释 + 剥字符串字面量** 之后再匹配。否则会自伤：
+ *      ui 层写 `const label = 'fetch failed'`、用例层写注释「不要用 window」都会假红；
+ *      更隐蔽的是**门禁自己的测试 fixture** 里写着 `import fs from 'fs'` 这种字符串 →
+ *      所以 import 说明符也改成「在剥离后的源码上找关键字，再回原文同一 offset 读引号内容」。
+ *   2) **不扫裸词 `path` / `process`**。裸词会打到 `filePath` / `paths` / `processChoice`
+ *      这类正常标识符 —— 只认「锚定形态」：
+ *        - `document` / `window` 这类 DOM 全局的**标识符引用**（前一位不是标识符字符、也不是 `.`，
+ *          后面不是对象字面量的 `:`）；`typeof window` 也算（`typeof` 不是标识符字符，天然命中）；
+ *        - `process.env` / `process.cwd()` 这类**成员访问**；
+ *        - `fs` / `path` 只在**模块说明符**里判（`/^node:/` 全部内置 + `fs` / `path` 前缀），
+ *          另加一层兜底：`path.join(...)`、`fs.readFile(...)` 这类**成员调用**。
+ *   3) **可证伪**：核心是纯函数 `check(files, rules)`，CLI 只是一层壳；
+ *      `--selftest` 用 6 条内联 fixture 验证「该红的红、该绿的绿」。
+ *   4) **容忍目录尚不存在**：`apps/dream-shell/src/ui/` 在 E1 之前不存在 → 跳过，不报错；
+ *      但「一个文件都没扫到」是异常（多半是路径写错）→ exit 1。
+ *
+ * 退出码：有违规 → 1；零文件可扫 → 1；其余 → 0。
+ */
+
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
+import { join, resolve, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SELF = resolve(fileURLToPath(import.meta.url));
+/** 仓库根（脚本在 `<root>/scripts/` 下）。导出给自测用 —— 免得测试文件为了算路径去 import node:url。 */
+export const REPO_ROOT = resolve(fileURLToPath(new URL('..', import.meta.url)));
+
+/**
+ * 遍历时整体跳过的目录（与 .gitignore / 构建产物一致）。
+ * 注意**故意不跳过 `build`**：被检的两棵子树都很窄（`packages/usecase/src`、`apps/dream-shell/src/ui`），
+ * 里面真出现一个叫 `build` 的目录也只可能是源码 —— 跳过它就是留一个静默的洞。
+ */
+const SKIP_DIRS = new Set([
+  'node_modules',
+  'dist',
+  'target',
+  '.git',
+  'coverage',
+  '.vite',
+  'playwright-report',
+  'test-results',
+]);
+
+/* ================= 规则集（对外可见，便于单测直接引用） ================= */
+
+const IDENT = '(?<![\\w$.])'; // 前一字符不是标识符字符、也不是 `.`（排除 obj.window 这类成员）
+
+/**
+ * `document` / `window` 的「值是值」判定：后面不能紧跟 `:`。
+ * 理由：`const shapes = { window: 1 }` 这类**对象字面量的键**不是 DOM 引用，
+ * 误报会让整条门禁失去公信力（人们会直接关掉它）。
+ * 已知取舍：三元 `cond ? window : null` 的 `window` 会漏 —— 但它必然还有
+ * 别处真用到（`window.x` / `typeof window`），那处照样命中；宁可漏一个分支，不制造噪声。
+ */
+const NOT_A_KEY = '(?!\\s*:)';
+
+export const ARCH_RULES = [
+  {
+    id: 'usecase-boundary',
+    desc: '用例层：零 DOM、零 Node 专有 API',
+    roots: ['packages/usecase/src'],
+    codePatterns: [
+      { id: 'dom-document', re: new RegExp(`${IDENT}document\\b${NOT_A_KEY}`, 'g'), what: 'document（DOM 全局）' },
+      { id: 'dom-window', re: new RegExp(`${IDENT}window\\b${NOT_A_KEY}`, 'g'), what: 'window（DOM 全局）' },
+      { id: 'node-process', re: /(?<![\w$.])process\s*(?:\.|\[)/g, what: 'process.*（Node 全局）' },
+      // 兜底：就算有人把 fs / path 藏着掖着（解构别名、全局注入）也抓得到成员调用
+      {
+        id: 'node-path-call',
+        re: /(?<![\w$.])path\s*\.\s*(?:join|resolve|dirname|basename|relative|normalize|extname|parse|sep|delimiter|posix|win32)\b/g,
+        what: 'path.*（Node 内置模块）',
+      },
+      {
+        id: 'node-fs-call',
+        re: /(?<![\w$.])fs\s*\.\s*(?:readFile|readFileSync|writeFile|writeFileSync|appendFile|readdir|readdirSync|existsSync|stat|statSync|mkdir|mkdirSync|unlink|unlinkSync|promises)\b/g,
+        what: 'fs.*（Node 内置模块）',
+      },
+    ],
+    /** 模块说明符（import / export from / require / 动态 import）黑名单 */
+    importPatterns: [
+      { id: 'import-node-builtin', re: /^node:/, what: 'node: 内置模块导入' },
+      { id: 'import-fs', re: /^(?:node:)?fs(?:\/|$)/, what: '导入 fs' },
+      { id: 'import-path', re: /^(?:node:)?path(?:\/|$)/, what: '导入 path' },
+    ],
+  },
+  {
+    id: 'ui-boundary',
+    desc: 'UI 层：不直连接口/模型（只经 usecase 与 ports）',
+    roots: ['apps/dream-shell/src/ui'],
+    codePatterns: [
+      { id: 'ui-invoke', re: /(?<![\w$])invoke\b/g, what: 'invoke（直连壳命令）' },
+      { id: 'ui-fetch', re: /(?<![\w$])fetch\b/g, what: 'fetch（直连网络）' },
+      { id: 'ui-adapter', re: /(?<![\w$])adapter\b/gi, what: 'adapter（直连模型适配器）' },
+      { id: 'ui-generate', re: /(?<![\w$])generate\b/gi, what: 'generate（直调模型）' },
+    ],
+    importPatterns: [],
+  },
+];
+
+/* ================= 词法：剥注释 + 剥字符串（保留行号与列位） ================= */
+
+/**
+ * 把注释、字符串字面量、正则字面量替换成空格（**保留换行**，所以行号不变）。
+ * 目的：后续正则只在「真正的代码」上匹配，注释里写 `不要用 window` 不假红。
+ *
+ * 不追求成为完整 JS 词法器 —— 只保证「不误判」：
+ * 认不出的 `@` 等字符原样保留；斜杠用「前一个有效字符」启发式区分除号 / 正则。
+ */
+export function stripCode(source) {
+  const src = String(source ?? '');
+  const out = [];
+  const n = src.length;
+  let i = 0;
+  /** 上一个非空白、非注释的有效字符（用于区分 `/` 是正则还是除号）。 */
+  let prevSignificant = '';
+
+  const blank = (ch) => (ch === '\n' ? '\n' : ' ');
+
+  const regexCanStart = (prev) => prev === '' || '(,=:[!&|?{};+-*%^~<>'.includes(prev);
+
+  while (i < n) {
+    const ch = src[i];
+    const next = src[i + 1];
+
+    // 行注释
+    if (ch === '/' && next === '/') {
+      while (i < n && src[i] !== '\n') {
+        out.push(' ');
+        i += 1;
+      }
+      continue;
+    }
+    // 块注释
+    if (ch === '/' && next === '*') {
+      out.push(' ', ' ');
+      i += 2;
+      while (i < n && !(src[i] === '*' && src[i + 1] === '/')) {
+        out.push(blank(src[i]));
+        i += 1;
+      }
+      if (i < n) {
+        out.push(' ', ' ');
+        i += 2;
+      }
+      continue;
+    }
+    // 字符串字面量（' " `）
+    if (ch === '"' || ch === "'" || ch === '`') {
+      const quote = ch;
+      out.push(' ');
+      i += 1;
+      while (i < n && src[i] !== quote) {
+        if (src[i] === '\\' && i + 1 < n) {
+          out.push(blank(src[i]), blank(src[i + 1]));
+          i += 2;
+          continue;
+        }
+        // 模板字面量里的 ${...}：整体按字符串处理（**不**展开表达式 —— 宁可少抓也不假红）
+        out.push(blank(src[i]));
+        i += 1;
+      }
+      if (i < n) {
+        out.push(' ');
+        i += 1;
+      }
+      prevSignificant = quote;
+      continue;
+    }
+    // 正则字面量（启发式：`/` 出现在「表达式开头」的位置）
+    if (ch === '/' && regexCanStart(prevSignificant)) {
+      out.push(' ');
+      i += 1;
+      let inClass = false;
+      while (i < n) {
+        const c = src[i];
+        if (c === '\\' && i + 1 < n) {
+          out.push(' ', ' ');
+          i += 2;
+          continue;
+        }
+        if (c === '[') inClass = true;
+        else if (c === ']') inClass = false;
+        else if (c === '/' && !inClass) {
+          out.push(' ');
+          i += 1;
+          break;
+        } else if (c === '\n') {
+          // 不是正则（行内没闭合）→ 停止，避免吞掉后面整份文件
+          break;
+        }
+        out.push(' ');
+        i += 1;
+      }
+      prevSignificant = '/';
+      continue;
+    }
+
+    out.push(ch);
+    if (!/\s/.test(ch)) prevSignificant = ch;
+    i += 1;
+  }
+  return out.join('');
+}
+
+/* ================= 取 import / require 的模块说明符（用原文） ================= */
+
+/**
+ * 扫描模块说明符。返回 `[{ spec, index }]`。
+ *
+ * ⚠ 为什么不能只在原文上跑正则：**门禁自己的测试 fixture** 里写着 `import fs from 'fs'`
+ * 这种字符串 —— 原文正则会把它当真的 import，门禁就把自己的测试打了（自伤）。
+ *
+ * 做法：**在剥离后的源码上找关键字位置**（字符串/注释已变成空格，所以 fixture 里的
+ * `import` 字样不会命中），再**回到原文的同一 offset** 把引号里的说明符读出来。
+ * stripCode 保留换行且等长替换 → 两边的 offset 一一对应。
+ */
+export function scanImportSpecifiers(source) {
+  const src = String(source ?? '');
+  const code = stripCode(src);
+  const found = [];
+
+  // `from 'x'`（import/export ... from）、`import 'x'`、`import('x')`、`require('x')`
+  const KEYWORD = /\b(from|import|require)\b/g;
+  let m;
+  while ((m = KEYWORD.exec(code)) !== null) {
+    let i = m.index + m[0].length;
+    // 跳过空白与可选的 `(`（import(...) / require(...)）
+    while (i < src.length && /[\s(]/.test(src[i])) i += 1;
+    const quote = src[i];
+    if (quote !== '"' && quote !== "'") continue;
+    const end = src.indexOf(quote, i + 1);
+    if (end === -1) continue;
+    const spec = src.slice(i + 1, end);
+    if (!spec || spec.includes('\n')) continue;
+    found.push({ spec, index: m.index });
+  }
+
+  found.sort((a, b) => a.index - b.index);
+  return found;
+}
+
+/* ================= 行号/列号 ================= */
+
+function lineOf(source, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < source.length; i += 1) {
+    if (source[i] === '\n') line += 1;
+  }
+  return line;
+}
+
+/* ================= 核心：纯函数 check(files, rules) / inspect(files, rules) ================= */
+
+/**
+ * 纯函数核心：吃「文件列表（path + text）」与规则集，吐违规清单。
+ * 不碰文件系统、不读时钟、不依赖进程状态 —— 所以能用内联 fixture 完整打表。
+ *
+ * @param {{path: string, text: string}[]} files 相对路径用 `/` 分隔
+ * @param {typeof ARCH_RULES} [rules]
+ * @returns {Array<{rule:string,pattern:string,file:string,line:number,what:string,hits:string}>}
+ */
+export function check(files, rules = ARCH_RULES) {
+  return inspect(files, rules).violations;
+}
+
+/**
+ * check 的带统计版本（CLI 打印用）：多给一份「哪些文件被哪条规则管着」。
+ * @returns {{violations: Array<{rule:string,pattern:string,file:string,line:number,what:string,hits:string}>,
+ *            scanned: Array<{file:string, rules:string[]}>}}
+ */
+export function inspect(files, rules = ARCH_RULES) {
+  const list = Array.isArray(files) ? files : [];
+  const violations = [];
+  const scanned = [];
+
+  for (const file of list) {
+    const p = String(file?.path ?? '').split(sep).join('/');
+    const text = String(file?.text ?? '');
+    const hitRules = rules.filter((r) => r.roots.some((root) => p === root || p.startsWith(`${root}/`)));
+    if (hitRules.length === 0) continue;
+    scanned.push({ file: p, rules: hitRules.map((r) => r.id) });
+
+    const stripped = stripCode(text);
+    const specs = scanImportSpecifiers(text);
+
+    for (const rule of hitRules) {
+      for (const pat of rule.codePatterns) {
+        pat.re.lastIndex = 0;
+        let m;
+        while ((m = pat.re.exec(stripped)) !== null) {
+          violations.push({
+            rule: rule.id,
+            pattern: pat.id,
+            file: p,
+            line: lineOf(stripped, m.index),
+            what: pat.what,
+            hits: m[0].trim(),
+          });
+          if (m[0].length === 0) pat.re.lastIndex += 1; // 死循环保护
+        }
+      }
+      for (const pat of rule.importPatterns) {
+        for (const s of specs) {
+          pat.re.lastIndex = 0;
+          if (pat.re.test(s.spec)) {
+            violations.push({
+              rule: rule.id,
+              pattern: pat.id,
+              file: p,
+              line: lineOf(text, s.index),
+              what: pat.what,
+              hits: `'${s.spec}'`,
+            });
+          }
+        }
+      }
+    }
+  }
+
+  // 目录存在性只用于提示（CLI 里做），纯函数不碰文件系统。
+  return { violations, scanned };
+}
+
+/* ================= 遍历文件 ================= */
+
+/** 递归收集文件（跳过 SKIP_DIRS、跳过自己）。返回 [{path, text}]，path 相对 root 且用 `/` 分隔。 */
+export function collectFiles(root, roots, extensions = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']) {
+  const out = [];
+  const walk = (absDir) => {
+    let entries;
+    try {
+      entries = readdirSync(absDir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const abs = join(absDir, entry.name);
+      if (resolve(abs) === SELF) continue;
+      if (entry.isDirectory()) {
+        if (SKIP_DIRS.has(entry.name)) continue;
+        walk(abs);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      if (!extensions.some((ext) => entry.name.endsWith(ext))) continue;
+      if (entry.name.endsWith('.d.ts')) continue;
+      out.push({ path: relative(root, abs).split(sep).join('/'), text: readFileSync(abs, 'utf8') });
+    }
+  };
+  const missing = [];
+  for (const rel of roots) {
+    const abs = resolve(root, rel);
+    if (!existsSync(abs) || !statSync(abs).isDirectory()) {
+      missing.push(rel);
+      continue;
+    }
+    walk(abs);
+  }
+  out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return { files: out, missing };
+}
+
+/* ================= 自测（--selftest）：规则必须可证伪 ================= */
+
+export function selftest() {
+  const cases = [
+    {
+      name: '🔴 用例层写 document.title 必须红',
+      path: 'packages/usecase/src/evil.ts',
+      text: 'export const t = document.title;\n',
+      expect: 'violation',
+      pattern: 'dom-document',
+    },
+    {
+      name: '🔴 用例层 import fs from "node:fs" 必须红',
+      path: 'packages/usecase/src/evil2.ts',
+      text: "import fs from 'node:fs';\nexport const r = fs.readFileSync('x');\n",
+      expect: 'violation',
+      pattern: 'import-fs',
+    },
+    {
+      name: '🟢 用例层 const filePath / paths / processChoice 不许误报',
+      path: 'packages/usecase/src/ok.ts',
+      text:
+        'const filePath = "/a/b";\nconst paths = [filePath];\nfunction processChoice(x: number) { return x; }\nexport const n = paths.length + processChoice(1);\n',
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🟢 用例层注释与字符串里出现 window/fetch 不许误报',
+      path: 'packages/usecase/src/ok2.ts',
+      text:
+        "// 注意：这里不能用 window，也不要 import path\nexport const label = 'window.fetch 不可用';\nexport const tpl = `document.body`;\n",
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🔴 UI 层写 adapter.generate(...) 必须红',
+      path: 'apps/dream-shell/src/ui/features/x/view.ts',
+      text: 'export async function go(adapter: any) {\n  return adapter.generate({});\n}\n',
+      expect: 'violation',
+      pattern: 'ui-adapter',
+    },
+    {
+      name: '🟢 UI 层的字符串常量 "fetch failed" 不许误报',
+      path: 'apps/dream-shell/src/ui/features/x/view2.ts',
+      text: "export const msg = 'fetch failed';\nexport const title = 'invoke';\n",
+      expect: 'clean',
+      pattern: '',
+    },
+  ];
+
+  const failures = [];
+  for (const c of cases) {
+    const violations = check([{ path: c.path, text: c.text }]);
+    if (c.expect === 'clean') {
+      if (violations.length > 0) failures.push(`${c.name} —— 期望干净，实际命中 ${JSON.stringify(violations)}`);
+    } else {
+      const hit = violations.find((v) => v.pattern === c.pattern);
+      if (!hit) failures.push(`${c.name} —— 期望命中 ${c.pattern}，实际 ${JSON.stringify(violations)}`);
+    }
+  }
+  return { cases: cases.length, failures };
+}
+
+/* ================= CLI（极薄） ================= */
+
+function main(argv) {
+  if (argv.includes('--selftest')) {
+    const { cases, failures } = selftest();
+    if (failures.length > 0) {
+      console.error(`check-arch --selftest: ${failures.length}/${cases} 条 fixture 失败`);
+      for (const f of failures) console.error(`  ✗ ${f}`);
+      return 1;
+    }
+    console.log(`check-arch --selftest: ${cases}/${cases} 条 fixture 通过（该红的红、该绿的绿）`);
+    return 0;
+  }
+
+  const rootIdx = argv.indexOf('--root');
+  const root = rootIdx !== -1 && argv[rootIdx + 1] ? resolve(argv[rootIdx + 1]) : REPO_ROOT;
+
+  const allRoots = [...new Set(ARCH_RULES.flatMap((r) => r.roots))];
+  const { files, missing } = collectFiles(root, allRoots);
+
+  if (files.length === 0) {
+    console.error('check-arch: 一个文件都没扫到 —— 路径写错了？(roots: ' + allRoots.join(', ') + ')');
+    return 1;
+  }
+
+  const { violations, scanned } = inspect(files);
+
+  if (violations.length > 0) {
+    console.error(`check-arch: 发现 ${violations.length} 处架构边界违规`);
+    for (const v of violations) {
+      console.error(`  ✗ ${v.file}:${v.line}  命中「${v.hits}」 —— ${v.what}〔规则 ${v.rule}/${v.pattern}〕`);
+    }
+    return 1;
+  }
+
+  console.log(
+    `check-arch: ✓ ${files.length} 个文件 / ${scanned.length} 个受检文件通过（${ARCH_RULES.length} 条红线）`,
+  );
+  for (const rule of ARCH_RULES) {
+    const n = scanned.filter((s) => s.rules.includes(rule.id)).length;
+    const skipped = missing.includes(rule.roots[0]) ? '（目录不存在，跳过）' : '';
+    console.log(`  - ${rule.id}: ${n} 文件${skipped} — ${rule.desc}`);
+  }
+  return 0;
+}
+
+// 仅当直接执行本文件时跑 CLI（被 import 时不执行 —— 单测直接 import 纯函数）
+const invokedDirectly = process.argv[1] && resolve(process.argv[1]) === SELF;
+if (invokedDirectly) {
+  process.exitCode = main(process.argv.slice(2));
+}
