@@ -21,6 +21,10 @@ test-results/
 apps/dream-shell/src-tauri/target/
 apps/dream-shell/src-tauri/gen/
 
+# Electron 构建产物（esbuild 输出 + electron-builder 打包目录）
+electron/dist/
+dist-electron/
+
 # 签名/更新密钥材料：绝不入库
 *.key
 *.key.pub

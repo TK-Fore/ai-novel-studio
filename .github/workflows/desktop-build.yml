@@ -48,10 +48,10 @@ jobs:
           echo "arch=${ARCH}" >> "$GITHUB_OUTPUT"
           echo "Runner: $(sw_vers -productName) $(sw_vers -productVersion) / ${ARCH}"
 
-      - name: Setup Node 20
+      - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
 
       - name: Install Rust (stable)
