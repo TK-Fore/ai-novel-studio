@@ -247,6 +247,14 @@
   --z-card-menu: 120;     /* #cardMenu / #pickerMenu（书架层内） */
   --z-dialog: 130;        /* .dlg（#trashDlg/#updateDlg/#inputDlg/#confirmDlg） */
 
+  /* —— features/continuation（E3）：文风卡面板四个尺寸 ——
+   * 面板复用 #drawer 壳（同一宽度 336px）；手机是 bottom sheet，高度 80dvh；
+   * 进度条「已攒 N / 8」宽 72 / 高 4。 */
+  --style-w: 336px;
+  --style-sheet-h: 80dvh;
+  --style-meter-w: 72px;
+  --style-meter-h: 4px;
+
   /* 卡片内部的局部层叠（不是浮层，只在 .book 里生效；同值登记） */
   --z-card-base: 1;       /* .book > .hit / .shelf-statusbar */
   --z-card-ribbon: 2;     /* .cv .ribbon */

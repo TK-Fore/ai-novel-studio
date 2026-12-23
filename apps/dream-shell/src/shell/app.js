@@ -25,7 +25,22 @@ import {
   resolveAnchor,
   stripRepeatedPrefix,
   ghostBadgeText,
+  ghostMultiCandidates,
+  prepareContinuation,
+  requestContinuation,
+  recordChoice,
 } from './continuation.ts';
+import {
+  openStylePanelState,
+  stylePanelLoading,
+  stylePanelWithCard,
+  stylePanelFailed,
+  STYLE_COPY,
+  splitPlan,
+} from '../ui/features/continuation/state.ts';
+import { renderStylePanel } from '../ui/features/continuation/view.ts';
+import { bindStylePanel } from '../ui/features/continuation/bind.ts';
+import { createLocalStyleCardRepo } from '../data/style-card-store.ts';
 import {
   moveDocToTrash,
   restoreTrashEntry,
@@ -277,6 +292,22 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
   var shelfBootstrapped = false;  // 启动引导是否完成（未完成前 persistNow 只写编辑器，不回写书）
   var shelfSaveTimer = null;
 
+  /* ---- 文风卡仓（E3）----
+   * 本地实现（localStorage + 内存兜底）；键名与读写都在 data/style-card-store.ts，
+   * app.js 不写裸串。样本=当前书里「你自己写的段」（带 AI 标的段由 buildStyleCard 自己排除）。 */
+  var styleRepo = createLocalStyleCardRepo({
+    getBookId: function () { return currentBookId || 'local'; },
+    getSamples: function () {
+      var out = [];
+      (state.docs || []).forEach(function (d) {
+        (d.paras || []).forEach(function (pp, i) {
+          if (!pp.ai && pp.text && pp.text.trim()) out.push({ chapter: d.title || '未命名', para: String(i + 1), text: pp.text, ai: false });
+        });
+      });
+      return out;
+    },
+  });
+
   /* ================= 本地持久化（v0.1） =================
    * 作品、当前章节、导出排版与主题保存在 localStorage；
    * 首屏主题由 index.html 内联脚本预置，避免先白后黑。
@@ -385,6 +416,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
   var actionSheet = $('#actionSheet'), actionTitle = $('#actionTitle'), actionList = $('#actionList'), actionScrim = $('#actionScrim'), actionCancel = $('#actionCancel');
   var dreamTabs = $('#dreamTabs'), dreamBack = $('#dreamBack'), dreamMBar = $('#dreamMBar'), dreamMBMeta = $('#dreamMBMeta'), dreamMMerge = $('#dreamMMerge'), dreamMDiscard = $('#dreamMDiscard'), dreamTabStaged = $('#dreamTabStaged');
   var drawerApplyBtn = $('#drawerApplyBtn'), drawerGrabber = $('#drawerGrabber');
+  var stylePanel = $('#stylePanel');   // 文风卡面板容器（E3；与候选抽屉共用 #drawer 壳）
 
   var mqXS = window.matchMedia('(max-width: 767px)');
   function isMobile() { return mqXS.matches; }
@@ -667,7 +699,8 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
 
   /* ---- 候选抽屉 ----
      「续写」不走抽屉：选区工具条的「续写」在 openDrawer 最前面分流到 startGhostFlow（at=选区.to，只增不改）。 */
-  var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false, loading: false, live: false, adapter: null };
+  // kind: null（改写族）/ 'cont'（连写 2/3 段）；cont 只对连写有效，改写族各字段一字不变
+  var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false, loading: false, live: false, adapter: null, kind: null, cont: null, candParas: [] };
   var drawerSeq = 0;
 
   function shortErr(err) {
@@ -732,7 +765,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     drawerContextText(sel);
     if (adapter) {
       var want = 4;
-      drawerState = { action: action, cands: [], idx: 0, sel: sel, touched: false, loading: true, live: true, adapter: adapter };
+      drawerState = { action: action, cands: [], idx: 0, sel: sel, touched: false, loading: true, live: true, adapter: adapter, kind: null, cont: null, candParas: [] };
       drawerTitle.textContent = action + ' · 正在生成…';
       renderCands();
       showDrawerShell();
@@ -764,14 +797,55 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
       return;
     }
     var cands = candidatesFor(action, sel.text, paraFull);
-    drawerState = { action: action, cands: cands, idx: 0, sel: sel, touched: false, loading: false, live: false, adapter: null };
+    drawerState = { action: action, cands: cands, idx: 0, sel: sel, touched: false, loading: false, live: false, adapter: null, kind: null, cont: null, candParas: [] };
     if (isMobile() && cands.length === 1) { applyCandidate(); return; }
     drawerTitle.textContent = action + ' · ' + cands.length + ' 个写法';
     renderCands();
     showDrawerShell();
   }
+  /** 连写方案的候选卡：卡头「方案 i · n 段 · 共 M 字」+ 正文（段落间空行）+ 来源徽标。 */
+  function renderContCands() {
+    if (drawerState.loading) {
+      var ld = document.createElement('div');
+      ld.className = 'cand-loading';
+      ld.textContent = STYLE_COPY.planLoading;
+      candList.appendChild(ld);
+      return;
+    }
+    var src = (drawerState.cont && drawerState.cont.source === 'model') ? 'model' : 'template';
+    drawerState.cands.forEach(function (text, i) {
+      var paras = drawerState.candParas[i] || [text];
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'cand'; b.dataset.idx = String(i);
+      b.dataset.active = i === drawerState.idx ? 'true' : 'false';
+      b.dataset.source = src;
+      var head = document.createElement('span'); head.className = 'cand-head';
+      var idx = document.createElement('span'); idx.className = 'cand-idx'; idx.textContent = String(i + 1);
+      var label = document.createElement('span'); label.className = 'cand-label';
+      label.textContent = STYLE_COPY.planCardHead(i, paras);
+      head.appendChild(idx); head.appendChild(label);
+      if (src === 'template') {
+        var badge = document.createElement('span'); badge.className = 'cand-src';
+        badge.textContent = STYLE_COPY.localDraft;
+        head.appendChild(badge);
+      }
+      var body = document.createElement('span'); body.className = 'cand-text plan-text'; body.textContent = text;
+      b.appendChild(head); b.appendChild(body);
+      b.addEventListener('click', function () {
+        if (isMobile()) {
+          if (drawerState.idx === i && drawerState.touched) { applyCandidate(); return; }
+          drawerState.idx = i; drawerState.touched = true;
+          Array.prototype.forEach.call(candList.children, function (c) { c.dataset.active = c === b ? 'true' : 'false'; });
+          return;
+        }
+        drawerState.idx = i; applyCandidate();
+      });
+      candList.appendChild(b);
+    });
+  }
   function renderCands() {
     candList.innerHTML = '';
+    if (drawerState.kind === 'cont') { renderContCands(); return; }
     if (drawerState.loading) {
       var ld = document.createElement('div');
       ld.className = 'cand-loading';
@@ -812,13 +886,23 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
   }
   function closeDrawer(fromPop) {
+    // 文风卡面板也住在这个壳里：它有自己的关闭路径（摘 cand 层、清 data-mode）
+    if (drawer.dataset.mode === 'style') { closeStylePanel(fromPop); return; }
     if (drawerState.adapter) {
       try { drawerState.adapter.cancel(); } catch (e) {}
       drawerState.adapter = null;
     }
+    if (drawerState.cont && drawerState.cont.ctrl) {
+      try { drawerState.cont.ctrl.abort(); } catch (e) {}
+      drawerState.cont.ctrl = null;
+    }
     drawerSeq += 1;
     drawerState.live = false;
     drawerState.loading = false;
+    // 关一次就把「连写」上下文清干净：抽屉关着时 applyCandidate()（如手机采纳条误触）不得再插一遍
+    drawerState.kind = null;
+    drawerState.cont = null;
+    drawerState.candParas = [];
     if (!drawer.classList.contains('open')) return;
     drawer.classList.remove('open', 'dragging');
     drawer.style.transform = '';
@@ -831,6 +915,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
   }
   function applyCandidate() {
     var st = drawerState;
+    if (st.kind === 'cont') { applyContPlan(); return; }
     if (!st.sel || !st.cands.length) return;
     var el = st.sel.para;
     if (!el.isConnected) { closeDrawer(); return; }
@@ -877,9 +962,226 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     layerStack.close('xmore');   // 守卫层：摘栈（不调回调，避免递归）
     if (refocus && ghostPillMore.isConnected && !ghostPill.hidden) { try { ghostPillMore.focus(); } catch (e) {} }
   }
-  /* P1-2 / P1-3 的落点（先声明，供 ▾ 菜单触发；实现随对应单元补全） */
-  function startContFlow(anchorEl, n) { void anchorEl; void n; }
-  function openStylePanel(anchorEl, at) { void anchorEl; void at; }
+  /* ---- ▾「连写 2/3 段」（E3）----
+   * 三段式：prepareContinuation（锚点 / 上下文）→ 候选抽屉（kind='cont'）→
+   * requestContinuation（有模型走模型，无模型/失败回退本地草稿）→ 点一张方案就整批接上：
+   * 原段一字不动、后面插 n 段带 ✦ 的新段、整批只 push 一次 undo。 */
+  function startContFlow(anchorEl, n) {
+    if (!anchorEl || !anchorEl.isConnected) return;
+    var doc = activeDoc();
+    if (!doc) return;
+    var want = n === 3 ? 3 : 2;
+    var paraId = anchorEl.dataset.id || '';
+    var at = paraText(anchorEl).length;
+    var index1 = Array.prototype.indexOf.call(prose.children, anchorEl) + 1;
+    hideToolbar();
+    prepareContinuation(
+      { docId: doc.id, paraId: paraId, at: at, n: want },
+      {
+        getDoc: function (id) {
+          var d = docById(id);
+          // 只交只读快照：state 里的对象是活的，用例层不许改它
+          return d ? { id: d.id, title: d.title, paras: d.paras.map(function (pp) { return { id: pp.id, text: pp.text, ai: !!pp.ai }; }) } : null;
+        },
+      }
+    ).then(function (prep) {
+      if (!prep || !prep.ok) {
+        if (prep && (prep.code === 'need-first-line' || prep.code === 'no-context')) toast('先写一句开头，续写才接得上');
+        else if (prep && prep.code === 'at-start') toast('光标在句首：把光标放进句子里或段尾');
+        else toast('这一段变了，续写已取消');
+        return;
+      }
+      openContDrawer(doc, anchorEl, paraId, prep, index1);
+    }).catch(function (err) {
+      recordError('model.generate', err, 'continuation:prepare');
+      toast('这一段变了，续写已取消');
+    });
+  }
+
+  /** 进候选抽屉（kind='cont'）：壳复用现有 .drawer + cand 层，改写族分支一个字不动。 */
+  function openContDrawer(doc, anchorEl, paraId, prep, index1) {
+    if (drawer.classList.contains('open')) closeDrawer();
+    removeGhost();
+    lastAccept = null;
+    hideToolbar();
+    var ad = getActiveAdapter();
+    var modelPort = ad ? {
+      kind: ad.kind === 'mock' ? 'mock' : 'byok',
+      name: ad.name || '',
+      generate: function (req, opts) { return ad.generate(req, opts); },
+      cancel: function () { try { ad.cancel(); } catch (e) {} },
+    } : null;
+    var cont = {
+      anchorEl: anchorEl, docId: doc.id, paraId: paraId, at: prep.at, n: prep.n,
+      context: prep.context, source: modelPort ? 'model' : 'template',
+      hasModel: !!modelPort, ctrl: null,
+    };
+    var seq = ++drawerSeq;
+    drawerState = {
+      action: '续写', cands: [], idx: 0, sel: null, touched: false, loading: true, live: true,
+      adapter: null, kind: 'cont', cont: cont, candParas: [],
+    };
+    drawerContext.textContent = STYLE_COPY.planContext(doc.title || '未命名', index1);
+    drawerTitle.textContent = STYLE_COPY.planTitle(prep.n);
+    renderCands();
+    showDrawerShell();
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    cont.ctrl = ctrl;
+    var same = function () { return seq === drawerSeq && drawerState.kind === 'cont' && drawerState.cont === cont; };
+    requestContinuation(
+      { context: prep.context, n: prep.n },
+      { model: modelPort, signal: ctrl ? ctrl.signal : undefined }
+    ).then(function (res) {
+      if (!same()) return;
+      var first = (res && res.paras && res.paras.length) ? res.paras.slice(0, prep.n) : [''];
+      var all = [first];
+      // 本地草稿只回一个方案 → 用模板池补齐到 2 个方案（每方案 n 段，来源仍是 template）
+      if (!res || res.source !== 'model') {
+        var pool = ghostMultiCandidates(prep.context, prep.n);
+        for (var i = 0; i < pool.length && all.length < 2; i++) {
+          var cand = (pool[i] || []).slice(0, prep.n);
+          if (!cand.length) continue;
+          if (cand.join('\n') === first.join('\n')) continue;
+          all.push(cand);
+        }
+      }
+      cont.source = res && res.source === 'model' ? 'model' : 'template';
+      drawerState.loading = false;
+      drawerState.candParas = all;
+      drawerState.cands = all.map(function (ps) { return ps.join('\n\n'); });
+      drawerState.idx = 0;
+      if (isMobile() && all.length === 1) { applyCandidate(); return; }
+      drawerTitle.textContent = STYLE_COPY.planTitle(prep.n) + ' · ' + all.length + ' 个方案';
+      renderCands();
+    }).catch(function (err) {
+      if (!same()) return;
+      if (err && err.name === 'AbortError') return;
+      recordError('model.generate', err, 'continuation');
+      toast('模型没回话，先用本地草稿垫着（不是模型写的）');
+      var tpl = ghostMultiCandidates(prep.context, prep.n).map(function (ps) { return (ps || []).slice(0, prep.n); })
+        .filter(function (ps) { return ps.length > 0; });
+      cont.source = 'template';
+      drawerState.loading = false;
+      drawerState.candParas = tpl;
+      drawerState.cands = tpl.map(function (ps) { return ps.join('\n\n'); });
+      drawerState.idx = 0;
+      if (isMobile() && tpl.length === 1) { applyCandidate(); return; }
+      drawerTitle.textContent = STYLE_COPY.planTitle(prep.n);
+      renderCands();
+    });
+  }
+
+  /** 连写方案的采纳：原段一字不动 + 后面插 n 段 ✦ 段 + 一次 undo（与改写族分支完全分开）。 */
+  function applyContPlan() {
+    var c = drawerState.cont;
+    if (!c) return;
+    var el = c.anchorEl;
+    if (!el || !el.isConnected) { closeDrawer(); return; }
+    var paras = (drawerState.candParas[drawerState.idx] || []).slice();
+    if (!paras.length) paras = splitPlan({ text: drawerState.cands[drawerState.idx] || '' }, c.n);
+    if (!paras.length) { closeDrawer(); return; }
+    pushUndo();   // 整批插入算一步（只 push 一次，绝不 undoStack.clear()）
+    var ref = el, lastP = null;
+    paras.forEach(function (t) {
+      var np = document.createElement('p');
+      np.className = 'para is-ai cycling';
+      np.dataset.id = uid('p');
+      np.textContent = t;
+      ref.after(np);
+      ref = np;
+      lastP = np;
+      setTimeout(function () { np.classList.remove('cycling'); }, 520);
+    });
+    lastAccept = null;
+    closeDrawer();
+    clearSelection();
+    hideToolbar();
+    placeCaretEnd(lastP || el);
+    if (isMobile()) {
+      try { (lastP || el).scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
+    }
+    syncActiveFromDom();
+    syncStats();
+    toast(STYLE_COPY.acceptToast(paras.length), '撤销', undo);
+    noteChoice('accept', c.docId, c.paraId, c.at);
+  }
+
+  /* ---- ▾「换个写法…」= 文风卡面板（E3；本期只读）----
+   * 复用 #drawer 壳 + cand 层（LAYER_PRIORITY 的 11 键一个不加）；开面板时先把 ghost 清干净。 */
+  var stylePanelState = null;      // 面板开着 = 非 null；关面板置 null（旧的读卡结果据此丢弃）
+  var stylePanelAnchorEl = null;   // 「先去写」要把光标放回的段
+
+  function openStylePanel(anchorEl, at, opts) {
+    if (!anchorEl || !anchorEl.isConnected) return;
+    var doc = activeDoc();
+    if (!doc) return;
+    if (!stylePanel) return;
+    if (drawer.classList.contains('open')) closeDrawer();
+    removeGhost();
+    lastAccept = null;
+    hideToolbar();
+    var atNum = at == null ? paraText(anchorEl).length : at;
+    stylePanelState = openStylePanelState(
+      { docId: doc.id, paraId: anchorEl.dataset.id || '', at: atNum },
+      { layer: (opts && opts.layer) || 'mine' }
+    );
+    stylePanelAnchorEl = anchorEl;
+    stylePanel.hidden = false;
+    drawer.dataset.mode = 'style';
+    drawer.setAttribute('aria-label', '文风卡面板');
+    drawer.classList.add('open');
+    drawer.setAttribute('aria-hidden', 'false');
+    workbench.classList.add('drawer-open');
+    syncScrim();
+    pushLayer('cand', function () { closeStylePanel(true); });
+    renderStylePanel(stylePanel, stylePanelState);
+    loadStyleCard();
+  }
+
+  /** 读卡：结果只写回「发起时那一份 state」（面板已关 / 已重开 → 丢弃，别写新状态）。 */
+  function loadStyleCard() {
+    var st = stylePanelState;
+    if (!st) return;
+    styleRepo.getCard().then(function (r) {
+      if (stylePanelState !== st) return;
+      stylePanelState = (r && r.ok) ? stylePanelWithCard(st, r.card) : stylePanelFailed(st);
+      if (stylePanel) renderStylePanel(stylePanel, stylePanelState);
+    }).catch(function (err) {
+      if (stylePanelState !== st) return;
+      recordError('style.card', err, 'styleRepo.getCard');
+      stylePanelState = stylePanelFailed(st);
+      if (stylePanel) renderStylePanel(stylePanel, stylePanelState);
+    });
+  }
+
+  function closeStylePanel(fromPop) {
+    if (stylePanelState === null) return;
+    stylePanelState = null;
+    stylePanelAnchorEl = null;
+    if (stylePanel) stylePanel.hidden = true;
+    drawer.removeAttribute('data-mode');
+    drawer.setAttribute('aria-label', '候选抽屉');
+    drawer.classList.remove('open', 'dragging');
+    drawer.style.transform = '';
+    drawer.setAttribute('aria-hidden', 'true');
+    workbench.classList.remove('drawer-open');
+    syncScrim();
+    if (!fromPop) closeLayer('cand');
+    setTimeout(updateToolbar, 0);
+  }
+
+  /** 记账（E3）：派生 id 的事件写进文风卡仓；fire-and-forget，失败不打扰交互。 */
+  function noteChoice(kind, docId, paraId, at) {
+    recordChoice(
+      { kind: kind, workId: currentBookId || 'local', anchorRef: { docId: docId || '', paraId: paraId || '', at: Math.max(0, Math.floor(Number(at) || 0)) } },
+      { styleCard: styleRepo }
+    ).catch(function () {});
+  }
+  function noteGhostChoice(kind, el, at) {
+    var doc = activeDoc();
+    if (!doc || !el) return;
+    noteChoice(kind, doc.id, el.dataset.id || '', at);
+  }
 
   /** ▾ 菜单定位：与 pill 同一套边界逻辑，收进 ui/services/anchor.ts 的 placeMenu（纯函数）。 */
   function placeXMore() {
@@ -1367,6 +1669,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     ghost.badgeEl.textContent = ghostBadgeText(ghost.source, ghost.idx, n);
     placeCaretBeforeGhost(ghost.el);
     updateGhostPill();
+    noteGhostChoice('cycle', ghost.el, ghost.at);
   }
   function dismissGhost() {
     if (!ghost) return;
@@ -1375,6 +1678,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     if (isMobile()) { fabMute.el = el; fabMute.until = Date.now() + 3000; }
     removeGhost();
     if (wasReady && el.isConnected) placeCaretAtOffset(el, at);
+    if (wasReady) noteGhostChoice('dismiss', el, at);
   }
   function acceptGhost() {
     if (!ghost || ghost.state !== 'ready') return;
@@ -1394,6 +1698,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     syncStats();
     hideToolbar();
     toast('已接上 · 标为 ✦ AI 写入 · 再按 ⌘↵ 接着写', '撤销', undo);
+    noteGhostChoice('accept', el, at);
   }
 
   function caretPara() {
@@ -2737,7 +3042,8 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
       return;
     }
 
-    if (drawer.classList.contains('open')) {
+    // 文风卡面板（data-mode='style'）里方向键/Enter/Tab 交还浏览器原生行为
+    if (drawer.classList.contains('open') && drawer.dataset.mode !== 'style') {
       if (e.key === 'ArrowDown') { e.preventDefault(); moveCand(1); return; }
       if (e.key === 'ArrowUp') { e.preventDefault(); moveCand(-1); return; }
       if (e.key === 'Enter') { e.preventDefault(); applyCandidate(); return; }
@@ -2814,11 +3120,33 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
   actionCancel.addEventListener('click', function () { hideSheet(); });
   bindTap(drawerApplyBtn, function () { applyCandidate(); });
   $('#drawerClose').addEventListener('click', function () { closeDrawer(); });
+  // 文风卡面板的事件委托（一个 click 监听；[data-style-act] / [data-style-layer]）
+  if (stylePanel) bindStylePanel(stylePanel, {
+    onClose: function () { closeStylePanel(); },
+    onWriteFirst: function () {
+      var el = stylePanelAnchorEl;
+      closeStylePanel();
+      hideToolbar();
+      try { prose.focus(); } catch (e) {}
+      if (el && el.isConnected) placeCaretEnd(el);
+    },
+    onRetry: function () {
+      if (!stylePanelState) return;
+      stylePanelState = stylePanelLoading(stylePanelState);
+      if (stylePanel) renderStylePanel(stylePanel, stylePanelState);
+      loadStyleCard();
+    },
+    onSwitchLayer: function (layer) {
+      if (!stylePanelState) return;
+      stylePanelState = Object.assign({}, stylePanelState, { layer: layer === 'tune' ? 'tune' : 'mine' });
+      if (stylePanel) renderStylePanel(stylePanel, stylePanelState);
+    },
+  });
 
   /* 候选 sheet：拖 grabber 下拉关闭 */
   var dragS = null;
   drawerGrabber.addEventListener('touchstart', function (e) {
-    if (!isMobile() || !drawer.classList.contains('open')) return;
+    if (!isMobile() || !drawer.classList.contains('open') || drawer.dataset.mode === 'style') return;
     var t = e.touches[0]; if (!t) return;
     dragS = { y: t.clientY, t: Date.now(), dy: 0 };
     drawer.classList.add('dragging');
