@@ -4,10 +4,11 @@
  * `state.exportOpts` 的权威 F2 仍留 app.js（导出文案 / 持久化 / 书架快照都在用），
  * 本桥只做三件事：
  *  1) 让 React 的 3 个 SwitchRow（设置面板）读写同一个对象（不再有第二份状态）；
- *  2) 变更后回调 app.js 的刷新链（syncSwitches / updateStatusBar / renderExport）；
+ *  2) 变更后回调 app.js 的刷新链（updateStatusBar）；
  *  3) 给 useSyncExternalStore 一个**稳定的原始值快照**（三位 0/1 串，不是新对象）。
  *
- * 导出面板自己的 3 个 `.switch` 仍是命令式（F3 才迁），它们写的是同一个对象。
+ * F3 起导出面板的 3 个开关也是 React 的 SwitchRow（走本桥的 setExportOpt），
+ * 全仓库已没有命令式 `.switch` 写这个对象；refreshExportOpts 只为兼容保留。
  */
 export type ExportOpts = { indent: boolean; blank: boolean; skipEmpty: boolean };
 export type ExportOptKey = keyof ExportOpts;
@@ -61,9 +62,9 @@ export function setExportOpt(key: ExportOptKey, value: boolean): void {
 }
 
 /**
- * 命令式侧（导出面板那 3 个 `.switch`，F3 才迁）直接改了同一个对象之后调：
- * 重算快照并在变了时通知 React 订阅者 —— 否则设置面板的 3 个 SwitchRow 会显示旧值。
- * app.js 把它接在 syncSwitches() 里（那正是两处开关变化的汇合点）。
+ * 给「绕过 setExportOpt 直接改同一对象」的命令式代码留的口子：
+ * 重算快照并在变了时通知 React 订阅者 —— 否则 6 个 SwitchRow 会显示旧值。
+ * F3 起已无调用方（导出面板也走 setExportOpt），保留供后续迁移兜底。
  */
 export function refreshExportOpts(): void {
   notify();

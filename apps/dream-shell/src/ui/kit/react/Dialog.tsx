@@ -7,6 +7,12 @@
  *  2. escClosable=false 时否决 escape-key 触发的关闭（默认 true）。
  *     ⚠ 否决只对**受控**用法生效（open 由调用方持有）；非受控时 Base UI 内部
  *     状态仍会关 —— 需要硬禁 Esc 的场景必须受控。
+ *     ⚠ F3 实测补的两句（Esc 单一权威）：只 return 不够 —— 原语在 onOpenChange 之后
+ *     仍会 event.preventDefault() + stopPropagation()（useDismiss.mjs closeOnEscapeKeyDown），
+ *     把 Esc 吞在弹层里，layerStack 的 document keydown（Esc → closeTop()）收不到 →
+ *     「一次 Esc 关两层」（trash 90 + export 70 同开时 app.js 先关 trash，原语再关 export）
+ *     或「priority 被绕过」。故这里连同 details.cancel() + details.allowPropagation()：
+ *     原语不关、不吞事件，Esc 唯一权威仍是 layerStack.closeTop()（M4 顺序表）。
  *
  * 焦点圈定/归还走 Base UI 默认（modal=true：trap-focus；Popup 的 initialFocus/
  * finalFocus 默认 = 首个 tabbable / trigger），白名单 #1 的默认行为即满足，不覆写。
@@ -25,7 +31,13 @@ export interface DialogRootProps extends Omit<ComponentProps<typeof Base.Root>, 
 
 function DialogRoot({ escClosable = true, onOpenChange, ...rest }: DialogRootProps) {
   const handle: ComponentProps<typeof Base.Root>['onOpenChange'] = (open, details) => {
-    if (!open && !escClosable && details.reason === 'escape-key') return;
+    if (!open && details.reason === 'escape-key' && !escClosable) {
+      // cancel + allowPropagation：原语不改状态，也不 preventDefault/stopPropagation
+      //（否则 Esc 被吞、layerStack.closeTop() 收不到 —— 见文件头 F3 实测）。
+      details.cancel();
+      details.allowPropagation();
+      return;
+    }
     onOpenChange?.(open, details.reason);
   };
   return <Base.Root {...rest} onOpenChange={handle} />;

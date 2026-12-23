@@ -447,9 +447,15 @@ describe('app.js 接线（静态断言）', () => {
     expect(code).toContain('exportDlg.closeFromLayer()');
     expect(code).not.toContain("pushLayer('export'");
     expect(code).not.toContain("closeLayer('export')");
+    // F3：导出弹层迁 React DialogHost（同一个 layerStack 单例，register 带 layer: 'export'；
+    // 行为面「open 推一条历史 / Esc 单层关闭」见 e6-f3-export.test.tsx）
+    expect(code).toContain('createReactDialogHost(layerStack)');
+    expect(code).not.toContain('createDialogHost(layerStack);\n  var exportDlg');
   });
 
   it('DialogHost 拿到的就是那个全局单例 layerStack（不是另建一个栈）', () => {
+    // 手写版（confirmDlg 用）与 React 版（F3 导出用）都拿同一个单例
     expect(code).toContain('createDialogHost(layerStack)');
+    expect(code).toContain('createReactDialogHost(layerStack)');
   });
 });

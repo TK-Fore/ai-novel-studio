@@ -65,8 +65,11 @@ import { mountFeedback } from '../ui/features/feedback/FeedbackIsland.tsx';
 import { createDialogHost } from '../ui/kit/dialog.ts';
 import { getTheme, initTheme, themeInfo, toggleTheme } from '../ui/features/settings/theme-store.ts';
 import { applyFs, currentFs, formatFs, initFs, setFsProse, cycleFsPreset } from '../ui/features/settings/font-size.ts';
-import { bindExportOpts, refreshExportOpts } from '../ui/features/settings/opts-bridge.ts';
+import { bindExportOpts } from '../ui/features/settings/opts-bridge.ts';
 import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
+import { createReactDialogHost } from '../ui/kit/react/DialogHost.tsx';
+import { getFormat, setExportSource } from '../ui/features/export/export-store.ts';
+import { mountExport } from '../ui/features/export/ExportIsland.tsx';
 
 (function () {
   'use strict';
@@ -280,7 +283,6 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
     // 章节回收站：删除只是移入这里，可恢复；彻底删除 / 清空才真正丢弃
     trash: []
   };
-  var exFormat = 'txt';
   // 撤销栈：实现（上限 30 / 上限裁剪 / 空栈安全）在 ui/services/undo.ts，这里只留对象引用
   var undoStack = createUndoStack();
 
@@ -519,7 +521,7 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
     sbAi.classList.toggle('is-on', aiN > 0);
     sbAi.setAttribute('title', aiN ? ('AI 写入 ' + aiN + ' 段 / 共 ' + ps.length + ' 段，占 ' + pct + '% 字数') : '正文里还没有 AI 写入的内容');
     var o = state.exportOpts;
-    sbExport.textContent = (exFormat === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段');
+    sbExport.textContent = (getFormat() === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段');
     // sbTheme（状态条主题名）F2 已迁 React（features/settings SettingsIsland 的 SbThemeSlot）：
     // 文案与提示都由 store 派生，这里不再写它（旧实现是 textContent + 动态提示属性两行）。
   }
@@ -1350,7 +1352,7 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   function currentBlocked() {
     return blockedFor(blockersFromDom({
       dreamLayer: dreamLayer,
-      exportModal: exportModal,
+      exportModal: { hidden: !exportDlg.isOpen() },
       settingsModal: settingsModal,
       trashModal: trashModal,
       logModal: logModal,
@@ -2539,94 +2541,33 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   });
   $('#btnDream').addEventListener('click', openDream);
 
-  /* ================= 导出 ================= */
-  var exportModal = $('#exportModal'), settingsModal = $('#settingsModal'), trashModal = $('#trashModal');
+  /* ================= 导出（F3 已搬进 ui/features/export/，这里只留接线） =================
+   * 弹层壳交 kit/HostedDialog（React，单 root 挂 #reactExport）：
+   *  - exportHost = createReactDialogHost(layerStack) 管开合状态（host.store）；
+   *    exportDlg 是 handle —— openExport/closeExport 调它，Esc/返回键经 layerStack.closeTop()
+   *    落到 handle.closeFromLayer()；滚动锁与 updateGhostPill 走 onOpenChange 通知。
+   *  - dialogHost 仍是手写 createDialogHost（confirmDlg 在用，F5 才迁）—— 两条路径互不相干。
+   *  - 预览/文案/复制/下载都在 export-store.ts / export-actions.ts / ExportIsland.tsx；
+   *    app.js 只留「开之前把编辑器 DOM 收进 doc.paras，再把源快照推给岛」这一段。 */
+  var settingsModal = $('#settingsModal'), trashModal = $('#trashModal');
   var logModal = $('#logModal');
-  var exFmtSeg = $('#exFmtSeg');  var exPreview = $('#exPreview'), exRaw = $('#exRaw'), exFileName = $('#exFileName');
-  var exSheetMeta = $('#exSheetMeta'), exMeta = $('#exMeta'), exWarn = $('#exWarn');
-  var exDownload = $('#exDownload');
 
   /**
    * 弹窗 / 梦境层的滚动锁统一收口：任一浮层可见就锁 body 滚动，全部不可见才解锁。
    * 以前每个 open/close 各写一份「其他弹窗都隐藏了吗」的条件，新增 logModal 时就漏了两处；
    * 以后再加浮层，只改这里的列表 + 它自己的 hidden 切换即可。
+   * 导出（F3）：DOM 节点没了，真源换成 exportDlg.isOpen()（React 岛的门）。
    */
   function syncBodyScrollLock() {
-    var layers = [dreamLayer, exportModal, settingsModal, trashModal, logModal];
-    var locked = layers.some(function (m) { return m && !m.hidden; });
+    var layers = [dreamLayer, settingsModal, trashModal, logModal];
+    var locked = layers.some(function (m) { return m && !m.hidden; }) || exportDlg.isOpen();
     document.body.style.overflow = locked ? 'hidden' : '';
   }
 
-  function allParas() {
-    syncActiveFromDom();
-    var doc = activeDoc();
-    if (!doc) return [];
-    return doc.paras.map(function (p) { return p.text.trim() === '' ? '' : p.text; });
-  }
-  function exportParas(doc) {
-    var all = doc.paras.map(function (p) { return p.text.trim() === '' ? '' : p.text; });
-    return state.exportOpts.skipEmpty ? all.filter(function (t) { return t !== ''; }) : all;
-  }
-  function buildExportText(fmt, doc) {
-    var o = state.exportOpts;
-    var ps = exportParas(doc);
-    var body = ps.map(function (p) { return (o.indent && p !== '' ? '\u3000\u3000' : '') + p; }).join(o.blank ? '\n\n' : '\n');
-    if (fmt === 'md') return '# ' + ((doc.title || '').trim() || '未命名') + '\n\n' + body + '\n';
-    return body + '\n';
-  }
-  function syncSwitches() {
-    // F2 收窄到 #exportModal：设置的 3 个开关已换 React 的 .ui-switch（aria-checked 由原语代管），
-    // 这里只管导出面板那 3 个手写 .switch（F3 才迁）。顺带刷新 React 侧对同一份 exportOpts 的快照。
-    $$('#exportModal .switch[data-opt]').forEach(function (sw) {
-      sw.setAttribute('aria-checked', state.exportOpts[sw.getAttribute('data-opt')] ? 'true' : 'false');
-    });
-    refreshExportOpts();
-  }
-  function renderExport() {
-    var doc = activeDoc(); if (!doc) return;
-    var all = allParas();
-    var emptyN = all.filter(function (t) { return t === ''; }).length;
-    var o = state.exportOpts;
-    var ps = o.skipEmpty ? all.filter(function (t) { return t !== ''; }) : all;
-    Array.prototype.forEach.call(exFmtSeg.children, function (b) {
-      b.setAttribute('aria-pressed', b.getAttribute('data-fmt') === exFormat ? 'true' : 'false');
-    });
-    syncSwitches();
-    exPreview.className = 'sheet-body' + (o.indent ? ' indent' : '') + (o.blank ? ' gap' : '');
-    exPreview.innerHTML = '';
-    if (exFormat === 'md') {
-      var h = document.createElement('div'); h.className = 'md-h';
-      h.textContent = '# ' + ((doc.title || '').trim() || '未命名');
-      exPreview.appendChild(h);
-    }
-    if (!ps.length) {
-      var e = document.createElement('p'); e.className = 'p empty'; e.textContent = '正文还是空的，先在左边写两句。';
-      exPreview.appendChild(e);
-    } else {
-      ps.forEach(function (t) {
-        var p = document.createElement('p');
-        if (t === '') { p.className = 'p blank'; }
-        else { p.className = 'p'; p.textContent = t; }
-        exPreview.appendChild(p);
-      });
-    }
-    var warnMd = exFormat === 'md' && !o.blank;
-    exWarn.hidden = !warnMd;
-    if (warnMd) exWarn.textContent = 'Markdown 靠空行分段：关掉「段间空行」后，预览里两段会连成一段，导出到 Markdown 渲染器里也会如此。';
-    var base = ((doc.title || '').trim() || '未命名') + (exFormat === 'md' ? '.md' : '.txt');
-    exFileName.textContent = base;
-    exSheetMeta.textContent = ps.length + ' 段 · 缩进' + (o.indent ? '开' : '关') + ' · 空行' + (o.blank ? '开' : '关') + ' · 空段' + (o.skipEmpty ? '忽略' : '保留') + (emptyN ? '（' + emptyN + '）' : '');
-    exRaw.textContent = buildExportText(exFormat, doc);
-    exDownload.textContent = exFormat === 'md' ? '下载 MD' : '下载 TXT';
-    exMeta.textContent = '导出的内容就是上面预览 · ' + base;
-  }
-  /* 弹层控制器（kit/DialogHost）：把「hidden 切换 → 滚动锁 → 重算遮挡 → layerStack」收一处。
-   * 旧 class 名与 DOM 结构全部不动（双跑）；Esc 由 layerStack.closeTop() 走 prio 关。 */
   var dialogHost = createDialogHost(layerStack);
-  var exportDlg = dialogHost.register({
+  var exportHost = createReactDialogHost(layerStack);
+  var exportDlg = exportHost.register({
     id: 'export',
-    root: exportModal,
-  }, {
     layer: 'export',
     // 开/关通知：reason='layer' = 用户按 Esc / 返回键关的（E3 记账与埋点靠这个区分）
     onOpenChange: function (open, reason) {
@@ -2639,9 +2580,16 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   function openExport() {
     if (exportDlg.isOpen()) return;
     syncActiveFromDom();
+    var doc = activeDoc();
+    if (doc) {
+      // 源快照：标题 + skipEmpty 过滤**之前**的段落（空段归一为 ''，与旧 allParas 逐字一致）。
+      setExportSource({
+        title: doc.title || '',
+        paras: doc.paras.map(function (p) { return p.text.trim() === '' ? '' : p.text; }),
+      });
+    }
     if (!exportDlg.open()) return;
     updateGhostPill();
-    renderExport();
   }
   /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关 DOM，不再回摘。 */
   function closeExport(fromPop) {
@@ -2651,53 +2599,8 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   $('#btnExport').addEventListener('click', openExport);
   $('#btnExportM').addEventListener('click', openExport);
   sbExport.addEventListener('click', openExport);
-  exFmtSeg.addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-fmt]');
-    if (!b) return;
-    exFormat = b.getAttribute('data-fmt');
-    renderExport();
-    updateStatusBar();
-  });
-  // 导出面板的 3 个手写 .switch（F3 才迁）—— 收窄到 #exportModal（F2 后设置面板是 React 的 .ui-switch）。
-  $$('#exportModal .switch[data-opt]').forEach(function (sw) {
-    sw.addEventListener('click', function () {
-      var key = sw.getAttribute('data-opt');
-      state.exportOpts[key] = !state.exportOpts[key];
-      syncSwitches();
-      updateStatusBar();
-      if (!exportModal.hidden) renderExport();
-    });
-  });
-  // 手机整行点按（#15「整行不可点」）：导出面板保留到 F3，收窄到 #exportModal；
-  // 设置的 3 行已换 SwitchRow（只开关本体可点，命中区由 kit.css 的 pointer:coarse 扩到 44×44）。
-  $$('#exportModal .opt-row').forEach(function (row) {
-    row.addEventListener('click', function (e) {
-      if (!isMobile() || e.target.closest('.switch')) return;
-      var sw = row.querySelector('.switch[data-opt]');
-      if (sw) sw.click();
-    });
-  });
-  exDownload.addEventListener('click', function () {
-    var doc = activeDoc(); if (!doc) return;
-    var text = buildExportText(exFormat, doc);
-    var name = ((doc.title || '').trim() || '未命名') + (exFormat === 'md' ? '.md' : '.txt');
-    var blob = new Blob([text], { type: exFormat === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    URL.revokeObjectURL(url);
-    toast('已下载 ' + name);
-  });
-  $('#exCopy').addEventListener('click', function () {
-    var doc = activeDoc(); if (!doc) return;
-    var text = buildExportText(exFormat, doc);
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast('已复制导出文本'); }, function () { toast('复制失败，展开「看导出的原始文本」手动复制'); });
-    } else {
-      toast('这个环境不支持自动复制，展开「看导出的原始文本」手动复制');
-    }
-  });
+
+  mountExport(document.getElementById('reactExport'), { host: exportHost });
 
   /* ================= 回收站 =================
    * 删除章节只是移入回收站，可恢复；回收站里的「彻底删除 / 清空回收站」才真正丢弃。
@@ -2919,10 +2822,9 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   initTheme();       // 读回同名 localStorage 键 → 落 data-theme / colorScheme（再通知 React）
   initFs();          // 读回字号键 → 写 --editor-fs（没有显式值就什么都不写，跟随 computed）
   bindExportOpts(state.exportOpts, function () {
-    // 设置里拨开关（React）→ 走 app.js 的既有刷新链（状态条文案 / 导出预览）
-    syncSwitches();
+    // 拨开关（设置/导出两侧的 SwitchRow 都写同一份 exportOpts）→ 只要刷新状态条文案；
+    // 导出预览由 ExportIsland 自己订阅 opts-bridge 快照重渲染（旧的 renderExport 已删）。
     updateStatusBar();
-    if (!exportModal.hidden) renderExport();
   });
   mountSettings(document.getElementById('reactSettings'));
 
@@ -2931,7 +2833,6 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
     if (!settingsModal.hidden) return;
     settingsModal.hidden = false;
     syncBodyScrollLock();
-    syncSwitches();
     renderLogUi();
     pushLayer('settings', function () { closeSettings(true); });
     updateGhostPill();
@@ -2949,7 +2850,6 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   $$('[data-close]').forEach(function (el) {
     el.addEventListener('click', function () {
       var which = el.getAttribute('data-close');
-      if (which === 'export') closeExport();
       if (which === 'settings') closeSettings();
       if (which === 'trash') closeTrash();
       if (which === 'log') closeLog();
@@ -2983,10 +2883,10 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
       return;
     }
     if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (dream) closeDream(); else openDream(); return; }
-    if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); if (exportModal.hidden) openExport(); else closeExport(); return; }
+    if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); if (!exportDlg.isOpen()) openExport(); else closeExport(); return; }
     if (mod && e.key === 'Enter') {
       if (dream) { e.preventDefault(); mergeDream(); return; }
-      if (!exportModal.hidden || !settingsModal.hidden) return;
+      if (exportDlg.isOpen() || !settingsModal.hidden) return;
       if (!e.shiftKey) {
         if (ghost && ghost.state === 'ready') { e.preventDefault(); acceptGhost(); return; }
         if (ghost) { e.preventDefault(); return; }
@@ -3675,7 +3575,7 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
     if (!v) { try { inputDlgField.focus(); } catch (e) {} return; }
     var cb = inputDlgCb; closeInputDlg(); if (cb) cb(v);
   }
-  /* 确认框也走 kit/DialogHost（与 #exportModal 同一套「hidden → 焦点」动作），
+  /* 确认框也走 kit/DialogHost（手写 createDialogHost：#exportModal 在 F3 已迁 React，这条路径留给 F5），
    * 但**不给 layer**：现网 Esc 落不到 confirmDlg（链里没有它），双跑期不新增 Esc 行为。 */
   var confirmDlgCtrl = confirmDlg
     ? dialogHost.register({
@@ -3899,7 +3799,6 @@ import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
   renderEditor();
   renderTrashUi();
   renderLogUi();
-  syncSwitches();
   bootShelf();
   persistNow();
   setInterval(persistNow, 800);

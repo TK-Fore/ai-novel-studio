@@ -15,9 +15,16 @@ import { createStore, useStore } from '../ui/store';
 
 installDomStubs();
 
-/** 8 个 blocker 的最小 DOM（id/类名与 index.html、app.js 取法一致）。 */
+/**
+ * 8 个 blocker 的最小 DOM（id/类名与 index.html、app.js 取法一致）。
+ * ⚠ F3：#exportModal 节点已随导出弹层迁进 React 岛（Dialog.Portal），index.html 里没有了 →
+ * 它的「开没开」真源是 layerStack 的 'export' 层（hooks.ts 的 readBlockers 传
+ * `{ hidden: !stack.isOpen('export') }`）。故这里不再建 #exportModal 元素。
+ */
+const DOM_BLOCKER_IDS = ['dreamLayer', 'settingsModal', 'trashModal', 'logModal', 'actionSheet'];
+
 function mountBlockers(): void {
-  for (const id of ['dreamLayer', 'exportModal', 'settingsModal', 'trashModal', 'logModal', 'actionSheet']) {
+  for (const id of DOM_BLOCKER_IDS) {
     const el = document.createElement('div');
     el.id = id;
     el.hidden = true;
@@ -70,25 +77,25 @@ describe('useLayerCount（场景②）', () => {
   });
 });
 
-describe('useBlocked（场景③，MutationObserver 路径）', () => {
-  it('全关 → false；hidden 翻开（exportModal）→ true；合上 → false', async () => {
-    renderWithServices(<BlockedProbe />);
+describe('useBlocked（场景③：DOM MutationObserver + layerStack 两路订阅）', () => {
+  it('全关 → false；export 入栈（layerStack『export』层）→ true；出栈 → false', async () => {
+    // F3：export 的真源不再翻 DOM hidden，而是 layerStack.isOpen('export')
+    //（hooks.ts readBlockers 传 `{ hidden: !stack.isOpen('export') }`）——
+    // 订阅必须同时挂 layerStack.onOpenChange，否则这边推栈那边 block 不更新。
+    const stack = createLayerStack({ history: null });
+    renderWithServices(<BlockedProbe />, { services: { ...services, layerStack: stack } });
     expect(screen.getByTestId('blocked').textContent).toBe('false');
 
-    const modal = document.getElementById('exportModal')!;
-    act(() => {
-      modal.hidden = false;
-    });
+    act(() => stack.pushHistory('export', () => {}));
     await waitFor(() => expect(screen.getByTestId('blocked').textContent).toBe('true'));
 
-    act(() => {
-      modal.hidden = true;
-    });
+    act(() => stack.close('export'));
     await waitFor(() => expect(screen.getByTestId('blocked').textContent).toBe('false'));
   });
 
   it('class 路径：drawer / sidebar 加 .open → true，去掉 → false', async () => {
-    renderWithServices(<BlockedProbe />);
+    const stack = createLayerStack({ history: null });
+    renderWithServices(<BlockedProbe />, { services: { ...services, layerStack: stack } });
     const drawer = document.getElementById('drawer')!;
     const sidebar = document.querySelector('.sidebar')!;
 
@@ -103,9 +110,11 @@ describe('useBlocked（场景③，MutationObserver 路径）', () => {
     await waitFor(() => expect(screen.getByTestId('blocked').textContent).toBe('false'));
   });
 
-  it('8 个 blocker 任一 hidden 翻开都挡（与 blockedFor 真源逐项一致）', async () => {
-    renderWithServices(<BlockedProbe />);
-    for (const id of ['dreamLayer', 'exportModal', 'settingsModal', 'trashModal', 'logModal', 'actionSheet']) {
+  it('8 个 blocker 任一翻开都挡（与 blockedFor 真源逐项一致；export 走 layerStack，其余 7 个走 DOM）', async () => {
+    const stack = createLayerStack({ history: null });
+    renderWithServices(<BlockedProbe />, { services: { ...services, layerStack: stack } });
+    // 7 个 DOM blocker：hidden=false 挡 / hidden=true 放行
+    for (const id of DOM_BLOCKER_IDS) {
       const el = document.getElementById(id)!;
       act(() => {
         el.hidden = false;
@@ -116,6 +125,11 @@ describe('useBlocked（场景③，MutationObserver 路径）', () => {
       });
       await waitFor(() => expect(screen.getByTestId('blocked').textContent, `${id} 合上必须放行`).toBe('false'));
     }
+    // 第 8 项 export：F3 起真源是 layerStack『export』层
+    act(() => stack.pushHistory('export', () => {}));
+    await waitFor(() => expect(screen.getByTestId('blocked').textContent, 'export 层在栈里必须挡').toBe('true'));
+    act(() => stack.close('export'));
+    await waitFor(() => expect(screen.getByTestId('blocked').textContent, 'export 出栈必须放行').toBe('false'));
   });
 });
 

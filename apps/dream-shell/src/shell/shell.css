@@ -360,6 +360,13 @@
   .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
   .seg button { min-height: 24px; padding: 1px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font-size: 11px; }
   .seg button[aria-pressed='true'] { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
+  /* F3 · #exFmtSeg（导出格式）已换 ToggleGroup + Toggle：沿用 .seg 旧皮与选中态 --brand（W11），
+   * 用 #exFmtSeg 前缀压过 kit.css 的 .ui-toggle-group / .ui-toggle / .ui-toggle[data-pressed] 基皮
+   * （kit.css 构建后排在 shell.css 之后；不重定义 .ui-*，只提自己的选择器权重）。
+   * 余下两处 .seg（#shelfViewSeg / #stagedDiffSeg）仍是手写 button —— 归 F8。 */
+  #exFmtSeg.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+  #exFmtSeg .ui-toggle { min-height: 24px; padding: 1px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font-size: 11px; }
+  #exFmtSeg .ui-toggle[data-pressed] { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
   .pane-count { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .staged-body { flex: 1; overflow: auto; padding: 14px 10px 28px 8px; }
   .staged-body .sb { position: relative; display: flex; gap: 8px; padding: 5px 8px 5px 4px; border-radius: 8px; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 14px; line-height: 1.9; color: var(--ink); }
@@ -438,8 +445,11 @@
   /* 容器查询宿主：注意 `.modal-body.export-body` 是**同一个元素**，所以 container 必须挂面板
    * （挂 .modal-body 会让「容器查自己」失效）。阈值 = 旧 @media 820px 时的面板内容盒宽
    * （820 − 2×16 内边距 − 2×1 边框 = 786px），逐像素等价。 */
-  .modal-panel { position: relative; width: min(580px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; container: modal-panel / inline-size; }
-  .modal-panel.wide { width: min(940px, 100%); }
+  /* F3：F3 起 export 的 Popup 由 kit/Dialog 渲染（kit 类 .ui-dialog-popup 在 kit.css，构建后
+   * 排在 shell.css 之后）。用 `.modal .modal-panel`（0,2,0）压过 `.ui-dialog-popup`（0,1,0），
+   * 保住 16px 圆角 / 面板底 / 阴影的旧观感 —— 不改 .ui-* 基皮，只提自己的选择器权重。 */
+  .modal .modal-panel { position: relative; width: min(580px, 100%); max-height: calc(100dvh - 48px); display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); overflow: hidden; container: modal-panel / inline-size; }
+  .modal .modal-panel.wide { width: min(940px, 100%); }
   .modal-head { display: flex; align-items: center; gap: 10px; padding: 15px 18px 13px; border-bottom: 1px solid var(--line-soft); flex: 0 0 auto; }
   .modal-head h2 { margin: 0; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 15px; font-weight: 600; }
   .modal-head .grow { flex: 1; }
@@ -507,10 +517,7 @@
   .opt-row + .opt-row { border-top: 1px solid var(--line-soft); }
   .opt-row .t { font-size: 13px; font-weight: 500; color: var(--ink); margin-bottom: 2px; }
   .opt-row .d { font-size: 11.5px; line-height: 1.6; color: var(--ink-faint); }
-  .switch { position: relative; flex: 0 0 auto; width: 38px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); transition: background .15s, border-color .15s; }
-  .switch span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ink-faint); transition: transform .15s, background .15s; }
-  .switch[aria-checked='true'] { background: var(--brand); border-color: var(--brand); }
-  .switch[aria-checked='true'] span { transform: translateX(16px); background: var(--brand-ink); }
+  /* F3：.switch 手写开关皮已删 —— #14 全 6 处都是 React 的 .ui-switch（kit.css 一份） */
 
   .export-body { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 18px; align-items: start; }
   /* 原 @media (max-width: 820px) 已改为容器查询（跟着 .modal-panel 的实际宽度走，不占断点名额）。
@@ -874,10 +881,11 @@
 
     /* —— 导出 / 设置：全屏页 —— */
     .modal { padding: 0; align-items: stretch; }
-    .modal-panel { width: 100%; height: var(--vvh, 100dvh); max-height: none; border: 0; border-radius: 0; }
+    .modal .modal-panel { width: 100%; height: var(--vvh, 100dvh); max-height: none; border: 0; border-radius: 0; }
     .modal-head { height: calc(52px + env(safe-area-inset-top, 0px)); padding: env(safe-area-inset-top, 0px) 8px 0 16px; flex: 0 0 auto; gap: 8px; }
     .modal-head h2 { font-size: 17px; }
     .modal-head .seg button { min-height: 36px; padding: 0 14px; font-size: 13px; }
+    #exFmtSeg .ui-toggle { min-height: 36px; padding: 0 14px; font-size: 13px; }
     .modal-head .icon-btn { width: 44px; height: 44px; font-size: 18px; }
     .modal-body { flex: 1; min-height: 0; padding: 16px; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
     .modal-foot { padding: 12px 16px calc(12px + env(safe-area-inset-bottom, 0px)); gap: 8px; }
@@ -891,15 +899,11 @@
     .export-body { display: block; }
     .export-body > div + div { margin-top: 14px; }
     .where { display: none; }
-    /* F2：#15 整行不可点（只开关本体可点）→ cursor:pointer 只留给导出面板那 3 行（F3 再迁）；
-     * 设置的 3 行已换 SwitchRow（.ui-switch），命中区由 kit.css 的 pointer:coarse 扩到 44×44。 */
+    /* #15 整行不可点（只开关本体可点）：F3 起导出面板也是 SwitchRow，
+     * 6 处开关全走 .ui-switch；命中区由 kit.css 的 pointer:coarse 扩到 44×44。 */
     .opt-row { min-height: 64px; padding: 14px 16px; }
-    #exportModal .opt-row { cursor: pointer; }
     .opt-row .t { font-size: 14.5px; }
     .opt-row .d { font-size: 12.5px; }
-    .switch { width: 48px; height: 28px; }
-    .switch span { top: 1px; left: 1px; width: 24px; height: 24px; }
-    .switch[aria-checked='true'] span { transform: translateX(20px); }
     .sheet { margin-top: 2px; }
     .sheet-body { max-height: none; overflow: visible; font-size: 15px; }
     .ex-tip { display: none; }

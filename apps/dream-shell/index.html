@@ -355,69 +355,9 @@
   </div>
 </section>
 
-<!-- ============ 导出弹窗 ============ -->
-<div class="modal" id="exportModal" hidden role="dialog" aria-modal="true" aria-labelledby="exportTitle">
-  <div class="modal-backdrop" data-close="export"></div>
-  <div class="modal-panel wide">
-    <header class="modal-head">
-      <h2 id="exportTitle">导出</h2>
-      <div class="seg" id="exFmtSeg" role="group" aria-label="导出格式">
-        <button type="button" data-fmt="txt" aria-pressed="true">TXT</button>
-        <button type="button" data-fmt="md" aria-pressed="false">Markdown</button>
-      </div>
-      <span class="grow"></span>
-      <button type="button" class="icon-btn" data-close="export" aria-label="关闭导出">×</button>
-    </header>
-    <div class="modal-body export-body">
-      <div>
-        <div class="where"><span class="path">⚙ 设置</span><span>›</span><b>导出排版</b><span style="margin-left:auto">三个开关独立生效</span></div>
-        <div class="opts">
-          <div class="opt-row">
-            <div>
-              <div class="t">首行缩进 2 字符</div>
-              <div class="d">每段开头补两个全角空格（　　）；只在导出时加，编辑器里保持顶格</div>
-            </div>
-            <button type="button" class="switch" data-opt="indent" role="switch" aria-checked="true" aria-label="首行缩进 2 字符"><span></span></button>
-          </div>
-          <div class="opt-row">
-            <div>
-              <div class="t">段与段之间空一行</div>
-              <div class="d">导出文本里两段之间多留一个空行，读起来不挤</div>
-            </div>
-            <button type="button" class="switch" data-opt="blank" role="switch" aria-checked="true" aria-label="段与段之间空一行"><span></span></button>
-          </div>
-          <div class="opt-row">
-            <div>
-              <div class="t">忽略空段</div>
-              <div class="d">连按 Enter 留下的空段（没有字的段）导出时跳过；关掉则这些空段会作为空行写进文件</div>
-            </div>
-            <button type="button" class="switch" data-opt="skipEmpty" role="switch" aria-checked="true" aria-label="忽略空段"><span></span></button>
-          </div>
-        </div>
-        <p class="ex-tip">写稿时输入到行尾只是软折行，仍在同一段；只有主动按 <kbd>Enter</kbd> 才开新段，导出时才会得到一个新的首行缩进。</p>
-        <details class="raw">
-          <summary>看导出的原始文本（\n 与全角空格都在）</summary>
-          <pre id="exRaw"></pre>
-        </details>
-      </div>
-      <div>
-        <div class="sheet">
-          <div class="sheet-bar">
-            <span class="file" id="exFileName">第 1 章 雨夜.txt</span>
-            <span id="exSheetMeta">3 段 · 缩进开 · 空行开</span>
-          </div>
-          <div class="sheet-body" id="exPreview"></div>
-          <p class="sheet-warn" id="exWarn" hidden></p>
-        </div>
-      </div>
-    </div>
-    <footer class="modal-foot">
-      <span class="meta" id="exMeta">导出的内容就是上面预览，所见即所得</span>
-      <button type="button" class="btn-ghost" id="exCopy">复制文本</button>
-      <button type="button" class="btn" id="exDownload">下载 TXT</button>
-    </footer>
-  </div>
-</div>
+<!-- F3 导出弹层挂载点：整块由 ui/features/export/ExportIsland.tsx 经 kit/HostedDialog + Dialog.Portal 渲染
+     （弹层 portal 到 body，这里只是隐藏挂载点；旧 #exportModal 的 DOM 结构与类名在 .tsx 里逐字复刻） -->
+<div id="reactExport" hidden></div>
 
 <!-- ============ 设置弹窗 ============ -->
 <div class="modal" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">

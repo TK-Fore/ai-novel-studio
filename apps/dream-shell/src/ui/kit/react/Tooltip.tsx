@@ -9,7 +9,9 @@
  * 偏差 6（已裁定接受）：同 Provider 组内一旦有 tooltip 显示过，相邻 tooltip 即时开（0ms，
  * getOpenDelay 开头 group.current 短路）；首个必须 400ms —— F2 起用 jsdom 断言证明首个 400ms。
  * hover 只对 mouse 生效（useHoverTriggerInteraction mouseOnly:true，pen/touch 不触发）；
- * focus 可触发；不承载唯一信息；aria-describedby 由原语给。
+ * focus 可触发；不承载唯一信息；原语 1.10.0 不给（Trigger/Popup 源码无 aria 关联）；
+ * 由调用侧在 Trigger 写 aria-describedby={open ? tipId(id) : undefined} + Popup id + role="tooltip"
+ * （F2 TipButton 已做，见清单 #10）。
  * 手机不出现 —— hover:hover 媒体查询门控由调用方做，这里不做 UA 嗅探。
  */
 

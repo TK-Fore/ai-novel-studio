@@ -244,11 +244,17 @@ describe('kit/DialogHost · 与 layerStack 的接线', () => {
 describe('app.js · DialogHost 接线（静态断言）', () => {
   const code = blankComments(APP_JS);
 
-  it('#exportModal 走 exportDlg（layer: export）', () => {
+  it('导出弹层走 exportDlg（layer: export；F3 起是 React DialogHost，不再有 root: exportModal）', () => {
+    // F3：导出弹层迁进 React 岛（ui/features/export/ExportIsland.tsx 的 HostedDialog），
+    // 注册块里没有 root 了 —— 开合真源是 host.store + layerStack 的 'export' 层。
+    // 行为面（弹层可见/关闭、Esc 单层关闭）搬到 e6-f3-export.test.tsx。
     expect(code).toContain("id: 'export'");
-    expect(code).toContain('root: exportModal');
+    expect(code).toContain("layer: 'export'");
+    expect(code).toContain('exportHost.register({');
     expect(code).toContain('exportDlg.open()');
     expect(code).toContain('exportDlg.closeFromLayer()');
+    // 旧的 DOM 版注册（root: exportModal）已彻底删
+    expect(code).not.toContain('root: exportModal');
   });
 
   it('openExport 仍保持「已开就 return」的幂等语义', () => {
@@ -259,6 +265,8 @@ describe('app.js · DialogHost 接线（静态断言）', () => {
     const i = code.indexOf('function openExport()');
     const seg = code.slice(i, code.indexOf('$(\'#btnExport\')', i));
     expect(seg).not.toContain('exportModal.hidden');
+    // F3 增补：#exportModal 节点已不在 index.html（真源换 exportDlg.isOpen()）→ 全文也不该再有它
+    expect(code).not.toContain('exportModal.hidden');
   });
 
   it('onOpenChange(open, reason) 承接滚动锁与重算遮挡（旧代码那两行没收丢）', () => {
@@ -267,6 +275,17 @@ describe('app.js · DialogHost 接线（静态断言）', () => {
     const body = code.slice(i, code.indexOf('});', i));
     expect(body).toContain('syncBodyScrollLock()');
     expect(body).toContain('updateGhostPill()');
+  });
+
+  it('F3：滚动锁与遮挡判定的 export 真源换成 exportDlg.isOpen()（DOM 节点没了）', () => {
+    // syncBodyScrollLock：旧 layers 数组里的 exportModal 去掉，改 || exportDlg.isOpen()
+    const at = code.indexOf('function syncBodyScrollLock');
+    expect(at).toBeGreaterThan(0);
+    const lock = code.slice(at, code.indexOf('function currentBlocked', at));
+    expect(lock).toContain('exportDlg.isOpen()');
+    expect(lock).not.toContain('exportModal');
+    // currentBlocked 仍传同一个 blockersFromDom 形状（e2-blocked 硬断言不动）
+    expect(code).toContain('exportModal: { hidden: !exportDlg.isOpen() },');
   });
 
   it('#confirmDlg 注册但不给 layer（现网 Esc 落不到它，双跑期不新增 Esc 行为）', () => {
