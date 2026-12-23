@@ -16,7 +16,7 @@
  *   testResults.length === onDiskTestFileCount
  *   baseline.entries(status = live | mixed) 每一条都 passed
  *
- * `onDiskTestFileCount` 用**独立**的宽 glob（`**\/*.test.ts`，排除 node_modules/dist/target/coverage）
+ * `onDiskTestFileCount` 用**独立**的宽 glob（`**\/*.test.ts(x)`，排除 node_modules/dist/target/coverage）
  * 现数 —— 绝不复用 `vitest.config.ts` 的 include 数组：共用就变成「自己数自己」，
  * include 漏配时两边一起漏，门禁永远绿。
  *
@@ -49,8 +49,8 @@ export function loadBaseline(root = REPO_ROOT, baselineRel = 'scripts/test-basel
 /** 遍历时跳过的目录（与 .gitignore 一致；与 vitest include 无关 —— 这是独立 oracle）。 */
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'target', '.git', 'coverage', '.vite', 'playwright-report', 'test-results']);
 
-/** 磁盘侧口径：**宽** glob —— 任何 `*.test.ts` 都算，不看它在哪个目录。 */
-const ON_DISK_TEST_GLOB = /\.test\.ts$/;
+/** 磁盘侧口径：**宽** glob —— 任何 `*.test.ts(x)` 都算，不看它在哪个目录。与 vitest include 的 `.test.{ts,tsx}` 同步扩口径（E6）。 */
+const ON_DISK_TEST_GLOB = /\.test\.tsx?$/;
 
 /* ================= 独立 oracle：磁盘上的测试文件数 ================= */
 
@@ -184,7 +184,7 @@ function main(argv) {
 
   console.log(
     `check-test-baseline: ✓ ${report.numTotalTests} 用例 / ${report.testResults.length} 文件` +
-      `（磁盘 ${onDisk.length} 个 *.test.ts 文件，对等）` +
+      `（磁盘 ${onDisk.length} 个 *.test.ts(x) 文件，对等）` +
       ` / 失败 0 / skip 0 / todo 0` +
       ` / baseline live+mixed ${baseline.entries.filter((e) => e.status === 'live' || e.status === 'mixed').length} 条全 passed`,
   );
