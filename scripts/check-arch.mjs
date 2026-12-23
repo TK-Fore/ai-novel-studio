@@ -131,6 +131,13 @@ export const ARCH_RULES = [
  *
  * 等长保行号：输出与输入逐字符等长、换行原位保留 → lineOf 与 scanImportSpecifiers
  * 的「剥后找关键字、回原文同 offset 读说明符」对应关系不破。
+ *
+ * ⚠ **开标签不能整段剥**（G2 修正）：属性值 `{}` 里是纯 JS，**UI 层违规最可能就藏在
+ * onClick 回调里**（`<Foo onClick={() => invoke('…')} />`）。整段剥开标签/自闭合元素会把
+ * JsxAttributes → JsxAttribute → JsxExpression → ArrowFunction 一起打空格 → 假绿；
+ * 属性内动态 `import('node:fs')` 也会因此漏掉 importPatterns 黑名单。
+ * 所以开标签只剥「皮」（`<`+tagName、属性名/=、字符串值、收尾 `>`/`/>`），
+ * 属性的 `{}` 表达式容器与 children 的容器走**同一个** walkExprContainer，语义不许两套。
  */
 export function blankJsx(source, isTsx) {
   const src = String(source ?? '');
@@ -141,30 +148,67 @@ export function blankJsx(source, isTsx) {
   const br = (a, b) => {
     for (let i = a; i < b && i < out.length; i += 1) if (out[i] !== '\n') out[i] = ' ';
   };
-  /** 孩子列表：JsxText 剥掉；JsxExpression 只剥 `{`/`}` 皮，表达式递归；嵌套元素递归。 */
+  /** `{}` 表达式容器：只剥 `{`/`}` 皮，表达式递归。children 与属性值共用，语义完全一致。 */
+  const walkExprContainer = (ch) => {
+    const e = ch.expression;
+    br(ch.getStart(sf), e ? e.getStart(sf) : ch.end);
+    if (e) walk(e);
+    br(e ? e.end : ch.getStart(sf), ch.end);
+  };
+  /** 孩子列表：JsxText 剥掉；JsxExpression 走容器；嵌套元素递归。 */
   const walkChildren = (children) => {
     for (const ch of children) {
-      if (ts.isJsxText(ch)) {
-        br(ch.getStart(sf), ch.end);
-      } else if (ts.isJsxExpression(ch)) {
-        const e = ch.expression;
-        br(ch.getStart(sf), e ? e.getStart(sf) : ch.end);
-        if (e) walk(e);
-        br(e ? e.end : ch.getStart(sf), ch.end);
+      if (ts.isJsxText(ch)) br(ch.getStart(sf), ch.end);
+      else if (ts.isJsxExpression(ch)) walkExprContainer(ch);
+      else walk(ch);
+    }
+  };
+  /** 开标签（含自闭合）：剥 `<`+tagName，属性逐个处理，剥结尾 `>` 或 `/>`（同时消灭 R1 的 `/` 误判）。 */
+  const walkOpening = (open) => {
+    br(open.getStart(sf), open.tagName.end);
+    for (const a of open.attributes.properties) {
+      if (ts.isJsxSpreadAttribute(a)) {
+        // {...props} → 只剥 { 与 }，表达式递归
+        const e = a.expression;
+        br(a.getStart(sf), e.getStart(sf));
+        walk(e);
+        br(e.end, a.end);
+      } else if (ts.isJsxAttribute(a)) {
+        const init = a.initializer;
+        if (!init) {
+          // 布尔属性 <Foo disabled />
+          br(a.getStart(sf), a.end);
+          continue;
+        }
+        if (ts.isJsxExpression(init)) {
+          // onClick={…} → 剥属性名/= 皮，{} 容器复用 children 那套
+          br(a.getStart(sf), init.getStart(sf));
+          walkExprContainer(init);
+          br(init.end, a.end);
+        } else if (ts.isStringLiteral(init)) {
+          // aria-label="generate draft" → 整体剥（含引号）
+          br(a.getStart(sf), a.end);
+        } else {
+          // icon={<b>…</b>} → 属性值本身是 JSX，递归
+          br(a.getStart(sf), init.getStart(sf));
+          walk(init);
+          br(init.end, a.end);
+        }
       } else {
-        walk(ch);
+        walk(a);
       }
     }
+    br(open.attributes.end, open.end);
   };
   function walk(node) {
     if (ts.isJsxElement(node)) {
-      br(node.getStart(sf), node.openingElement.end);
+      walkOpening(node.openingElement);
       walkChildren(node.children);
       br(node.closingElement.getStart(sf), node.end);
       return;
     }
     if (ts.isJsxSelfClosingElement(node)) {
-      br(node.getStart(sf), node.end);
+      walkOpening(node);
       return;
     }
     if (ts.isJsxFragment(node)) {
@@ -562,6 +606,57 @@ export function selftest() {
       name: '🟢 .ts 泛型箭头不许被当 JSX（ScriptKind 必须按扩展名选，persist.ts:82 的坑）',
       path: 'apps/dream-shell/src/ui/services/g.ts',
       text: 'export const read = <T>(key: string): T | null => null;\n',
+      expect: 'clean',
+      pattern: '',
+    },
+    // —— G2：开标签不能整段剥 —— 属性值 {} 里是纯 JS，违规最可能就藏在 onClick 回调里。
+    //    这 5 条红例在「整段剥开标签/自闭合」的旧版下全部漏检（假绿），实测 hits=0。 ——
+    {
+      name: '🔴 tsx 自闭合·属性箭头内 fetch 必须红（G2 ①）',
+      path: 'apps/dream-shell/src/ui/features/x/jsxattr1.tsx',
+      text: "const a = <Foo onClick={() => fetch('/x')} />;\n",
+      expect: 'violation',
+      pattern: 'ui-fetch',
+    },
+    {
+      name: '🔴 tsx 开标签·属性箭头内 invoke 必须红（G2 ②）',
+      path: 'apps/dream-shell/src/ui/features/x/jsxattr2.tsx',
+      text: "const a = <Foo onClick={() => invoke('x')}>hi</Foo>;\n",
+      expect: 'violation',
+      pattern: 'ui-invoke',
+    },
+    {
+      name: '🔴 tsx 属性内多语句 generate 必须红（G2 ③）',
+      path: 'apps/dream-shell/src/ui/features/x/jsxattr3.tsx',
+      text: 'const a = <Foo onX={async () => { await o.generate({}); }} />;\n',
+      expect: 'violation',
+      pattern: 'ui-generate',
+    },
+    {
+      name: '🔴 tsx spread 属性内 fetch 必须红（G2 ④）',
+      path: 'apps/dream-shell/src/ui/features/x/jsxattr4.tsx',
+      text: "const a = <Foo {...{ onClick: () => fetch('/x') }} />;\n",
+      expect: 'violation',
+      pattern: 'ui-fetch',
+    },
+    {
+      name: '🔴 tsx 属性内动态 import node:fs 必须红（G2 ⑤，importPatterns 在属性内也不许漏）',
+      path: 'packages/usecase/src/evil4.tsx',
+      text: "const a = <Foo load={() => import('node:fs')} />;\n",
+      expect: 'violation',
+      pattern: 'import-node-builtin',
+    },
+    {
+      name: '🟢 tsx 属性字符串含四个禁词不许误报（G2）',
+      path: 'apps/dream-shell/src/ui/features/x/jsxattro1.tsx',
+      text: 'const a = <Foo title="fetch invoke adapter generate" />;\n',
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🟢 tsx 布尔属性不许误报（G2）',
+      path: 'apps/dream-shell/src/ui/features/x/jsxattro2.tsx',
+      text: 'const a = <Foo disabled />;\nexport const b = 2;\n',
       expect: 'clean',
       pattern: '',
     },

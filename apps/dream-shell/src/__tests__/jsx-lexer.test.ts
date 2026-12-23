@@ -128,4 +128,16 @@ describe('词法边界 · check-arch 侧已由 blankJsx 修复（对照实证）
     expect(blankJsx(src, false)).toBe(src);
     expect(stripCode(blankJsx(src, false))).toContain('=> null');
   });
+
+  it('G2 可证伪对照：属性箭头里的 fetch，剥前 hits=0（漏）、剥后 hits=1（抓）', () => {
+    // 开标签不能整段剥：属性值 {} 里是纯 JS，UI 层违规最可能就藏在 onClick 回调里。
+    const src = "const a = <Foo onClick={() => fetch('/x')} />;\n";
+    const hits = (t: string) => t.match(/(?<![\w$])fetch\b/g)?.length ?? 0;
+    // 旧版 blankJsx 对自闭合元素是 br(start, end) 整段剥 —— 这里按同口径把整个标签打空格复现：
+    // 属性回调体一起被剥 → stripCode 后 fetch 消失 → 假绿（G commit 版的真实漏检面）。
+    const oldWholeTagBlanked = src.replace(/<Foo[\s\S]*?\/>/, (m) => ' '.repeat(m.length));
+    expect(hits(stripCode(oldWholeTagBlanked))).toBe(0);
+    // blankJsx（G2 属性逐个处理版）只剥皮 → 回调体保留 → 必抓
+    expect(hits(stripCode(blankJsx(src, true)))).toBe(1);
+  });
 });
