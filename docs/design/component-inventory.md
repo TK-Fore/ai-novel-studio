@@ -1,0 +1,68 @@
+# 组件清单 · Component Inventory
+
+> **这份文件是 PR 门禁的输入**，不是文档装饰：新增组件必须先在表里出现（或改表），
+> 「状态」列从 `待办` 走到 `已迁` 才算完成。来源：《设计系统基线 + 组件采用策略》§2（v2 实名版）。
+>
+> - 目标原语 = **Base UI 1.10**（`@base-ui/react`）。**只有 `src/ui/kit/` 可以 import 它**，
+>   feature 只许 `import { X } from '@/ui/kit'`（ESLint `no-restricted-imports` 卡 `@base-ui*` / `radix-*` / `vaul`）。
+> - 「行为要求」列**不随库变** —— 换库不改它；回归按它验，不按视觉验。
+> - ★ = 与 v1 候选列有差异（见《设计系统基线》§7 差异条）。
+> - **计数：18 项 = 11 项走 kit 封的 Base UI 原语 + 7 项自建**（`#1 #5 #7 #15 #16 #17 #18` 自建）。
+>   其中 `#2` 候选抽屉是**双态**（≥1240 纯 `<aside>` 布局列，不挂 Dialog；<1240 才挂 Dialog），
+>   仍计入「走原语」的 11 项（因为它在窄屏确实用原语，且必须有 Dialog 的那套行为）。
+> - **状态**：`待办` = 还在手写旧实现；`迁移中` = 双跑（旧 class 保留 + 新 kit 件上线）；`已迁` = 旧实现已删。
+>   E2 时点**全部为 `待办`**（E2 只落样式地基，不换组件）。
+> - **负责人**：开发侧统一 `程简之`（`novel-developer`）；设计侧评审 `沈悦目`（`review-designer`）。
+>   拆到具体人的时候改这一列，别改别的。
+> - 配套（非组件但常被各 feature 重写，全局只许一份）：
+>   **焦点环** `--focus-ring: 2px solid var(--brand)` + `outline-offset: 2px`（现网 `:focus-visible` 一份，组件段不许再写）；
+>   **kbd 键帽** `<kbd>` 全局一份。
+
+## 表
+
+| # | 组件 | 现状类名 / 位置 | 目标原语（实名 · Base UI 1.10） | 关键状态 / 可访问性 | 手机变体 | 状态 | 负责人 |
+|---|---|---|---|---|---|---|---|
+| 1 | **书架卡片** | `.book` + `.hit / .cv / .meta / .more`（`--book-col` 实测 **148px**；≤767 → 128px、≤360 → 108px） | **自建** `<BookCard>`（纯展示）；卡上 `.more` 触发器 → `kit/Menu`（Base UI Menu） | 无 hover 也读全信息；`.more` `aria-haspopup="menu"` | 列 128（≤360 → 108）、gap 20/14 | 待办 | 程简之 |
+| 2 | **候选抽屉** | `#drawer`（`.drawer` / `.drawer-scrim`）、`.cand`、`#drawerGrabber` | ★ **桌面 ≥1240：普通 `<aside>` 布局列**（不用 Dialog、无 `aria-modal`、不圈焦点、不加 `inert`）；**<1240 才挂 `Base UI Dialog`**（浮层 / 手机 sheet 两态共用） | 三栏 → 浮层 → sheet 三态；`data-active`、`↑↓ / Enter / Tab` | sheet 62dvh + 底「采纳这一版」（Base UI Dialog + 自写 62dvh + 抓杆） | 待办 | 程简之 |
+| 3 | **底部 sheet** | `.action-sheet`（`#actionSheet`，z90）、`#drawer` 手机态、`#mDock`（隐藏态） | ★ **`Base UI Dialog` + 自写 62dvh + 自写抓杆**（`kit/Sheet` 封之 = Dialog 的**预设**，不是独立原语）；**不引 vaul**（README 自标 unmaintained） | 抓杆拖动（`--vvh` 上限）、`overscroll-contain`、Esc 关最上（M4 栈序）、焦点圈定 | 唯一形态 | 待办 | 程简之 |
+| 4 | **选区工具条** | `#selToolbar`（`role=toolbar`）；手机贴键盘 56px | **`Base UI Popover`（非模态 `modal={false}`）+ 自写定位 / 间距**（`kit/Popover`） | 不抢焦点、4 键、`anchor` 交 `services/anchor` | 贴键盘上沿横滑、键 ≥44 | 待办 | 程简之 |
+| 5 | **ghost pill** | `#ghostPill` > `.gp-main` + `.gp-more`（另有 `.ghost-bar`：采纳 / 换一版 / 忽略） | **自建**（两 `<button>` 一胶囊；**不换原语** —— 它是编辑器内文本锚点件，不是通用控件） | `aria-expanded` / `aria-haspopup`；pending 虚线 + `aria-busy`；`blockedFor()` 单一真源（E2 口径） | 不显示（走 fab + dock） | 待办 | 程简之 |
+| 6 | **▾ 菜单** | `#xMore`（`.x-more`，`role=menu`，z32，3 项 `data-xmore`） | **`Base UI Menu`**（`kit/Menu`，`MenuHost` 接 `services/layer-stack`） | 初始焦点首项、`↑↓` 循环、`Esc` 回焦 `.gp-more`、点外关闭；`data-xmore` 三项不变 | 不显示（走 dock ▸） | 待办 | 程简之 |
+| 7 | **手机 dock** | `#mDock`（`.m-dock`，`data-state` 3 态，`--dockh` 48px） | **自建** `<MobileDock>`（`role=group`；即便库里有 Toolbar 也不采用 —— dock 要算 `--kb` 与 3 态，自建更短） | `role=group`、键 ≥44、`--kb` 计算、不抢焦点 | 唯一形态 | 待办 | 程简之 |
+| 8 | **弹层 ×4**（导出 / 设置 / 回收站 / 日志） | `#exportModal` `#settingsModal` `#trashModal` `#logModal`（`.modal` + `.modal-panel` 940 / 580，z80；容器查询宿主 = `.modal-panel`） | **`Base UI Dialog`**（`kit/Dialog` + `DialogHost`）**+ 自建 `.modal-panel` 布局**（面板壳仍是我们的 CSS） | `aria-modal` / `aria-labelledby` / 焦点圈定 / Esc（M4 栈序）/ backdrop 关（`Dialog.Backdrop`） | 全屏 `--vvh`、头 52 | 待办 | 程简之 |
+| 9 | **toast** | `#toast`（`role=status`，z100，`#ghostLive` 另置 `aria-live=polite`） | ★ **`Base UI Toast`**（`kit/Toast`，`ToastProvider` 走 `ToastHost`） | 不抢焦点；动作 5.2s / 无 2.6s；**同时只 1 条**（队列截断为 1）；**`#ghostLive` 保留独立播报**：ghost 状态走 `#ghostLive`、操作结果走 toast，**不重复播报** | 底 `--kb + --sbh + --dockh` | 待办 | 程简之 |
+| 10 | **tooltip** | 现为原生 `title=`（`#themeBtn` 等） | **`Base UI Tooltip`**（`kit/Tooltip`，`delay=400`，`Provider` 统一包一层） | 仅 `hover:hover`、400ms、`focus` 可触发；不承载**唯一**信息；`aria-describedby` 由原语给 | 不出现 | 待办 | 程简之 |
+| 11 | **菜单（上下文）** | `#cardMenu`（`role=menu`，3 项）、`#pickerMenu` + `#pickerList`（**现为 `role=listbox`**，非 menu） | **`Base UI Menu`**（复用 `kit/Menu`，**同 #6 一个 Host**；**不是 ContextMenu** —— 两处都是「点 ⋯ 弹出」的锚定菜单，不是右键菜单） | 同 #6；含开关项用 `Menu.CheckboxItem` / `RadioItem`（`aria-checked` 由原语给）；`#pickerMenu` 由 listbox 改 Menu 时保留 `#pickerMore` 出口 | 底 sheet 项列表 | 待办 | 程简之 |
+| 12 | **对话框**（输入 / 确认） | `#inputDlg` `#confirmDlg`（`.dlg` + `.dlg-panel`，z130）；另 `#trashDlg` `#updateDlg` 也是 `.dlg` 壳（E6 合并进本行） | **`Base UI AlertDialog`**（`kit/AlertDialog`） | 危险字 `--hard`；Enter 提交 / Esc 取消；焦点回触发点；**无 backdrop 关**（必须显式选一个） | 同 #8 | 待办 | 程简之 |
+| 13 | **tabs / 分段** | `#dreamTabs`（`role=tablist` + 3 个 `role=tab` + `aria-selected`；**现无 `role=tabpanel`、无 `aria-controls`、无 roving tabindex**）；`.seg` **3 处**（`#shelfViewSeg` / `#stagedDiffSeg` / `#exFmtSeg`，`role=group` + 子按钮手写 `aria-pressed`）；另有 `#themeGrid`（`.theme-grid`，第 4 个 `aria-pressed` 组：5 个 `.theme-card`） | ★ **`Base UI Tabs`**（`#dreamTabs` 面板切换，`role=tablist` 不变）；**`Base UI ToggleGroup`**（`.seg` 互斥单选 + `#themeGrid` 一并） | `#dreamTabs` 补 `role=tabpanel` + `aria-controls`（原语代管 roving tabindex、`aria-selected`）；`.seg` / `#themeGrid` 走 `ToggleGroup` 后**不再手写 `aria-pressed`**（原语代管；**选中态配色走 `--brand` 系，不许 `--ai/--ai-soft`** —— W11 裁决，`--ai` 属来源色，不是「选中」） | 横滑、吸顶 | 待办 | 程简之 |
+| 14 | **开关** | `.switch[role=switch][aria-checked]`（38×22，6 处：导出 3 + 设置 3） | **`Base UI Switch`**（`kit/Switch`；`Thumb` 由原语给，皮仍按 `.switch` 规格 38×22） | 有 `aria-label`（或 `aria-labelledby`）；`disabled` 与冲突态并存（见文风卡 `StylePanelState`） | 40 → 44 命中区 | 待办 | 程简之 |
+| 15 | **开关行** | `.opt-row`（`.t` 标题 + `.d` 说明；**6 处**：导出 3 + 设置 3，另 `app.js:2344` 一处 `$$('.opt-row')` 事件委托） | **自建**（`SwitchRow` 薄封装；**`src/ui/kit/SwitchRow.js` 是 kit 第 7 件自建展示件，勿漏**） | 整行可点？**否** —— 只开关本体可点（防误触改正文设置）；`aria-labelledby` 指 `.t` | 行高 48 | 待办 | 程简之 |
+| 16 | **输入框 / 搜索** | `#msModelId`、`.ms-input`（另 `#msPicker` 原生 `<select>`）、`.dlg-field`（`#inputDlgField`） | **自建** `Input`（样式）；`#msPicker` 保原生 `<select>`（§3.1 准则 4：够用就不上原语） | 有 label（可视觉隐藏）；**手机 16px**（防 iOS 放大）；`aria-invalid` | 高 44 | 待办 | 程简之 |
+| 17 | **空状态** | `.shelf-empty`（+ `.shelf-empty-art` + `.shelf-empty-acts`）、`.trash-empty`（2 处：`#shelfTrashEmpty` / `#trashEmpty`）、`.log-empty`（`#logEmpty`） | **自建** `EmptyState` | 1 行主文 + 1 行说明 + ≤2 动作；**不做插画位**（`.shelf-empty-art` 是唯一存量异常，迁移时删） | 同上，居中 | 待办 | 程简之 |
+| 18 | **进度条（已攒 N/8）** | 文风卡空状态（新，E3 落地）、`.sb-fs` 无 | **自建** `Meter` | `role=progressbar` + `aria-valuenow/max`；**非进度条不得借用它** | 同 | 待办 | 程简之 |
+
+## kit 侧文件对照（`src/ui/kit/`，唯一允许 import `@base-ui/react` 的地方）
+
+- **原语薄封装 9 件**：`Dialog.js` `AlertDialog.js` `Menu.js` `Popover.js` `Tabs.js` `ToggleGroup.js` `Switch.js` `Toast.js` `Tooltip.js`
+- **1 个预设**：`Sheet.js`（Dialog 的预设封装：62dvh + 自写抓杆 + `overscroll-contain`；**不是独立原语**）
+- **2 个 Host**：`DialogHost.js`（Dialog / AlertDialog 的 `open/close` ↔ `services/layer-stack` push/close）、`MenuHost.js`（`#xMore` / `#cardMenu` / `#pickerMenu` 共用一份）
+- **自建展示件 7 件**：`Button.js` `IconButton.js` `SwitchRow.js` `Field.js` `EmptyState.js` `Meter.js` `Kbd.js`
+- **`primitives.js`**：唯一 `import * as BaseUI from '@base-ui/react'` 处，只 re-export 上面 9 个被采用的原语。
+
+> **注意计数**：18 组件 = 11 走原语（`#2` 双态计入）+ 7 自建（`#1 #5 #7 #15 #16 #17 #18`）。
+> kit 文件 = 9 原语 + 1 预设 + 2 Host + 7 自建展示件 + 1 `primitives.js`。
+> 早期版本写成「12/6」是把 `#2` 双态算错、把 `#15` 漏掉，且漏了 `SwitchRow.js`；以本表为准。
+
+## PR 三问（提 PR 时自查，CI 也能查）
+
+1. **新组件是否在表内？** 不在 → 先改本表（加行 + 状态 `待办` + 负责人）。
+2. **是否 import kit？** 只许 `from '@/ui/kit'`；feature 直接 `import '@base-ui/react'` 一律拒。
+3. **CSS 段是否放对？** 组件样式归 `kit/kit.css`；feature 的 CSS 只做排版布局，**不许重定义 `.ui-*` 内部**（例：`.ui-btn { border-radius: 3px }` 属违规）。
+
+## 相关文件
+
+| 文件 | 作用 |
+|---|---|
+| `apps/dream-shell/src/ui/tokens.css` | 全仓唯一颜色 / 档位来源（L2 语义 22 值 × 5 主题 + 档位登记 + `--paper-*` 纸面）；档位**只登记不替换** |
+| `apps/dream-shell/src/shell/shell.css` | 组件段。顶部只一行 `@import '../ui/tokens.css';`；**组件段不许出现裸 hex**（要颜色就取 `tokens.css` 变量） |
+| `docs/design/component-inventory.md`（本文件） | 18 项组件表 = PR 门禁输入；`.gitignore` 里对 `docs/` 的唯一窄例外 |

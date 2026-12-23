@@ -1,0 +1,282 @@
+/* ============================================================================
+ * 设计令牌 · 单一真源（E2 设计地基）
+ * ----------------------------------------------------------------------------
+ * 这份文件是全仓**唯一**的颜色/档位来源。`shell.css` 顶部不再写主题块，
+ * 只留一行 `@import '../ui/tokens.css';`。
+ * 落点：`src/ui/tokens.css`（设计规范 §6① 指定；令牌属 ui 层）。
+ * 本文件是 .css，不在 check-arch 的受检扩展名（.ts/.js/…）内，故不会影响 ui-boundary 的受判。
+ *
+ * 三层结构（对应 《设计系统基线 + 组件采用策略》§1.1）：
+ *   L2 语义   —— §1 五套主题 × 22 个（20 行表 + --shadow/--shadow-sm + --brand-soft）
+ *   档位      —— §2 字阶 / 行高 / 间距 / 圆角 / 动效 / 层级 z（**已登记，尚未替换现值**）
+ *   纸面      —— §3 导出预览的暖纸色（不跟主题：五套主题下都必须是纸）
+ *
+ * 落盘原则（E2 验收）：
+ *   1) 取值 = 现网实测，逐字符照搬（`shell.css` 原 7–136 行）。**本步不改可见像素**。
+ *   2) 组件段不许再出现裸 hex；要颜色就取这里的变量。
+ *   3) `dark` / `light` 只是 `graphite` / `paper` 的**选择器别名**（同一块双选择器），
+ *      不单独给值 —— 已存偏好里的旧值照样命中。
+ *   4) 新增 L3（组件）令牌须声明它依赖哪个 L2；语义名永久，改名走 changelog。
+ * ========================================================================== */
+
+/* ============================ 1. L2 语义令牌 ============================
+ * 每套主题恰好 22 个变量（`--brand-soft` 不可省；`--shadow` / `--shadow-sm` 各算一个）。
+ * 取值来源：`shell.css` 原第 7–136 行，逐字符一致。
+ * 唯一一处相对旧规范表的更正：paper 的 `--shadow` 是 rgba(40,32,**15**,.14)
+ * —— 设计规范表里写成 25 是笔误，现网一直是对的，此处以现网为准。
+ * ========================================================================= */
+:root[data-theme='graphite'], :root[data-theme='dark'] {
+  color-scheme: dark;
+  /* 石墨靛 Graphite Indigo：面按 1.12/1.14/1.18 阶梯，边线 1.55，正文 13.15:1 */
+  --bg: #0d1016;
+  --panel: #171c27;
+  --editor: #202733;
+  --raised: #2a3341;
+  --line: #333d4d;
+  --line-soft: #242c39;
+  --hover: rgba(255,255,255,.06);
+  --ink: #f1f0eb;
+  --ink-soft: #c1c9d6;
+  --ink-faint: #9ba4b6;
+  --selection: rgba(127,216,201,.30);
+  --hard-soft: rgba(245,134,111,.14);
+  --shadow-sm: 0 6px 18px rgba(0,0,0,.30);
+  --brand: #7fd8c9;
+  --brand-ink: #08171a;
+  --brand-soft: rgba(127,216,201,.14);
+  --ai: #bcaef8;
+  --ai-soft: rgba(188,174,248,.15);
+  --warn: #e9af62;
+  --hard: #f5866f;
+  --shadow: 0 18px 44px rgba(0,0,0,.45);
+  --backdrop: rgba(4,6,10,.62);
+}
+
+:root[data-theme='charcoal'] {
+  color-scheme: dark;
+  /* 中性炭 Neutral Charcoal（Obsidian / iA Writer 派）：零色温、纸感；阶梯 1.09/1.09/1.16，边线 1.57 */
+  --bg: #131314;
+  --panel: #1c1c1d;
+  --editor: #232325;
+  --raised: #2e2e30;
+  --line: #3d3d40;
+  --line-soft: #2a2a2c;
+  --hover: rgba(255,255,255,.06);
+  --ink: #f0f0ee;
+  --ink-soft: #c3c4c8;
+  --ink-faint: #9b9ca2;
+  --selection: rgba(127,216,201,.30);
+  --hard-soft: rgba(245,134,111,.14);
+  --shadow-sm: 0 6px 18px rgba(0,0,0,.30);
+  --brand: #7fd8c9;
+  --brand-ink: #08171a;
+  --brand-soft: rgba(127,216,201,.14);
+  --ai: #bcaef8;
+  --ai-soft: rgba(188,174,248,.15);
+  --warn: #e9af62;
+  --hard: #f5866f;
+  --shadow: 0 18px 44px rgba(0,0,0,.45);
+  --backdrop: rgba(6,6,8,.62);
+}
+
+:root[data-theme='contrast'] {
+  color-scheme: dark;
+  /* 高对比 Contrast：纯黑底 + 纯白字（21:1），边线 2.8，适合弱视 / 强光环境 */
+  --bg: #000000;
+  --panel: #0e0e11;
+  --editor: #000000;
+  --raised: #1c1c22;
+  --line: #5a5a68;
+  --line-soft: #3a3a44;
+  --hover: rgba(255,255,255,.10);
+  --ink: #ffffff;
+  --ink-soft: #e4e6ec;
+  --ink-faint: #b9bcc7;
+  --selection: rgba(127,240,220,.35);
+  --hard-soft: rgba(255,145,125,.18);
+  --shadow-sm: 0 6px 18px rgba(0,0,0,.55);
+  --brand: #7ff0dc;
+  --brand-ink: #06110f;
+  --brand-soft: rgba(127,240,220,.16);
+  --ai: #d2c6ff;
+  --ai-soft: rgba(210,198,255,.18);
+  --warn: #ffc56b;
+  --hard: #ff917d;
+  --shadow: 0 18px 44px rgba(0,0,0,.7);
+  --backdrop: rgba(0,0,0,.78);
+}
+
+:root[data-theme='paper'], :root[data-theme='light'] {
+  color-scheme: light;
+  /* 暖纸 Paper：暖米色纸感，长读不刺眼；正文 15.9:1，次级 8.2，弱化 5.4，均过 AA */
+  --bg: #f4f2ec;
+  --panel: #fbfaf6;
+  --editor: #fffefb;
+  --raised: #ffffff;
+  --line: #ded7c6;
+  --line-soft: #f0ebe0;
+  --hover: rgba(43,36,20,.045);
+  --ink: #23211d;
+  --ink-soft: #514e45;
+  --ink-faint: #6d6960;
+  --selection: rgba(42,106,99,.16);
+  --hard-soft: #f7e6e2;
+  --shadow-sm: 0 6px 18px rgba(40,32,15,.10);
+  --brand: #2a6a63;
+  --brand-ink: #ffffff;
+  --brand-soft: #e4f0ee;
+  --ai: #6b5aa8;
+  --ai-soft: #efecf9;
+  --warn: #8d5a0c;
+  --hard: #bd3a2b;
+  --shadow: 0 18px 44px rgba(40,32,15,.14);
+  --backdrop: rgba(32,27,16,.38);
+}
+
+:root[data-theme='day'] {
+  color-scheme: light;
+  /* 素白 Day：冷中性白，接近办公文档；正文 16.7:1，次级 8.7，弱化 5.7 */
+  --bg: #f1f3f5;
+  --panel: #fafbfc;
+  --editor: #ffffff;
+  --raised: #ffffff;
+  --line: #cfd5dc;
+  --line-soft: #e6eaee;
+  --hover: rgba(20,30,45,.05);
+  --ink: #1a1e24;
+  --ink-soft: #454c56;
+  --ink-faint: #5f6773;
+  --selection: rgba(28,99,91,.18);
+  --hard-soft: #fbe5e1;
+  --shadow-sm: 0 6px 18px rgba(20,30,45,.10);
+  --brand: #1c635b;
+  --brand-ink: #ffffff;
+  --brand-soft: #e0efec;
+  --ai: #5a4a99;
+  --ai-soft: #ece9f8;
+  --warn: #85560a;
+  --hard: #b3362a;
+  --shadow: 0 18px 44px rgba(20,30,45,.14);
+  --backdrop: rgba(18,24,32,.38);
+}
+
+/* 来源色四色协议（不可改，沿用既有约定）：
+ *   --ai        紫 = 模型生成      （只表示「这是模型写的 / AI 的动作」）
+ *   --ink-faint 灰 +「本地草稿」= 离线模板
+ *   --brand     青绿 = 用户 / 采纳 / 焦点环
+ *   --hard      红 = 冲突 / 失败 / 删除
+ * 任何新组件不得借这 4 色做装饰。
+ * W11（文风卡面板「不用紫」）在这一条的延长线上：面板内的 chip 选中态走 --brand 系
+ * （底 --brand-soft / 边 --brand / 字 --brand-ink），**不许用 --ai / --ai-soft**。
+ * 现网 0 个 `.x-chip`（面板是 E3 才新建的），所以本步无对象可改，规则落在新件上。
+ * 已核现网所有「选中态」：`.seg button[aria-pressed='true']`、`.theme-card[aria-pressed='true']`
+ * 都已经是 --brand 系，未被 --ai 污染。 */
+
+/* ============================ 2. 档位登记 ============================
+ * ⚠ 本章**只登记 token，不替换任何现有值**。
+ * 现网实测（`shell.css` 第 137 行之后）：字号 23 个不同像素值 · 圆角 15 档（含 999，另 13 处 50%）
+ * · 间距 35 个值 · 动效 .12/.14/.15/.16/.18/.2/.22/.24s。收敛属后续步，每档都要过截屏。
+ * 新代码只用本章档位；旧规则若与新档位不一致，**不改**（改了就有视觉 diff）。
+ * ===================================================================== */
+:root {
+  /* —— 字阶 6 档（正文另走 --editor-fs，A−/A+ 只改它） —— */
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-md: 13px;
+  --fs-base: 14px;
+  --fs-lg: 15.5px;
+  --fs-xl: 17px;
+  /* 规范另留两个特例（大标题/封面字）：22 / 30，需要时直接用 --fs-2xl / --fs-3xl */
+  --fs-2xl: 22px;
+  --fs-3xl: 30px;
+
+  /* —— 行高 4 档 —— */
+  --lh-tight: 1.35;   /* 标题 */
+  --lh-snug: 1.6;     /* 面板 */
+  --lh-relax: 1.8;    /* 列表 / 候选卡 */
+  --lh-para: 1.95;    /* 正文（另见 --lh-para 已在正文处内联） */
+
+  /* —— 间距 8 档（4 的倍数） —— */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+
+  /* —— 圆角 5 档（--r-sm/--r-md/--r-pill 原本在 shell.css 的 :root 里，值一致，现归此一份） —— */
+  --r-xs: 6px;
+  --r-sm: 10px;
+  --r-md: 14px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+
+  /* —— 动效 3 时长 + 1 曲线 —— */
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
+  --ease-out: cubic-bezier(.2,.8,.2,1);
+
+  /* —— 焦点环（全局一份，别各写） —— */
+  --focus-ring: 2px solid var(--brand);
+
+  /* —— 层级 z（8 档为规范档；其余是**同值登记**的存量值，收敛另开步） ——
+   * 规范 8 档：float 28 / pop 32 / dock 34 / chrome 35 / sheet 56 / dream 60 / modal 80 / toast 100。
+   * 下表每个值 = 今天 shell.css 里的实测值，改名不改值（改值就会改遮挡关系）。 */
+  --z-float: 28;          /* .ghost-pill / .para-fab */
+  --z-pop: 32;            /* .x-more（▾ 菜单）/ 后续约束面板 */
+  --z-dock: 34;           /* .m-dock / .sel-toolbar（手机） */
+  --z-chrome: 35;         /* .statusbar */
+  --z-sheet: 56;          /* .drawer（手机 sheet） */
+  --z-dream: 60;          /* .dream-layer */
+  --z-modal: 80;          /* .modal（导出/设置/回收站/日志） */
+  --z-toast: 100;         /* .toast */
+
+  /* 存量同值登记（未收进 8 档，收敛在后续步） */
+  --z-shelf: 40;          /* .shelf-layer（书架层；规范新增档） */
+  --z-confirm-sheet: 90;  /* .action-sheet（底部确认条，须高于 .modal） */
+  --z-scrim-drawer: 24;   /* .workbench.drawer-open .drawer-scrim（<1240） */
+  --z-drawer: 25;         /* .drawer 基态（<1240 是覆盖式浮层） */
+  --z-scrim: 26;          /* .side-scrim.show */
+  --z-side: 27;           /* .sidebar（≤1023 覆盖式） */
+  --z-bar: 29;            /* .ghost-bar */
+  --z-toolbar: 30;        /* .sel-toolbar（桌面） */
+  --z-scrim-sheet: 55;    /* .scrim（手机抽屉遮罩） */
+  --z-card-menu: 120;     /* #cardMenu / #pickerMenu（书架层内） */
+  --z-dialog: 130;        /* .dlg（#trashDlg/#updateDlg/#inputDlg/#confirmDlg） */
+
+  /* 卡片内部的局部层叠（不是浮层，只在 .book 里生效；同值登记） */
+  --z-card-base: 1;       /* .book > .hit / .shelf-statusbar */
+  --z-card-ribbon: 2;     /* .cv .ribbon */
+  --z-card-more: 3;       /* .cv .more */
+
+  /* 断点（不入变量，只此注释一份，见 §1.5）：
+   *   360（XXS）· 767（XS 手机）· 1023（S 平板）· 1239（M）· 1600（L）
+   * 能力查询：pointer: coarse / hover: none / prefers-reduced-motion
+   * 容器查询：.modal-panel 是容器（container: modal-panel / inline-size），阈值 786px（内容盒）
+   *   = 820 视口 − 2×16（.modal 左右内边距）− 2×1（.modal-panel 左右边框）→ 逐像素等价 @media 820px */
+}
+
+/* ============================ 3. 导出纸面（不跟主题） ============================
+ * 导出预览 `.sheet` 是「纸」：五套主题下都必须是暖纸（这是它的语义，不是主题色）。
+ * 所以它不取 --bg/--panel，而取这一组固定值。原本是 13 处裸 hex（shell.css 638–649），
+ * 现全部收在这里 —— 组件段 hex 计数归零，且纸面语义被写进名字里。
+ * 换纸色只改这里一处。
+ * ============================================================================ */
+:root {
+  --paper-bg: #fffdf8;            /* 纸面 */
+  --paper-panel: #f8f5ee;         /* 纸面顶条（文件名） */
+  --paper-line: #e6e0d2;          /* 纸边线 */
+  --paper-line-soft: #ece6d8;     /* 顶条底线 */
+  --paper-ink: #24221e;           /* 纸面正文 */
+  --paper-ink-strong: #33312b;    /* 纸面小标题（md-h） */
+  --paper-ink-soft: #55524a;      /* 纸面文件名 */
+  --paper-ink-dim: #8a8578;       /* 顶条提示字 */
+  --paper-ink-faint: #a09a8b;     /* 空文本占位 */
+  --paper-ink-whisper: #b6afa0;   /* 空段注脚 */
+  --paper-warn-bg: #fdf6e6;       /* 纸面警示条底 */
+  --paper-warn-line: #f0e3c8;     /* 纸面警示条边 */
+  --paper-warn: #8a6416;          /* 纸面警示字 */
+}
