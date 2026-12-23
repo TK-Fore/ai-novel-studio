@@ -4,6 +4,7 @@
  * 每卡来源微标识去掉，继承提案级抬头（提案抬头说一次来源）。
  */
 
+import type { JSX } from 'react';
 import type { ChoiceCard as ChoiceCardType } from '@novel/dream-core';
 
 interface Props {

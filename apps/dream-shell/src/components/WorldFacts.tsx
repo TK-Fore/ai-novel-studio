@@ -3,6 +3,7 @@
  * 底线：折叠不等于藏起来——摘要行始终可见；展开即全量可查。
  */
 
+import type { JSX } from 'react';
 import { useState } from 'react';
 import type { EntityState, WorldSnapshotAt } from '@novel/contracts';
 import { describeStates } from '@novel/dream-core';

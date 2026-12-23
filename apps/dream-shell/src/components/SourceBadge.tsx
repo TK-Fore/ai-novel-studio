@@ -4,6 +4,7 @@
  * 关键底线：任何状态不只靠颜色（图标 + 文字仍在），看得出这是谁写的。
  */
 
+import type { JSX } from 'react';
 import type { Origin } from '@novel/dream-core';
 
 const META: Record<Origin, { icon: string; short: string; full: string; cls: string }> = {

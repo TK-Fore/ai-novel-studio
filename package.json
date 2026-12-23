@@ -30,22 +30,22 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
     "better-sqlite3": "13.2.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^22.10.0",
-    "@types/react": "^18.3.12",
-    "@types/react-dom": "^18.3.1",
-    "@vitejs/plugin-react": "^5.2.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
     "electron": "45.8.2",
     "electron-builder": "^26.18.0",
-    "esbuild": "^0.21.5",
+    "esbuild": "^0.28.2",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2",
-    "vite": "^5.4.21",
-    "vitest": "^3.2.7"
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=22.14"

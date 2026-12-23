@@ -4,6 +4,7 @@
  * 红是唯一表示硬冲突的强色，但仍带 ⛔ 图标与文字，不靠颜色单独表达。
  */
 
+import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 import type { HardConflict, ResolutionOption } from '@novel/contracts';
 

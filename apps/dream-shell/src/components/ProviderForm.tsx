@@ -3,6 +3,7 @@
  * API 密钥只作为受控输入短期存在：永不回显已有密钥、不写日志、不落盘。
  */
 
+import type { JSX } from 'react';
 import { useRef, useState } from 'react';
 import {
   API_PROTOCOLS,

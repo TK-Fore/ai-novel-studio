@@ -3,6 +3,7 @@
  * 纯展示组件：文档增删改的信号全部上抛给 App，自己不碰持久化 / 内核。
  */
 
+import type { JSX } from 'react';
 import type { DocumentKind, NovelDocument } from '../document/DocModel.js';
 
 const KIND_LABEL: Record<DocumentKind, string> = {

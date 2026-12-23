@@ -6,6 +6,7 @@
  * 关闭后焦点回到 ⚙；面板内部滚动，明暗两主题走同一套语义 token。
  */
 
+import type { JSX } from 'react';
 import { useEffect, useRef } from 'react';
 import type { ProviderConfig } from '@novel/dream-core';
 import { SourceBadge } from './SourceBadge.js';

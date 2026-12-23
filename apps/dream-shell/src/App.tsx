@@ -10,6 +10,7 @@
  * providers/selection 存本机浏览器；secrets 仅本次会话内存，永不落盘。
  */
 
+import type { JSX } from 'react';
 import {
   useCallback, useEffect, useRef, useState,
   type CSSProperties,
@@ -869,7 +870,7 @@ export function App(): JSX.Element {
 
 interface GuideProps {
   ui: UiPhase;
-  guideRef: RefObject<HTMLParagraphElement>;
+  guideRef: RefObject<HTMLParagraphElement | null>;
   errorMsg: string | null;
   eventCount: number;
 }

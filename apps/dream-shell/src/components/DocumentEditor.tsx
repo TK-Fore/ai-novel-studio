@@ -6,6 +6,7 @@
  * 来源标注走左侧 gutter（图标 + 文字，不只靠颜色）；草稿不进正文，在下方托盘点「采纳 / 放弃」。
  */
 
+import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { Annotation, EditorState, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, GutterMarker, gutter, keymap } from '@codemirror/view';

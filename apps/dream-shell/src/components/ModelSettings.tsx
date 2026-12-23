@@ -3,6 +3,7 @@
  * 所有模型状态变更都汇聚到 onModelStateChange（= App.applyModelState），保证单一事实源。
  */
 
+import type { JSX } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { protocolLabel, removeProvider, type ProviderConfig } from '@novel/dream-core';
 import type { EffectiveModel, ModelSelection } from '../provider-store.js';

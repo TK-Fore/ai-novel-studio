@@ -38,15 +38,19 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rollupOptions: {
-      // 缺导出/未定义全局在打包期就炸，别让「静默 undefined」漏到运行时。
-      // 警告码都是 rollup 4 实有的（`IMPORT_IS_UNDEFINED` 是 webpack 的叫法，rollup 没有 → 别写）：
-      //   MISSING_EXPORT      —— 命名空间成员访问不存在的导出（`ns.notThere`）
-      //   THIS_IS_UNDEFINED   —— 顶层 this 被当成 undefined
-      // 注：`import { notThere } from '…'` 这类静态缺导出 rollup 直接 error，根本走不到 onwarn。
+    // vite 8 起打包器换 rolldown：rollupOptions → rolldownOptions。
+    rolldownOptions: {
+      // 缺导出/未定义导入在打包期就炸，别让「静默 undefined」漏到运行时。
+      // 码表按 rolldown 1.5.1 实测（E6-P3 用 /tmp 缺导出 fixture 三案例验证，原始输出见提交报告）：
+      //   MISSING_EXPORT      —— 静态缺导出 `import { notThere } from '…'`：rolldown 直接 error
+      //                          （error 级不走 onwarn，这里留分支只是兜底）
+      //   IMPORT_IS_UNDEFINED —— 命名空间成员访问缺导出 `ns.notThere`：rolldown 只发 warning
+      //                          （checks.importIsUndefined 默认 true），**必须在这里 throw 才会炸**。
+      //                          旧注释「IMPORT_IS_UNDEFINED 是 webpack 叫法」在 rolldown 下是错的，已纠正。
+      //   THIS_IS_UNDEFINED   —— rolldown 无此码（binding 二进制 grep 不到；顶层 this fixture 零警告），已删。
       onwarn(warning, warn) {
-        if (warning.code === 'MISSING_EXPORT' || warning.code === 'THIS_IS_UNDEFINED') {
-          throw new Error(`[rollup ${warning.code}] ${warning.message}`);
+        if (warning.code === 'MISSING_EXPORT' || warning.code === 'IMPORT_IS_UNDEFINED') {
+          throw new Error(`[rolldown ${warning.code}] ${warning.message}`);
         }
         warn(warning);
       },
