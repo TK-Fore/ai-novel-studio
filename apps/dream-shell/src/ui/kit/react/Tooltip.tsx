@@ -1,10 +1,16 @@
 /**
  * kit/Tooltip（React 薄封装，#10）。
  *
- * 口径：delay=400（1.10.0 里 delay 只在 Provider 上，Root 没有该 prop ——
- * Provider 统一包一层即全站生效）；仅 hover:hover 出现、focus 可触发（原语默认）；
- * 不承载唯一信息；aria-describedby 由原语给。
- * 手机不出现 —— 调用方按媒体查询决定是否渲染，这里不做 UA 嗅探。
+ * 口径：delay=400 显式写在 Provider 上（不许依赖任何默认值）。
+ * 1.10.0 实测三级优先级：Trigger.delay > Provider(group).delay > OPEN_DELAY(=600)
+ * （TooltipTrigger.mjs:86 `delay ?? group.delay ?? OPEN_DELAY`；constants.mjs:1 OPEN_DELAY=600）。
+ * Root 没有 delay prop；Trigger 上有（@default 600）。Provider.d.mts 里的 @default 400
+ * 挂在 timeout 上（组内相邻 tooltip 即时开的窗口），不是 delay 的默认值 —— Provider.delay 无默认。
+ * 偏差 6（已裁定接受）：同 Provider 组内一旦有 tooltip 显示过，相邻 tooltip 即时开（0ms，
+ * getOpenDelay 开头 group.current 短路）；首个必须 400ms —— F2 起用 jsdom 断言证明首个 400ms。
+ * hover 只对 mouse 生效（useHoverTriggerInteraction mouseOnly:true，pen/touch 不触发）；
+ * focus 可触发；不承载唯一信息；aria-describedby 由原语给。
+ * 手机不出现 —— hover:hover 媒体查询门控由调用方做，这里不做 UA 嗅探。
  */
 
 import type { ComponentProps } from 'react';

@@ -3,8 +3,10 @@
 > **这份文件是 PR 门禁的输入**，不是文档装饰：新增组件必须先在表里出现（或改表），
 > 「状态」列从 `待办` 走到 `已迁` 才算完成。来源：《设计系统基线 + 组件采用策略》§2（v2 实名版）。
 >
-> - 目标原语 = **Base UI 1.10**（`@base-ui/react`）。**只有 `src/ui/kit/` 可以 import 它**，
->   feature 只许 `import { X } from '@/ui/kit'`（ESLint `no-restricted-imports` 卡 `@base-ui*` / `radix-*` / `vaul`）。
+> - 目标原语 = **Base UI 1.10**（`@base-ui/react`）。**只有 `src/ui/kit/react/primitives.ts` 可以 import 它**，
+>   feature 只许**相对路径** import kit/react barrel（如 `import { X } from '../../kit/react'`；
+>   仓库只有 4 个 `@novel/*` 别名，`@/` 不存在 —— 早期写法已纠偏）。
+>   ESLint `no-restricted-imports` 卡 `@base-ui*` / `radix-*` / `vaul`（primitives.ts 仅豁免 Base UI 一组）。
 > - 「行为要求」列**不随库变** —— 换库不改它；回归按它验，不按视觉验。
 > - ★ = 与 v1 候选列有差异（见《设计系统基线》§7 差异条）。
 > - **计数：18 项 = 11 项走 kit 封的 Base UI 原语 + 7 项自建**（`#1 #5 #7 #15 #16 #17 #18` 自建）。
@@ -30,33 +32,35 @@
 | 6 | **▾ 菜单** | `#xMore`（`.x-more`，`role=menu`，z32，3 项 `data-xmore`） | **`Base UI Menu`**（`kit/Menu`，`MenuHost` 接 `services/layer-stack`） | 初始焦点首项、`↑↓` 循环、`Esc` 回焦 `.gp-more`、点外关闭；`data-xmore` 三项不变 | 不显示（走 dock ▸） | 待办 | 程简之 |
 | 7 | **手机 dock** | `#mDock`（`.m-dock`，`data-state` 3 态，`--dockh` 48px） | **自建** `<MobileDock>`（`role=group`；即便库里有 Toolbar 也不采用 —— dock 要算 `--kb` 与 3 态，自建更短） | `role=group`、键 ≥44、`--kb` 计算、不抢焦点 | 唯一形态 | 待办 | 程简之 |
 | 8 | **弹层 ×4**（导出 / 设置 / 回收站 / 日志） | `#exportModal` `#settingsModal` `#trashModal` `#logModal`（`.modal` + `.modal-panel` 940 / 580，z80；容器查询宿主 = `.modal-panel`） | **`Base UI Dialog`**（`kit/Dialog` + `DialogHost`）**+ 自建 `.modal-panel` 布局**（面板壳仍是我们的 CSS） | `aria-modal` / `aria-labelledby` / 焦点圈定 / Esc（M4 栈序）/ backdrop 关（`Dialog.Backdrop`） | 全屏 `--vvh`、头 52 | 待办 | 程简之 |
-| 9 | **toast** | `#toast`（`role=status`，z100，`#ghostLive` 另置 `aria-live=polite`） | ★ **`Base UI Toast`**（`kit/Toast`，`ToastProvider` 走 `ToastHost`） | 不抢焦点；动作 5.2s / 无 2.6s；**同时只 1 条**（队列截断为 1）；**`#ghostLive` 保留独立播报**：ghost 状态走 `#ghostLive`、操作结果走 toast，**不重复播报** | 底 `--kb + --sbh + --dockh` | 待办 | 程简之 |
-| 10 | **tooltip** | 现为原生 `title=`（`#themeBtn` 等） | **`Base UI Tooltip`**（`kit/Tooltip`，`delay=400`，`Provider` 统一包一层） | 仅 `hover:hover`、400ms、`focus` 可触发；不承载**唯一**信息；`aria-describedby` 由原语给 | 不出现 | 待办 | 程简之 |
+| 9 | **toast** | `#toast`（`role=status`，z100，`#ghostLive` 另置 `aria-live=polite`） | ★ **`Base UI Toast`**（`kit/react/Toast` + `features/feedback/FeedbackIsland` 岛挂载 `#reactToast`；`toast-bridge` 命令式 manager，app.js 同名薄壳 import） | 不抢焦点；动作 5.2s / 无 2.6s；**同时只 1 条**（Provider `limit=1` 钉死，超限旧条 `data-limited` → kit.css `display:none`）；**`#ghostLive` 保留独立播报**：ghost 状态走 `#ghostLive`、操作结果走 toast，**不重复播报**。**显式技术债**：旧 `mountToast` 保留为常量源 + 保护件契约目标，`#toast` 节点永 hidden 不参与渲染（app.js 已无直接写 `#toast/#toastMsg/#toastAct` 的代码）；阶段 3 统一裁定是否清掉手写 `toast.ts` + `#toast` 节点（届时 e2-kit 那 10 条行为测试一并迁 React 行为断言） | 底 `--kb + --sbh + --dockh` | 已迁 | 程简之 |
+| 10 | **tooltip** | 现为原生 `title=`（`#themeBtn` 等）。**随触发器所属 feature 分摊迁移**：F2 → themeBtn/sbTheme/fsDec/fsVal/fsInc；F8 → originToggle/originReopen/sideToggle；F9 → sbUpdate/sbVersion/btnShelf/btnShelfTrash/sbExport/proto-chip/sb-saved；F10 → sbDoc/sbAi/sbModel/ghostPillMain；F7/F11 → btnBookPick 等剩余。各 feature 把自己的触发器 React 化后直接用标准 `Tooltip.Trigger`，一次到位直切（**不是双跑**：迁移前原生 title 是唯一实现）；整行状态等最后一个触发器迁完再翻「已迁」，期间各 commit 在本备注记进度 | **`Base UI Tooltip`**（`kit/react/Tooltip`，`delay=400` 显式写 Provider；三级优先级 Trigger.delay > group.delay > OPEN_DELAY=600） | 仅 `hover:hover`（门控调用方做）、首个 400ms（组内相邻即时开 0ms 为原语固有，偏差 6 已接受）、`focus` 可触发、hover 仅 mouse（pen/touch 不触发）；不承载**唯一**信息；`aria-describedby` 由原语给。**不做外部 DOM 适配器**（裁定实证：原语无此官方 API —— TooltipHandle 只连 detached **React** Trigger、triggerId 只服务受控 open、Trigger render 返回 null 会断 triggerElementRef；handler 全链路读 `event.nativeEvent`（TooltipTrigger.mjs:159 / useFocus.mjs:95 / useDismiss.mjs:125,141 / useClick.mjs:74,88），裸监听器第一个 mouseover 即 TypeError；合成事件 shim 缺 width/height/pressure/detail/buttons/isTrusted/movementX/Y 会静默破坏读屏虚拟点击识别，且 `isVirtualPointerEvent` 在 jsdom 下短路 return false → 行为测试无法覆盖，属假绿） | 不出现 | 待办 | 程简之 |
 | 11 | **菜单（上下文）** | `#cardMenu`（`role=menu`，3 项）、`#pickerMenu` + `#pickerList`（**现为 `role=listbox`**，非 menu） | **`Base UI Menu`**（复用 `kit/Menu`，**同 #6 一个 Host**；**不是 ContextMenu** —— 两处都是「点 ⋯ 弹出」的锚定菜单，不是右键菜单） | 同 #6；含开关项用 `Menu.CheckboxItem` / `RadioItem`（`aria-checked` 由原语给）；`#pickerMenu` 由 listbox 改 Menu 时保留 `#pickerMore` 出口 | 底 sheet 项列表 | 待办 | 程简之 |
 | 12 | **对话框**（输入 / 确认） | `#inputDlg` `#confirmDlg`（`.dlg` + `.dlg-panel`，z130）；另 `#trashDlg` `#updateDlg` 也是 `.dlg` 壳（E6 合并进本行） | **`Base UI AlertDialog`**（`kit/AlertDialog`） | 危险字 `--hard`；Enter 提交 / Esc 取消；焦点回触发点；**无 backdrop 关**（必须显式选一个） | 同 #8 | 待办 | 程简之 |
 | 13 | **tabs / 分段** | `#dreamTabs`（`role=tablist` + 3 个 `role=tab` + `aria-selected`；**现无 `role=tabpanel`、无 `aria-controls`、无 roving tabindex**）；`.seg` **3 处**（`#shelfViewSeg` / `#stagedDiffSeg` / `#exFmtSeg`，`role=group` + 子按钮手写 `aria-pressed`）；另有 `#themeGrid`（`.theme-grid`，第 4 个 `aria-pressed` 组：5 个 `.theme-card`） | ★ **`Base UI Tabs`**（`#dreamTabs` 面板切换，`role=tablist` 不变）；**`Base UI ToggleGroup`**（`.seg` 互斥单选 + `#themeGrid` 一并） | `#dreamTabs` 补 `role=tabpanel` + `aria-controls`（原语代管 roving tabindex、`aria-selected`）；`.seg` / `#themeGrid` 走 `ToggleGroup` 后**不再手写 `aria-pressed`**（原语代管；**选中态配色走 `--brand` 系，不许 `--ai/--ai-soft`** —— W11 裁决，`--ai` 属来源色，不是「选中」） | 横滑、吸顶 | 待办 | 程简之 |
 | 14 | **开关** | `.switch[role=switch][aria-checked]`（38×22，6 处：导出 3 + 设置 3） | **`Base UI Switch`**（`kit/Switch`；`Thumb` 由原语给，皮仍按 `.switch` 规格 38×22） | 有 `aria-label`（或 `aria-labelledby`）；`disabled` 与冲突态并存（见文风卡 `StylePanelState`） | 40 → 44 命中区 | 待办 | 程简之 |
-| 15 | **开关行** | `.opt-row`（`.t` 标题 + `.d` 说明；**6 处**：导出 3 + 设置 3，另 `app.js:2344` 一处 `$$('.opt-row')` 事件委托） | **自建**（`SwitchRow` 薄封装；**`src/ui/kit/SwitchRow.js` 是 kit 第 7 件自建展示件，勿漏**） | 整行可点？**否** —— 只开关本体可点（防误触改正文设置）；`aria-labelledby` 指 `.t` | 行高 48 | 待办 | 程简之 |
+| 15 | **开关行** | `.opt-row`（`.t` 标题 + `.d` 说明；**6 处**：导出 3 + 设置 3，另 `app.js:2344` 一处 `$$('.opt-row')` 事件委托） | **自建**（`SwitchRow` 薄封装；**`src/ui/kit/react/SwitchRow.tsx` 是 kit 第 7 件自建展示件，勿漏**） | 整行可点？**否** —— 只开关本体可点（防误触改正文设置）；`aria-labelledby` 指 `.t` | 行高 48 | 待办 | 程简之 |
 | 16 | **输入框 / 搜索** | `#msModelId`、`.ms-input`（另 `#msPicker` 原生 `<select>`）、`.dlg-field`（`#inputDlgField`） | **自建** `Input`（样式）；`#msPicker` 保原生 `<select>`（§3.1 准则 4：够用就不上原语） | 有 label（可视觉隐藏）；**手机 16px**（防 iOS 放大）；`aria-invalid` | 高 44 | 待办 | 程简之 |
 | 17 | **空状态** | `.shelf-empty`（+ `.shelf-empty-art` + `.shelf-empty-acts`）、`.trash-empty`（2 处：`#shelfTrashEmpty` / `#trashEmpty`）、`.log-empty`（`#logEmpty`） | **自建** `EmptyState` | 1 行主文 + 1 行说明 + ≤2 动作；**不做插画位**（`.shelf-empty-art` 是唯一存量异常，迁移时删） | 同上，居中 | 待办 | 程简之 |
 | 18 | **进度条（已攒 N/8）** | 文风卡空状态（新，E3 落地）、`.sb-fs` 无 | **自建** `Meter` | `role=progressbar` + `aria-valuenow/max`；**非进度条不得借用它** | 同 | 待办 | 程简之 |
 
-## kit 侧文件对照（`src/ui/kit/`，唯一允许 import `@base-ui/react` 的地方）
+## kit 侧文件对照（`src/ui/kit/react/`，唯一允许 import `@base-ui/react` 的是其中的 `primitives.ts`）
 
-- **原语薄封装 9 件**：`Dialog.js` `AlertDialog.js` `Menu.js` `Popover.js` `Tabs.js` `ToggleGroup.js` `Switch.js` `Toast.js` `Tooltip.js`
-- **1 个预设**：`Sheet.js`（Dialog 的预设封装：62dvh + 自写抓杆 + `overscroll-contain`；**不是独立原语**）
-- **2 个 Host**：`DialogHost.js`（Dialog / AlertDialog 的 `open/close` ↔ `services/layer-stack` push/close）、`MenuHost.js`（`#xMore` / `#cardMenu` / `#pickerMenu` 共用一份）
-- **自建展示件 7 件**：`Button.js` `IconButton.js` `SwitchRow.js` `Field.js` `EmptyState.js` `Meter.js` `Kbd.js`
-- **`primitives.js`**：唯一 `import * as BaseUI from '@base-ui/react'` 处，只 re-export 上面 9 个被采用的原语。
+- **原语薄封装 9 件**：`Dialog.tsx` `AlertDialog.tsx` `Menu.tsx` `Popover.tsx` `Tabs.tsx` `ToggleGroup.tsx`（含 `Toggle`）`Switch.tsx` `Toast.tsx` `Tooltip.tsx`
+- **1 个预设**：`Sheet.tsx`（Dialog 的预设封装：62dvh + 自写抓杆 + `overscroll-contain`；**不是独立原语**，不引 vaul）
+- **2 个 Host**：`DialogHost.tsx`（Dialog / AlertDialog 的 `open/close` ↔ `services/layer-stack` push/close）、`MenuHost.tsx`（`#xMore` / `#cardMenu` / `#pickerMenu` 共用一份）
+- **自建展示件 7 件**：`Button.tsx` `IconButton.tsx` `SwitchRow.tsx` `Field.tsx` `EmptyState.tsx` `Meter.tsx` `Kbd.tsx`
+- **`primitives.ts`**：唯一允许 import `@base-ui/react` 处，re-export **10 条子路径** —— 9 个命名空间原语（dialog/alert-dialog/menu/popover/tabs/toggle-group/switch/toast/tooltip）+ `toggle` 子路径的 `Toggle`。**1.10.0 实测 `ToggleGroup` 与 `Toggle` 各为单组件（非命名空间）**，早期「9 件原语」按命名空间计，子路径实为 10 条。
+- **配套**：`class-names.ts`（`mergeClass` 双重载：string 进 string 出；Base UI className 回调形态进同形态出，回调容 undefined）、`index.ts`（barrel，feature 唯一入口，带入 `kit.css`；primitives 不外溢）。
 
 > **注意计数**：18 组件 = 11 走原语（`#2` 双态计入）+ 7 自建（`#1 #5 #7 #15 #16 #17 #18`）。
-> kit 文件 = 9 原语 + 1 预设 + 2 Host + 7 自建展示件 + 1 `primitives.js`。
-> 早期版本写成「12/6」是把 `#2` 双态算错、把 `#15` 漏掉，且漏了 `SwitchRow.js`；以本表为准。
+> kit/react 文件 = 9 原语封装 + 1 预设 + 2 Host + 7 自建展示件 + `primitives.ts` + `class-names.ts` + `index.ts`（barrel）。
+> 早期版本写成「12/6」是把 `#2` 双态算错、把 `#15` 漏掉，且漏了 `SwitchRow`；以本表为准。
+> 手写 kit 六件（`button.ts` `dialog.ts` `dom.ts` `focus.ts` `menu.ts` `toast.ts`）是 E2 保护件，仍在上层 `src/ui/kit/`，不删不改（`toast.ts` 的去留见 #9 技术债备注）。
 
 ## PR 三问（提 PR 时自查，CI 也能查）
 
 1. **新组件是否在表内？** 不在 → 先改本表（加行 + 状态 `待办` + 负责人）。
-2. **是否 import kit？** 只许 `from '@/ui/kit'`；feature 直接 `import '@base-ui/react'` 一律拒。
+2. **是否 import kit？** 只许**相对路径** import kit/react barrel（如 `from '../../kit/react'`）；feature 直接 `import '@base-ui/react'` 一律拒（`@/` 别名不存在）。
 3. **CSS 段是否放对？** 组件样式归 `kit/kit.css`；feature 的 CSS 只做排版布局，**不许重定义 `.ui-*` 内部**（例：`.ui-btn { border-radius: 3px }` 属违规）。
 
 ## 相关文件

@@ -15,7 +15,7 @@ export { Popover, type PopoverRootProps } from './Popover';
 export { Tabs } from './Tabs';
 export { ToggleGroup, Toggle, type ToggleGroupProps, type ToggleProps } from './ToggleGroup';
 export { Switch } from './Switch';
-export { Toast, useToast, type ToastProviderProps } from './Toast';
+export { Toast, useToast, showToastOn, type ToastProviderProps, type ToastManager } from './Toast';
 export { Tooltip, TOOLTIP_DELAY_MS } from './Tooltip';
 export { Sheet } from './Sheet';
 export {

@@ -643,17 +643,28 @@ describe('kit/Toast · 单条替换 / 两个时长 / 动作回调只一次', () 
 
 describe('app.js · toast 接线（静态断言）', () => {
   const code = blankComments(APP_JS);
+  // F1 后 toast 桥是命令式岛（.ts 非 JSX）→ blankComments 读文本合法；
+  // 行为面（单条替换/先关再回调/不抢焦点）迁 e6-f1-feedback.test.tsx 用 jsdom 证。
+  const BRIDGE = blankComments(
+    readFileSync(new URL('../ui/features/feedback/toast-bridge.ts', import.meta.url), 'utf8'),
+  );
 
-  it('toast 是 mountToast 的薄壳，旧的 toastTimer/toastCb 实现已删', () => {
-    expect(code).toContain('var toastSvc = mountToast(document);');
-    expect(code).toContain('function toast(msg, actLabel, cb) { toastSvc.show(msg, actLabel, cb); }');
+  it('toast 是 feedback/toast-bridge 的同名薄壳，旧的 mountToast/toastSvc/toastTimer/toastCb 实现已删', () => {
+    expect(code).toContain("import { toast } from '../ui/features/feedback/toast-bridge.ts';");
+    expect(code).not.toContain('mountToast');
+    expect(code).not.toContain('toastSvc');
     expect(code).not.toContain('toastTimer');
     expect(code).not.toContain('toastCb');
+    // 桥本体：show 语义唯一来源 showToastOn，无本地定时器实现（定时器在原语内）
+    expect(BRIDGE).toContain('showToastOn(toastManager');
+    expect(BRIDGE).not.toContain('setTimeout');
   });
 
-  it('旧的 5200 / 2600 魔法数字不再散在 app.js（收进 kit/toast）', () => {
+  it('旧的 5200 / 2600 魔法数字不再散在 app.js 与 toast 桥（唯一来源 kit/toast 常量）', () => {
     expect(code).not.toContain('5200');
     expect(code).not.toContain('2600');
+    expect(BRIDGE).not.toContain('5200');
+    expect(BRIDGE).not.toContain('2600');
   });
 });
 

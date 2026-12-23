@@ -60,7 +60,8 @@ import {
 import { createUndoStack, undoOnce } from '../ui/services/undo.ts';
 import { createViewport } from '../ui/services/viewport.ts';
 import { STORAGE_KEYS, lastThemeKey } from '../ui/services/persist.ts';
-import { mountToast } from '../ui/kit/toast.ts';
+import { toast } from '../ui/features/feedback/toast-bridge.ts';
+import { mountFeedback } from '../ui/features/feedback/FeedbackIsland.tsx';
 import { createDialogHost } from '../ui/kit/dialog.ts';
 
 (function () {
@@ -78,9 +79,8 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
   function uid(p) { return idSeq.next(p); }
   function textLen(s) { return Array.from(String(s).replace(/\s/g, '')).length; }
 
-  // toast：行为在 kit/toast.ts（单条替换、动作 5.2s / 普通 2.6s、先关再回调），这里只留同名薄壳
-  var toastSvc = mountToast(document);
-  function toast(msg, actLabel, cb) { toastSvc.show(msg, actLabel, cb); }
+  // 全局反馈层（F1）：toast 走 React 岛（kit/react；常量仍源 kit/toast.ts），toast 是桥的同名薄壳
+  mountFeedback(document.getElementById('reactToast'));
 
   /* ================= 数据 ================= */
   var P1 = '雨夜。林澈推开废弃实验室的门，冷气扑面而来。';

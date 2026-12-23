@@ -574,6 +574,8 @@
 </div>
 
 <div class="toast" id="toast" hidden role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
+<!-- F1 全局反馈层挂载点：toast 的 React 岛（kit/react）；app.js 启动时 mountFeedback 一次 -->
+<div id="reactToast"></div>
 <!-- 续写就绪播报（读屏专用；只在 ghost ready 时写一句，见 app.js announceGhost） -->
 <span id="ghostLive" class="sr-only" role="status" aria-live="polite"></span>
 
