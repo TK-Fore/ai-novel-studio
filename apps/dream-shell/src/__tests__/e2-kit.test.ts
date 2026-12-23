@@ -288,6 +288,46 @@ describe('app.js · DialogHost 接线（静态断言）', () => {
     expect(code).toContain('exportModal: { hidden: !exportDlg.isOpen() },');
   });
 
+  it('F4：滚动锁与遮挡判定的 trash/log 真源也换成各自的 DialogHost handle（DOM 节点没了）', () => {
+    const at = code.indexOf('function syncBodyScrollLock');
+    expect(at).toBeGreaterThan(0);
+    const lock = code.slice(at, code.indexOf('function currentBlocked', at));
+    expect(lock).toContain('trashDlg.isOpen()');
+    expect(lock).toContain('logDlg.isOpen()');
+    expect(lock).not.toContain('trashModal');
+    expect(lock).not.toContain('logModal');
+    // currentBlocked 仍传同一个 blockersFromDom 形状（键名不变，e2-blocked 硬断言不动）
+    expect(code).toContain('trashModal: { hidden: !trashDlg.isOpen() },');
+    expect(code).toContain('logModal: { hidden: !logDlg.isOpen() },');
+    // 旧的两个 DOM 引用（$('#trashModal') / $('#logModal')）已删
+    expect(code).not.toContain("$('#trashModal')");
+    expect(code).not.toContain("$('#logModal')");
+  });
+
+  it('F4：回收站 / 错误日志两弹层走各自的 host.register（layer: trash / log；旧的 data-close 两分支已删）', () => {
+    expect(code).toContain("id: 'trash'");
+    expect(code).toContain("id: 'log'");
+    expect(code).toContain('trashHost.register({');
+    expect(code).toContain('logHost.register({');
+    expect(code).toContain('mountTrash(document.getElementById(\'reactTrash\')');
+    expect(code).toContain('mountLog(document.getElementById(\'reactLog\')');
+    // 旧的 renderTrashUi / renderLogUi 已改名为 sync*Store，且 data-close 的 trash/log 两分支已删
+    expect(code).not.toContain('renderTrashUi');
+    expect(code).not.toContain('renderLogUi');
+    expect(code).not.toContain("which === 'trash'");
+    expect(code).not.toContain("which === 'log'");
+  });
+
+  it('F4-P0 修（F3 遗留）：切格式后状态条 sbExport 文案要刷新 —— app.js 订阅了 format', () => {
+    // F3 后切 TXT/Markdown 走岛里的 setFormat，原来没人通知 updateStatusBar；
+    // 这里钉死「app.js 订阅 format 且回调里刷新状态条」。
+    expect(code).toContain('subscribeFormat(function () { updateStatusBar(); });');
+    const i = code.indexOf('bindExportOpts(state.exportOpts');
+    expect(i).toBeGreaterThan(0);
+    const seg = code.slice(i, i + 600);
+    expect(seg).toContain('subscribeFormat(');
+  });
+
   it('#confirmDlg 注册但不给 layer（现网 Esc 落不到它，双跑期不新增 Esc 行为）', () => {
     const i = code.indexOf("id: 'confirm'");
     expect(i).toBeGreaterThan(0);
@@ -873,5 +913,67 @@ describe('kit/dom · $ / $$ / el / on / setHidden / setText', () => {
     expect(node.textContent).toBe('abc');
     expect(() => setHidden(null, true)).not.toThrow();
     expect(() => setText(null, 'x')).not.toThrow();
+  });
+});
+
+/* ============================ app.js IIFE 顶层声明唯一性（F4 顺带修的 P0 预存 bug） ============================ */
+
+describe('app.js · IIFE 顶层声明不得重复 / 不得遮蔽 import（P0 预存 bug 已修）', () => {
+  const code = blankComments(APP_JS);
+  const lines = code.split('\n');
+
+  /** 顶层（IIFE 体内，2 空格缩进）的函数声明与 var 声明列表。 */
+  function topLevelDecls() {
+    const fns: string[] = [];
+    const vars: string[] = [];
+    for (const l of lines) {
+      let m = /^ {2}function ([A-Za-z0-9_$]+)\(/.exec(l);
+      if (m) fns.push(m[1]!);
+      m = /^ {2}var ([A-Za-z0-9_$]+)\s*=/.exec(l);
+      if (m) vars.push(m[1]!);
+    }
+    return { fns, vars };
+  }
+
+  it('顶层 function 声明没有重名（空的 `emptyTrash` 两份 → 后定义遮蔽前者 那个 bug）', () => {
+    const { fns } = topLevelDecls();
+    const seen: Record<string, number> = {};
+    for (const n of fns) seen[n] = (seen[n] ?? 0) + 1;
+    const dups = Object.entries(seen).filter(([, c]) => c > 1);
+    expect(dups, `重复的顶层函数声明: ${JSON.stringify(dups)}`).toEqual([]);
+  });
+
+  it('顶层 var 声明没有重名（trashDlg 被书架 DOM 引用遮蔽过）', () => {
+    const { vars } = topLevelDecls();
+    const seen: Record<string, number> = {};
+    for (const n of vars) seen[n] = (seen[n] ?? 0) + 1;
+    expect(Object.entries(seen).filter(([, c]) => c > 1)).toEqual([]);
+  });
+
+  it('没有顶层声明遮蔽 import 进来的名字（purgeTrashEntry 曾被书架版遮蔽）', () => {
+    const imported = new Set<string>();
+    for (const m of code.matchAll(/import\s*\{([^}]*)\}\s*from/g)) {
+      for (const part of m[1]!.split(',')) {
+        const name = part.replace(/\btype\b/g, '').trim().split(/\s+as\s+/).pop();
+        if (name) imported.add(name);
+      }
+    }
+    const { fns, vars } = topLevelDecls();
+    const shadowed = [...fns, ...vars].filter((n) => imported.has(n));
+    expect(shadowed).toEqual([]);
+  });
+
+  it('书架侧已改名为 purgeShelfTrash / emptyShelfTrash；章节侧保留 purgeTrash / emptyTrash（用 import 的纯函数）', () => {
+    expect((code.match(/function purgeTrashEntry\(/g) ?? []).length).toBe(0);
+    expect((code.match(/function emptyTrash\(/g) ?? []).length).toBe(1);
+    expect((code.match(/function purgeTrash\(/g) ?? []).length).toBe(1);
+    expect((code.match(/function purgeShelfTrash\(/g) ?? []).length).toBe(1);
+    expect((code.match(/function emptyShelfTrash\(/g) ?? []).length).toBe(1);
+    // 章节侧 purge 用 import 的 purgeTrashEntry（状态不再是 undefined）
+    expect(code).toContain('state.trash = purgeTrashEntry(state.trash, id);');
+    expect(code).toContain('state.trash = clearTrash();');
+    // 书架侧按钮绑的是改名后的函数
+    expect(code).toContain('purgeShelfTrash(t.id)');
+    expect(code).toContain("$('#btnTrashEmptyAll').addEventListener('click', emptyShelfTrash)");
   });
 });

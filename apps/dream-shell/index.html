@@ -419,46 +419,12 @@
   </div>
 </div>
 
-<!-- ============ 回收站弹窗 ============ -->
-<div class="modal" id="trashModal" hidden role="dialog" aria-modal="true" aria-labelledby="trashTitle">
-  <div class="modal-backdrop" data-close="trash"></div>
-  <div class="modal-panel">
-    <header class="modal-head">
-      <h2 id="trashTitle">回收站</h2>
-      <span class="grow"></span>
-      <button type="button" class="icon-btn" data-close="trash" aria-label="关闭回收站">×</button>
-    </header>
-    <div class="modal-body">
-      <ul class="trash-list" id="trashList"></ul>
-      <p class="trash-empty" id="trashEmpty" hidden>回收站是空的</p>
-    </div>
-    <footer class="modal-foot">
-      <span class="meta" id="trashMeta">暂无已删除章节</span>
-      <button type="button" class="btn-ghost is-danger" id="trashEmptyBtn" disabled>清空回收站</button>
-    </footer>
-  </div>
-</div>
+<!-- F4 回收站弹层挂载点：整块由 ui/features/trash/TrashIsland.tsx 经 kit/HostedDialog + Dialog.Portal 渲染 -->
+<div id="reactTrash" hidden></div>
 
-<!-- ============ 错误日志弹窗 ============ -->
-<div class="modal" id="logModal" hidden role="dialog" aria-modal="true" aria-labelledby="logModalTitle">
-  <div class="modal-backdrop" data-close="log"></div>
-  <div class="modal-panel">
-    <header class="modal-head">
-      <h2 id="logModalTitle">错误日志</h2>
-      <span class="grow"></span>
-      <button type="button" class="icon-btn" data-close="log" aria-label="关闭错误日志">×</button>
-    </header>
-    <div class="modal-body">
-      <ul class="log-list" id="logList"></ul>
-      <p class="log-empty" id="logEmpty" hidden>暂无错误日志</p>
-    </div>
-    <footer class="modal-foot log-foot">
-      <span class="meta" id="logMeta">暂无记录</span>
-      <button type="button" class="btn-ghost" id="logCopyBtn" disabled>复制全部</button>
-      <button type="button" class="btn-ghost is-danger" id="logClearBtn" disabled>清空日志</button>
-    </footer>
-  </div>
-</div>
+<!-- F4 错误日志弹层挂载点：整块由 ui/features/log/LogIsland.tsx 经 kit/HostedDialog + Dialog.Portal 渲染
+     （#logCount 与 #btnOpenLog 在设置面板里，不属于弹层，仍在上面 #settingsModal 内） -->
+<div id="reactLog" hidden></div>
 
 <div class="action-sheet" id="actionSheet" hidden role="dialog" aria-modal="true" aria-label="操作">
   <div class="action-scrim" id="actionScrim"></div>

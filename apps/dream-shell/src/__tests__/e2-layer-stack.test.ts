@@ -424,8 +424,8 @@ describe('app.js 接线（静态断言）', () => {
     expect(bare).not.toMatch(/\bfloatRaf\b/);
   });
 
-  it('各层登记/注销成对出现（7 个历史层 + 3 个守卫层）', () => {
-    for (const name of ['cand', 'side', 'sheet', 'dream', 'trash', 'log', 'settings']) {
+  it('各层登记/注销成对出现（5 个手写历史层 + 3 个守卫层；trash/log 已与 export 一样走 DialogHost）', () => {
+    for (const name of ['cand', 'side', 'sheet', 'dream', 'settings']) {
       expect(code, `pushLayer(${name})`).toContain(`pushLayer('${name}'`);
       expect(code, `closeLayer(${name})`).toContain(`closeLayer('${name}')`);
     }
@@ -453,8 +453,22 @@ describe('app.js 接线（静态断言）', () => {
     expect(code).not.toContain('createDialogHost(layerStack);\n  var exportDlg');
   });
 
+  it('F4：trash / log 走 DialogHost（layer: trash 90 / log 80），也不再自己 pushLayer/closeLayer', () => {
+    for (const name of ['trash', 'log']) {
+      expect(code, `layer: '${name}'`).toContain(`layer: '${name}'`);
+      expect(code, `${name}Dlg.open()`).toContain(`${name}Dlg.open()`);
+      expect(code, `${name}Dlg.closeFromLayer()`).toContain(`${name}Dlg.closeFromLayer()`);
+      expect(code, `pushLayer('${name}'`).not.toContain(`pushLayer('${name}'`);
+      expect(code, `closeLayer('${name}')`).not.toContain(`closeLayer('${name}')`);
+    }
+    // host 注册用的是 React 版 DialogHost（与 export 同一个写法），且拿的是同一个单例 layerStack
+    expect(code).toContain('trashHost.register({');
+    expect(code).toContain('logHost.register({');
+    expect(code).toContain('createReactDialogHost(layerStack)');
+  });
+
   it('DialogHost 拿到的就是那个全局单例 layerStack（不是另建一个栈）', () => {
-    // 手写版（confirmDlg 用）与 React 版（F3 导出用）都拿同一个单例
+    // 手写版（confirmDlg 用）与 React 版（F3 导出 / F4 回收站 + 日志用）都拿同一个单例
     expect(code).toContain('createDialogHost(layerStack)');
     expect(code).toContain('createReactDialogHost(layerStack)');
   });

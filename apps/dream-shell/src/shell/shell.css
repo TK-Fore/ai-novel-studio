@@ -473,7 +473,9 @@
   .trash-item-acts .mini-btn { flex: 0 0 auto; }
   .trash-item-acts .mini-btn.is-danger { color: var(--hard); }
   .trash-item-acts .mini-btn.is-danger:hover { border-color: var(--hard); color: var(--hard); }
-  .trash-empty { margin: 18px 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
+  /* F4：#trashEmpty 手写 <p> 已换 kit/EmptyState（.ui-empty.trash-empty）—— 适配回旧观感（只提权重，不改 kit.css） */
+  .ui-empty.trash-empty { margin: 18px 0; padding: 0; gap: 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
+  .ui-empty.trash-empty h2 { font-size: inherit; font-weight: 400; color: var(--ink-faint); }
   .btn-ghost.is-danger { color: var(--hard); }
   .btn-ghost.is-danger:hover:not(:disabled) { border-color: var(--hard); color: var(--hard); }
   .btn-ghost:disabled { opacity: .45; cursor: default; }
@@ -482,7 +484,7 @@
     .trash-item { flex-wrap: wrap; }
     .trash-item-acts { width: 100%; justify-content: flex-end; }
     .trash-item-acts .mini-btn { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
-    .trash-empty { font-size: 14px; }
+    .ui-empty.trash-empty { font-size: 14px; }
   }
   @media (hover: none) {
     .trash-entry:hover { border-color: var(--line); color: var(--ink-soft); }
@@ -502,10 +504,12 @@
     background: var(--editor); color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 10.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere;
   }
-  .log-empty { margin: 18px 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
+  /* F4：#logEmpty 手写 <p> 已换 kit/EmptyState（.ui-empty.log-empty）—— 适配回旧观感（只提权重，不改 kit.css） */
+  .ui-empty.log-empty { margin: 18px 0; padding: 0; gap: 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
+  .ui-empty.log-empty h2 { font-size: inherit; font-weight: 400; color: var(--ink-faint); }
   .log-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
   @media (max-width: 767px) {
-    .log-empty { font-size: 14px; }
+    .ui-empty.log-empty { font-size: 14px; }
     .log-msg { font-size: 13.5px; }
   }
 

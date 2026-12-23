@@ -68,8 +68,13 @@ import { applyFs, currentFs, formatFs, initFs, setFsProse, cycleFsPreset } from 
 import { bindExportOpts } from '../ui/features/settings/opts-bridge.ts';
 import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
 import { createReactDialogHost } from '../ui/kit/react/DialogHost.tsx';
-import { getFormat, setExportSource } from '../ui/features/export/export-store.ts';
+import { getFormat, setExportSource, subscribeFormat } from '../ui/features/export/export-store.ts';
 import { mountExport } from '../ui/features/export/ExportIsland.tsx';
+import { setTrash } from '../ui/features/trash/trash-store.ts';
+import { mountTrash } from '../ui/features/trash/TrashIsland.tsx';
+import { logCountText, setLog } from '../ui/features/log/log-store.ts';
+import { copyLogText } from '../ui/features/log/log-actions.ts';
+import { mountLog } from '../ui/features/log/LogIsland.tsx';
 
 (function () {
   'use strict';
@@ -1354,8 +1359,8 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
       dreamLayer: dreamLayer,
       exportModal: { hidden: !exportDlg.isOpen() },
       settingsModal: settingsModal,
-      trashModal: trashModal,
-      logModal: logModal,
+      trashModal: { hidden: !trashDlg.isOpen() },
+      logModal: { hidden: !logDlg.isOpen() },
       drawer: drawer,
       actionSheet: actionSheet,
       sidebar: sidebar,
@@ -1997,7 +2002,7 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
       renderEditor();
     }
     renderDocList();
-    renderTrashUi();
+    syncTrashStore();
     var entryId = moved.entry.id;
     toast('已移入回收站', '撤销', function () { restoreTrash(entryId); });
   }
@@ -2549,18 +2554,17 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
    *  - dialogHost 仍是手写 createDialogHost（confirmDlg 在用，F5 才迁）—— 两条路径互不相干。
    *  - 预览/文案/复制/下载都在 export-store.ts / export-actions.ts / ExportIsland.tsx；
    *    app.js 只留「开之前把编辑器 DOM 收进 doc.paras，再把源快照推给岛」这一段。 */
-  var settingsModal = $('#settingsModal'), trashModal = $('#trashModal');
-  var logModal = $('#logModal');
+  var settingsModal = $('#settingsModal');
 
   /**
    * 弹窗 / 梦境层的滚动锁统一收口：任一浮层可见就锁 body 滚动，全部不可见才解锁。
    * 以前每个 open/close 各写一份「其他弹窗都隐藏了吗」的条件，新增 logModal 时就漏了两处；
    * 以后再加浮层，只改这里的列表 + 它自己的 hidden 切换即可。
-   * 导出（F3）：DOM 节点没了，真源换成 exportDlg.isOpen()（React 岛的门）。
+   * 导出（F3）/ 回收站+错误日志（F4）：DOM 节点没了，真源换成各自 DialogHost 的 isOpen()。
    */
   function syncBodyScrollLock() {
-    var layers = [dreamLayer, settingsModal, trashModal, logModal];
-    var locked = layers.some(function (m) { return m && !m.hidden; }) || exportDlg.isOpen();
+    var layers = [dreamLayer, settingsModal];
+    var locked = layers.some(function (m) { return m && !m.hidden; }) || exportDlg.isOpen() || trashDlg.isOpen() || logDlg.isOpen();
     document.body.style.overflow = locked ? 'hidden' : '';
   }
 
@@ -2602,82 +2606,46 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
 
   mountExport(document.getElementById('reactExport'), { host: exportHost });
 
-  /* ================= 回收站 =================
-   * 删除章节只是移入回收站，可恢复；回收站里的「彻底删除 / 清空回收站」才真正丢弃。
-   * 回收站随工作区快照持久化（浏览器 localStorage / 桌面 SQLite）。 */
-  var trashListEl = $('#trashList'), trashEmptyEl = $('#trashEmpty'), trashCountEl = $('#trashCount');
-  var trashMetaEl = $('#trashMeta'), trashEmptyBtn = $('#trashEmptyBtn');
+  /* ================= 回收站（F4 已搬进 ui/features/trash/，这里只留接线） =================
+   * 弹层壳交 kit/HostedDialog（React 岛挂 #reactTrash）：
+   *  - trashHost = createReactDialogHost(layerStack) 管开合（host.store）；trashDlg 是 handle（layer:'trash'）。
+   *    旧 openTrash/closeTrash 的 pushLayer/closeLayer 全删 —— 推栈/摘栈由 host 做，Esc 经 layerStack.closeTop()。
+   *  - 列表 / 空态 / 按钮全由 TrashIsland 渲染；app.js 只推快照 syncTrashStore() + 注入 3 个 actions。
+   *  - 业务仍在 app.js（state.docs / state.trash / undoStack / showSheet 都在这边）：
+   *    restoreTrash / confirmPurgeTrash / purgeTrash / emptyTrash / askEmptyTrash。 */
+  var trashCountEl = $('#trashCount');
+  var trashHost = createReactDialogHost(layerStack);
+  var trashDlg = trashHost.register({
+    id: 'trash',
+    layer: 'trash',
+    onOpenChange: function (open, reason) {
+      void reason;
+      syncBodyScrollLock();
+      if (!open) updateGhostPill();
+    },
+  });
 
-  function fmtTrashTime(ms) {
-    var t = Number(ms);
-    if (!isFinite(t) || t <= 0) return '未知时间';
-    var d = new Date(t);
-    var hh = ('0' + d.getHours()).slice(-2);
-    var mm = ('0' + d.getMinutes()).slice(-2);
-    var md = (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日 ' + hh + ':' + mm;
-    return d.getFullYear() === new Date().getFullYear() ? md : d.getFullYear() + ' 年 ' + md;
-  }
-  function trashParaCount(paras) {
-    return (paras || []).filter(function (p) { return p && String(p.text || '').trim() !== ''; }).length;
-  }
-
-  function renderTrashUi() {
+  /** 快照推给岛 + 侧栏计数（#trashCount 在侧栏，不在弹层里）。旧 renderTrashUi 的剩余职责。 */
+  function syncTrashStore() {
     var list = state.trash || [];
     var n = list.length;
     if (trashCountEl) {
       trashCountEl.textContent = String(n);
       trashCountEl.classList.toggle('is-zero', n === 0);
     }
-    if (trashListEl) {
-      trashListEl.innerHTML = '';
-      list.forEach(function (e) {
-        var li = document.createElement('li');
-        li.className = 'trash-item';
-        li.dataset.trashId = e.id;
-        var main = document.createElement('div');
-        main.className = 'trash-item-main';
-        var ttl = document.createElement('div');
-        ttl.className = 'trash-item-title';
-        ttl.textContent = e.title || '无题';
-        var meta = document.createElement('div');
-        meta.className = 'trash-item-meta';
-        meta.textContent = fmtTrashTime(e.deletedAt) + ' · ' + trashParaCount(e.paras) + ' 段';
-        main.appendChild(ttl); main.appendChild(meta);
-
-        var acts = document.createElement('div');
-        acts.className = 'trash-item-acts';
-        var restoreBtn = document.createElement('button');
-        restoreBtn.type = 'button'; restoreBtn.className = 'mini-btn'; restoreBtn.textContent = '恢复';
-        restoreBtn.addEventListener('click', function () { restoreTrash(e.id); });
-        var purgeBtn = document.createElement('button');
-        purgeBtn.type = 'button'; purgeBtn.className = 'mini-btn is-danger'; purgeBtn.textContent = '彻底删除';
-        purgeBtn.addEventListener('click', function () { confirmPurgeTrash(e); });
-        acts.appendChild(restoreBtn); acts.appendChild(purgeBtn);
-
-        li.appendChild(main); li.appendChild(acts);
-        trashListEl.appendChild(li);
-      });
-      trashListEl.hidden = n === 0;
-    }
-    if (trashEmptyEl) trashEmptyEl.hidden = n !== 0;
-    if (trashMetaEl) trashMetaEl.textContent = n ? ('共 ' + n + ' 章 · 彻底删除后无法恢复') : '暂无已删除章节';
-    if (trashEmptyBtn) trashEmptyBtn.disabled = n === 0;
+    setTrash(list);
   }
 
   function openTrash() {
-    if (!trashModal.hidden) return;
-    renderTrashUi();
-    trashModal.hidden = false;
-    syncBodyScrollLock();
-    pushLayer('trash', function () { closeTrash(true); });
+    if (trashDlg.isOpen()) return;
+    syncTrashStore();
+    if (!trashDlg.open()) return;
     updateGhostPill();
   }
+  /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关，不再回摘。 */
   function closeTrash(fromPop) {
-    if (trashModal.hidden) return;
-    trashModal.hidden = true;
-    syncBodyScrollLock();
-    if (!fromPop) closeLayer('trash');
-    updateGhostPill();
+    if (fromPop) { trashDlg.closeFromLayer(); return; }
+    trashDlg.close();
   }
   function confirmPurgeTrash(entry) {
     showSheet({
@@ -2690,13 +2658,25 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
   }
   function purgeTrash(id) {
     state.trash = purgeTrashEntry(state.trash, id);
-    renderTrashUi();
+    syncTrashStore();
     toast('已彻底删除');
   }
   function emptyTrash() {
     state.trash = clearTrash();
-    renderTrashUi();
+    syncTrashStore();
     toast('回收站已清空');
+  }
+  /** 底部「清空回收站」：带确认 sheet（reducer 里 chapter 侧，别与书架侧的 emptyShelfTrash 混）。 */
+  function askEmptyTrash() {
+    var n = (state.trash || []).length;
+    if (!n) return;
+    showSheet({
+      title: '清空回收站？',
+      items: [
+        { label: '取消', onPick: function () {} },
+        { label: '彻底删除 ' + n + ' 章', sub: '删除后无法恢复', danger: true, onPick: function () { emptyTrash(); } }
+      ]
+    });
   }
   function restoreTrash(id) {
     syncActiveFromDom(); // 先把当前章节里未落盘的编辑收回 state，避免切章丢失
@@ -2709,85 +2689,57 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
     undoStack.clear();
     renderDocList();
     renderEditor();
-    renderTrashUi();
-    if (!trashModal.hidden) closeTrash();
+    syncTrashStore();
+    if (trashDlg.isOpen()) closeTrash();
     toast('已恢复「' + (res.entry.title || '无题') + '」');
   }
   if ($('#btnTrash')) $('#btnTrash').addEventListener('click', function () { closeSide(); openTrash(); });
-  if (trashEmptyBtn) trashEmptyBtn.addEventListener('click', function () {
-    var n = (state.trash || []).length;
-    if (!n) return;
-    showSheet({
-      title: '清空回收站？',
-      items: [
-        { label: '取消', onPick: function () {} },
-        { label: '彻底删除 ' + n + ' 章', sub: '删除后无法恢复', danger: true, onPick: function () { emptyTrash(); } }
-      ]
-    });
+  mountTrash(document.getElementById('reactTrash'), {
+    host: trashHost,
+    actions: {
+      restore: function (id) { restoreTrash(id); },
+      purge: function (entry) { confirmPurgeTrash(entry); },
+      empty: function () { askEmptyTrash(); },
+    },
   });
 
-  /* ================= 错误日志 =================
-   * 捕获点（model.fetch / model.generate / persist.local / desktop.bootstrap / window）
-   * 把错误写进 error-log.ts 的内存 + localStorage；这里只负责渲染、复制与主动清空。
-   * 渲染一律 createElement + textContent，绝不用 innerHTML：错误文案来自外部接口，不能当 HTML 解析。 */
-  var logListEl = $('#logList'), logEmptyEl = $('#logEmpty'), logMetaEl = $('#logMeta');
-  var logCopyBtn = $('#logCopyBtn'), logClearBtn = $('#logClearBtn'), logCountEl = $('#logCount');
+  /* ================= 错误日志（F4 已搬进 ui/features/log/，这里只留接线） =================
+   * 捕获点（model.fetch / model.generate / persist.local / desktop.bootstrap / window）把错误写进
+   * error-log.ts 的内存 + localStorage；这里只负责推快照 + 注入「复制全部分 / 清空」两个 actions。
+   * 渲染一律 React 文本节点（旧实现 createElement + textContent）—— 错误文案来自外部接口，不能当 HTML 解析。 */
+  var logCountEl = $('#logCount'); // 设置面板里的计数（#logCount 在设置面板里，不是弹层内）
   var btnOpenLog = $('#btnOpenLog');
+  var logHost = createReactDialogHost(layerStack);
+  var logDlg = logHost.register({
+    id: 'log',
+    layer: 'log',
+    onOpenChange: function (open, reason) {
+      void reason;
+      syncBodyScrollLock();
+      if (!open) updateGhostPill();
+    },
+  });
 
-  function renderLogUi() {
+  /** 快照推给岛 + 设置面板计数。旧 renderLogUi 的剩余职责。 */
+  function syncLogStore() {
     var list = getErrorLog();
     var n = list.length;
-    if (logCountEl) logCountEl.textContent = n + ' 条';
-    if (logMetaEl) logMetaEl.textContent = n ? ('共 ' + n + ' 条') : '暂无记录';
-    if (logCopyBtn) logCopyBtn.disabled = n === 0;
-    if (logClearBtn) logClearBtn.disabled = n === 0;
-    if (logEmptyEl) logEmptyEl.hidden = n !== 0;
-    if (!logListEl) return;
-    logListEl.textContent = '';
-    list.forEach(function (e) {
-      var li = document.createElement('li');
-      li.className = 'log-item';
-      var head = document.createElement('div');
-      head.className = 'log-head';
-      var time = document.createElement('time');
-      time.className = 'log-time';
-      time.textContent = formatLogTime(e.t);
-      var scope = document.createElement('span');
-      scope.className = 'log-scope';
-      scope.textContent = e.scope;
-      head.appendChild(time); head.appendChild(scope);
-      var msg = document.createElement('div');
-      msg.className = 'log-msg';
-      msg.textContent = e.message;
-      li.appendChild(head); li.appendChild(msg);
-      if (e.detail) {
-        var pre = document.createElement('pre');
-        pre.className = 'log-detail';
-        pre.textContent = String(e.detail);
-        li.appendChild(pre);
-      }
-      logListEl.appendChild(li);
-    });
-    logListEl.hidden = n === 0;
+    if (logCountEl) logCountEl.textContent = logCountText(n);
+    setLog(list);
   }
 
   function openLog() {
-    if (!logModal || !logModal.hidden) return;
-    renderLogUi();
-    logModal.hidden = false;
-    syncBodyScrollLock();
-    pushLayer('log', function () { closeLog(true); });
+    if (logDlg.isOpen()) return;
+    syncLogStore();
+    if (!logDlg.open()) return;
     updateGhostPill();
   }
+  /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关，不再回摘。 */
   function closeLog(fromPop) {
-    if (!logModal || logModal.hidden) return;
-    logModal.hidden = true;
-    syncBodyScrollLock();
-    if (!fromPop) closeLayer('log');
-    updateGhostPill();
+    if (fromPop) { logDlg.closeFromLayer(); return; }
+    logDlg.close();
   }
-  if (btnOpenLog) btnOpenLog.addEventListener('click', openLog);
-  if (logClearBtn) logClearBtn.addEventListener('click', function () {
+  function clearLogByUser() {
     if (getErrorLog().length === 0) return;
     showSheet({
       title: '清空错误日志？',
@@ -2795,20 +2747,20 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
         { label: '取消', onPick: function () {} },
         { label: '清空日志', sub: '清空后无法恢复', danger: true, onPick: function () {
             clearErrorLog();
-            renderLogUi();
+            syncLogStore();
             toast('错误日志已清空');
           } }
       ]
     });
-  });
-  if (logCopyBtn) logCopyBtn.addEventListener('click', function () {
-    var text = getErrorLogText();
-    if (!text) return;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { toast('已复制错误日志'); }, function () { toast('复制失败，请手动选择文本'); });
-    } else {
-      toast('复制失败，请手动选择文本');
-    }
+  }
+  function copyLogToClipboard() {
+    // 三路 toast 文案在 features/log/log-actions.ts（逐字照旧）；这里只取文本。
+    copyLogText(getErrorLogText());
+  }
+  if (btnOpenLog) btnOpenLog.addEventListener('click', openLog);
+  mountLog(document.getElementById('reactLog'), {
+    host: logHost,
+    actions: { copy: copyLogToClipboard, clear: clearLogByUser },
   });
 
   /* ================= 设置 / 主题（F2 已搬进 ui/features/settings/） =================
@@ -2826,6 +2778,8 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
     // 导出预览由 ExportIsland 自己订阅 opts-bridge 快照重渲染（旧的 renderExport 已删）。
     updateStatusBar();
   });
+  // P0 修（F3 遗留）：切 TXT/Markdown 走岛里的 setFormat → 原来没人刷新状态条 sbExport 文案；补上第二订阅。
+  subscribeFormat(function () { updateStatusBar(); });
   mountSettings(document.getElementById('reactSettings'));
 
 
@@ -2833,7 +2787,7 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
     if (!settingsModal.hidden) return;
     settingsModal.hidden = false;
     syncBodyScrollLock();
-    renderLogUi();
+    syncLogStore();
     pushLayer('settings', function () { closeSettings(true); });
     updateGhostPill();
   }
@@ -2851,8 +2805,6 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
     el.addEventListener('click', function () {
       var which = el.getAttribute('data-close');
       if (which === 'settings') closeSettings();
-      if (which === 'trash') closeTrash();
-      if (which === 'log') closeLog();
     });
   });
 
@@ -3096,7 +3048,8 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
   var confirmDlg = $('#confirmDlg'), confirmDlgTitle = $('#confirmDlgTitle'), confirmDlgDesc = $('#confirmDlgDesc');
   var confirmDlgOk = $('#confirmDlgOk');
   var btnShelfTrash = $('#btnShelfTrash'), shelfTrashCount = $('#shelfTrashCount');
-  var trashDlg = $('#trashDlg'), shelfTrashList = $('#shelfTrashList'), shelfTrashEmpty = $('#shelfTrashEmpty');
+  // 书架回收站那个 .dlg 壳（F9 才迁）；改名 shelfTrashDlg，避免遮蔽 F4 的 trashDlg handle。
+  var shelfTrashDlg = $('#trashDlg'), shelfTrashList = $('#shelfTrashList'), shelfTrashEmpty = $('#shelfTrashEmpty');
   var sbShelfStats = $('#sbShelfStats'), sbShelfTrashMeta = $('#sbShelfTrashMeta');
   var sbVersion = $('#sbVersion'), sbUpdate = $('#sbUpdate'), verDot = $('#verDot'), verText = $('#verText');
   var sbUpdateText = $('#sbUpdateText');
@@ -3494,7 +3447,7 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
       var rb = shelfEl('button', '', '恢复'); rb.type = 'button';
       rb.addEventListener('click', function () { restoreBook(t.id); });
       var db = shelfEl('button', 'is-danger', '彻底删除'); db.type = 'button';
-      db.addEventListener('click', function () { purgeTrashEntry(t.id); });
+      db.addEventListener('click', function () { purgeShelfTrash(t.id); });
       ops.appendChild(rb); ops.appendChild(db);
       li.appendChild(ops);
       shelfTrashList.appendChild(li);
@@ -3517,7 +3470,7 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
       toast('已恢复《' + b.name + '》');
     }).catch(function (e) { recordError('shelf.restore', e); });
   }
-  function purgeTrashEntry(bookId) {
+  function purgeShelfTrash(bookId) {
     var entry = null;
     for (var k = 0; k < shelfTrash.length; k++) if (shelfTrash[k].id === bookId) entry = shelfTrash[k];
     if (!entry) return;
@@ -3528,7 +3481,7 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
       toast('已彻底删除《' + entry.name + '》');
     });
   }
-  function emptyTrash() {
+  function emptyShelfTrash() {
     if (!shelfTrash.length) { toast('回收站已经是空的'); return; }
     var n = shelfTrash.length;
     openConfirmDlg('清空回收站？', '回收站里的 ' + n + ' 本书会被永久丢弃，无法恢复。', function () {
@@ -3538,7 +3491,7 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
       toast('回收站已清空');
     });
   }
-  function openTrashDlg() { renderTrashList(); if (trashDlg) trashDlg.hidden = false; }
+  function openShelfTrashDlg() { renderTrashList(); if (shelfTrashDlg) shelfTrashDlg.hidden = false; }
 
   /* ---- 新建作品 ---- */
   function createBook(name) {
@@ -3759,16 +3712,16 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
     var btn = e.target.closest('button[data-view]'); if (!btn) return;
     shelfView = btn.getAttribute('data-view'); renderShelf();
   });
-  if (btnShelfTrash) btnShelfTrash.addEventListener('click', openTrashDlg);
-  if ($('#trashDlgClose')) $('#trashDlgClose').addEventListener('click', function () { trashDlg.hidden = true; });
-  if ($('#btnTrashDone')) $('#btnTrashDone').addEventListener('click', function () { trashDlg.hidden = true; });
-  if ($('#btnTrashEmptyAll')) $('#btnTrashEmptyAll').addEventListener('click', emptyTrash);
+  if (btnShelfTrash) btnShelfTrash.addEventListener('click', openShelfTrashDlg);
+  if ($('#trashDlgClose')) $('#trashDlgClose').addEventListener('click', function () { shelfTrashDlg.hidden = true; });
+  if ($('#btnTrashDone')) $('#btnTrashDone').addEventListener('click', function () { shelfTrashDlg.hidden = true; });
+  if ($('#btnTrashEmptyAll')) $('#btnTrashEmptyAll').addEventListener('click', emptyShelfTrash);
   if (sbUpdate) sbUpdate.addEventListener('click', checkUpdate);
   if (sbVersion) sbVersion.addEventListener('click', checkUpdate);
   if ($('#updateDlgClose')) $('#updateDlgClose').addEventListener('click', function () { updateDlg.hidden = true; });
   if ($('#btnUpdateLater')) $('#btnUpdateLater').addEventListener('click', function () { updateDlg.hidden = true; });
   if (btnUpdateNow) btnUpdateNow.addEventListener('click', applyUpdate);
-  document.querySelectorAll('.dlg-backdrop[data-dlg="trash"]').forEach(function (b) { b.addEventListener('click', function () { trashDlg.hidden = true; }); });
+  document.querySelectorAll('.dlg-backdrop[data-dlg="trash"]').forEach(function (b) { b.addEventListener('click', function () { shelfTrashDlg.hidden = true; }); });
   document.querySelectorAll('.dlg-backdrop[data-dlg="update"]').forEach(function (b) { b.addEventListener('click', function () { updateDlg.hidden = true; }); });
   if (cardMenu) cardMenu.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-act]'); if (!btn || !cardMenuBookId) return;
@@ -3797,8 +3750,8 @@ import { mountExport } from '../ui/features/export/ExportIsland.tsx';
   syncViewport();
   renderDocList();
   renderEditor();
-  renderTrashUi();
-  renderLogUi();
+  syncTrashStore();
+  syncLogStore();
   bootShelf();
   persistNow();
   setInterval(persistNow, 800);

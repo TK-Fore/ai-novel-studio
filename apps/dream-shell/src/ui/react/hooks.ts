@@ -33,20 +33,20 @@ export function useLayerCount(stack?: LayerStack): number {
 
 /**
  * 8 个 blocker 的取法与 app.js 逐一对应：
- *  - 7 个按 id（app.js 的 $('#…')，其中 dreamLayer/settings/trash/log 仍是 DOM 的 hidden）；
- *  - sidebar 无 id、按类（app.js:413 $('.sidebar')）；
- *  - **exportModal 例外（F3）**：#exportModal 节点已随导出弹层迁进 React 岛（Dialog.Portal），
- *    它开没开的真源是 layerStack 的 'export' 层（DialogHost register 时 layer:'export'）。
- *    这里用 LayerLike 的最小形状 `{ hidden: !isOpen('export') }` 喂回同一套 blockersFromDom，
- *    blockedFor 的 8 项语义一字不改（app.js 的 currentBlocked 同样传 `{ hidden: !exportDlg.isOpen() }`）。
+ *  - dreamLayer / settingsModal 仍是 DOM 的 hidden（app.js 也是 $('#…')）；
+ *  - sidebar 无 id、按类（app.js:413 $('.sidebar')）；drawer / actionSheet 按 id；
+ *  - **exportModal / trashModal / logModal 例外（F3 / F4）**：三个节点都随弹层迁进 React 岛（Dialog.Portal），
+ *    开没开的真源是 layerStack 的 'export' / 'trash' / 'log' 层（DialogHost register 时的 layer 名）。
+ *    这里用 LayerLike 的最小形状 `{ hidden: !isOpen('…') }` 喂回同一套 blockersFromDom，
+ *    blockedFor 的 8 项语义一字不改（app.js 的 currentBlocked 同样传 `{ hidden: !<dlg>.isOpen() }`）。
  */
 function readBlockers(stack: LayerStack): DomBlockerSet {
   return {
     dreamLayer: document.getElementById('dreamLayer'),
     exportModal: { hidden: !stack.isOpen('export') },
     settingsModal: document.getElementById('settingsModal'),
-    trashModal: document.getElementById('trashModal'),
-    logModal: document.getElementById('logModal'),
+    trashModal: { hidden: !stack.isOpen('trash') },
+    logModal: { hidden: !stack.isOpen('log') },
     drawer: document.getElementById('drawer'),
     actionSheet: document.getElementById('actionSheet'),
     sidebar: document.querySelector('.sidebar'),
@@ -61,8 +61,8 @@ function readBlocked(stack: LayerStack): boolean {
  * 当前是否被任一浮层挡住（ghost pill / mobile bar 的让位判据）。
  * 缺元素 → missing → true（fail-safe，与 app.js 一致）；服务端快照同样取 true。
  *
- * 订阅两路（F3）：DOM 的 hidden/class（MutationObserver）+ layerStack.onOpenChange
- * （export 层不再翻 DOM hidden —— 只推栈，MutationObserver 看不到，必须单独订）。
+ * 订阅两路（F3 / F4）：DOM 的 hidden/class（MutationObserver）+ layerStack.onOpenChange
+ * （export / trash / log 三层不再翻 DOM hidden —— 只推栈，MutationObserver 看不到，必须单独订）。
  */
 export function useBlocked(): boolean {
   const services = useServices();
