@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 /**
- * F1 全局反馈层（#9 toast）桥级行为断言。
+ * F1 / F1b 全局反馈层（#9 toast）桥级行为断言。
  *
  * e2-kit「app.js · toast 接线」两条静态断言的行为面迁到这里（静态面仍读 app.js/桥文本）：
  * 桥 show → React 岛渲染、单条替换（data-limited）、动作先关再回调、时长常量唯一来源、
  * mount 前调用安全（manager 命令式独立于 React）。
+ *
+ * F1b（能力回归修复）：旧 mountToast 是同步 DOM 服务，启动期任何 toast() 都能显示；
+ * manager 是纯事件总线，Provider 挂载时才订阅 —— 故桥侧排队、岛内哨兵在订阅就绪后回放。
+ * 断言：「挂载前调用的 toast 在挂载后必须出现」。
  *
  * 不用全局 setupFiles：installDomStubs() 幂等补 stub（ResizeObserver/rAF/visualViewport…）。
  */
@@ -18,18 +22,24 @@ import { TOAST_MS_ACTION, TOAST_MS_PLAIN } from '../ui/kit/toast';
 let container: HTMLElement;
 let root: Root | null = null;
 
-beforeEach(() => {
+beforeEach(async () => {
   installDomStubs();
   container = document.createElement('div');
   document.body.appendChild(container);
-  act(() => {
+  // async act：哨兵的回放排在微任务里（见 FeedbackIsland 的 PendingToastFlusher 注释），
+  // 同步 act 会在此刻还没跑到 flushPendingToasts；挂载完成后桥应立刻进入「直弹」态。
+  await act(async () => {
     root = mountFeedback(container);
   });
 });
 
 afterEach(() => {
   cleanup();
-  root?.unmount();
+  // 包在 act 里：unmount 会同步跑哨兵 cleanup（markToastUnmounted → 桥回到排队态），
+  // 保证下一个用例从「已卸载」起步、不背上一轮的 mounted=true / pending 残条。
+  act(() => {
+    root?.unmount();
+  });
   root = null;
   container.remove();
   toastManager.close(); // 清掉残留 toast，避免跨用例串条
@@ -100,7 +110,7 @@ describe('F1 toast 桥 → React 岛（#9 行为面）', () => {
     expect(adds[1]!.options.timeout).toBe(TOAST_MS_ACTION);
   });
 
-  it('岛未挂载时调 toast() 不抛；manager 是纯事件总线，无监听者时该条丢弃（app.js 启动即挂载，真实调用都在其后）', async () => {
+  it('挂载前调用的 toast 不抛，且在岛挂载后按序出现（F1b：桥侧排队 + 哨兵回放，等价旧 mountToast 同步服务）', async () => {
     act(() => {
       root?.unmount();
     });
@@ -109,17 +119,65 @@ describe('F1 toast 桥 → React 岛（#9 行为面）', () => {
     await act(async () => {
       root = mountFeedback(container);
     });
-    // 实证语义：Provider 挂载时才订阅（ToastProvider.mjs:38），挂载前的 add 无监听者 → 丢弃。
-    // 这不是缺陷掩盖：app.js 在启动区（工具段）就 mountFeedback，~58 处调用全在用户交互期。
-    expect(screen.queryByText('早于挂载')).toBeNull();
+    // manager 是纯事件总线、Provider 挂载时才订阅 —— 靠桥侧 pending 队列 + 岛内哨兵回放补回能力。
+    expect(await screen.findByText('早于挂载')).toBeTruthy();
     act(() => {
       toast('挂载之后');
     });
     expect(await screen.findByText('挂载之后')).toBeTruthy();
   });
 
-  it('容器缺失退化 no-op（宁可没有 toast，也不要每处调用都抛）', () => {
+  it('挂载前连弹 2 条（各带动作）：挂载后回放，点最新那条动作触发它自己的回调', async () => {
+    act(() => {
+      root?.unmount();
+    });
+    root = null;
+    const cbA = vi.fn();
+    const cbB = vi.fn();
+    act(() => {
+      toast('A', '撤销 A', cbA);
+      toast('B', '重试 B', cbB);
+    });
+    await act(async () => {
+      root = mountFeedback(container);
+    });
+    // 回放保入队顺序 + 保各自动作（不在桥里截断）；同时只 1 条由 Provider limit={1} 收敛。
+    const b = await screen.findByText('B');
+    expect(screen.getByText('A')).toBeTruthy();
+    expect(screen.getByText('重试 B')).toBeTruthy();
+    expect(screen.getByText('撤销 A')).toBeTruthy();
+    expect(b.closest('.ui-toast')!.hasAttribute('data-limited')).toBe(false);
+    expect(screen.getByText('A').closest('.ui-toast')!.hasAttribute('data-limited')).toBe(true);
+
+    fireEvent.click(screen.getByText('重试 B'));
+    expect(cbB).toHaveBeenCalledTimes(1);
+    expect(cbA).not.toHaveBeenCalled();
+  });
+
+  it('卸载期间的 toast 进队列，重新挂载后出现（哨兵 cleanup 置回排队态，不丢）', async () => {
+    await act(async () => {
+      root?.unmount();
+    });
+    root = null;
+    expect(() => toast('卸载期间')).not.toThrow();
+    expect(screen.queryByText('卸载期间')).toBeNull();
+    await act(async () => {
+      root = mountFeedback(container);
+    });
+    expect(await screen.findByText('卸载期间')).toBeTruthy();
+  });
+
+  it('容器缺失退化 no-op（宁可没有 toast，也不要每处调用都抛）', async () => {
     expect(mountFeedback(null)).toBeNull();
+    // 下一条走「卸载态排队」路径，顺带验证队列被排空（不留跨用例残条）。
+    await act(async () => {
+      root?.unmount();
+    });
+    root = null;
     expect(() => toast('无容器')).not.toThrow();
+    await act(async () => {
+      root = mountFeedback(container);
+    });
+    expect(await screen.findByText('无容器')).toBeTruthy();
   });
 });
