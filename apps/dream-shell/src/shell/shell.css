@@ -47,6 +47,11 @@
     background: var(--raised); color: var(--ink-soft); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; line-height: 1.6;
   }
 
+  /* F2 · React portal 占位：.rd-slot 是 display:contents 容器 —— 不生成盒子，
+   * portal 进来的真节点（#themeBtn / #sbTheme / #fsDec|Val|Inc / #themeGrid）在布局上等于直接挂在原位。
+   * 挂载点 #reactSettings 自身是 hidden，不参与布局。 */
+  .rd-slot { display: contents; }
+
   /* ============ 顶栏 ============ */
   .topbar {
     display: flex; align-items: center; gap: 12px; height: calc(var(--appbar-h) + env(safe-area-inset-top, 0px));
@@ -538,15 +543,21 @@
   .set-section + .set-section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
   .set-section h3 { margin: 0 0 10px; font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--ink-soft); }
 
-  .theme-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
-  .theme-card {
+  /* F2：#themeGrid 现在由 React 的 ToggleGroup 渲染（kit.css 给 .ui-toggle-group 的基皮是 inline-flex）——
+     * 网格仍是现网的 5 列 / gap 8px；用 #themeGrid 提优先级压过基皮，**不重定义 .ui-***。
+     * 列数留在 .theme-grid（(0,1,0)）里，手机那两条 media 覆盖照旧生效。 */
+  .theme-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  #themeGrid.theme-grid { display: grid; gap: 8px; }
+  /* F2：主题卡是 Toggle（kit.css 的 .ui-toggle 也给了 padding/border/border-radius/background/color）——
+     * 统一挂 #themeGrid 前缀保住现网卡片皮（不重定义 .ui-*）。 */
+  #themeGrid .theme-card {
     display: flex; flex-direction: column; gap: 5px; padding: 9px 10px 10px; border: 1px solid var(--line); border-radius: 11px;
     background: var(--editor); color: var(--ink); text-align: left; transition: border-color .12s, background .12s;
   }
-  .theme-card:hover { border-color: var(--ink-faint); }
-  .theme-card[aria-pressed='true'] { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
+  #themeGrid .theme-card:hover { border-color: var(--ink-faint); }
+  #themeGrid .theme-card[aria-pressed='true'] { border-color: var(--brand); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand); }
   .tc-swatch { display: flex; height: 22px; border-radius: 6px; overflow: hidden; border: 1px solid var(--line); }
-  .theme-card[aria-pressed='true'] .tc-swatch { border-color: transparent; }
+  #themeGrid .theme-card[aria-pressed='true'] .tc-swatch { border-color: transparent; }
   .tc-swatch i { flex: 1; }
   .tc-name { font-size: 12.5px; font-weight: 600; }
   .tc-desc { font-size: 10.5px; line-height: 1.5; color: var(--ink-faint); }
@@ -880,7 +891,10 @@
     .export-body { display: block; }
     .export-body > div + div { margin-top: 14px; }
     .where { display: none; }
-    .opt-row { min-height: 64px; padding: 14px 16px; cursor: pointer; }
+    /* F2：#15 整行不可点（只开关本体可点）→ cursor:pointer 只留给导出面板那 3 行（F3 再迁）；
+     * 设置的 3 行已换 SwitchRow（.ui-switch），命中区由 kit.css 的 pointer:coarse 扩到 44×44。 */
+    .opt-row { min-height: 64px; padding: 14px 16px; }
+    #exportModal .opt-row { cursor: pointer; }
     .opt-row .t { font-size: 14.5px; }
     .opt-row .d { font-size: 12.5px; }
     .switch { width: 48px; height: 28px; }
@@ -892,7 +906,7 @@
     .set-section h3 { font-size: 12.5px; }
     .theme-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .theme-grid .theme-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
-    .theme-card { padding: 10px 11px 12px; }
+    #themeGrid .theme-card { padding: 10px 11px 12px; }
     .set-about { font-size: 13px; }
 
     /* —— toast / 状态条 —— */

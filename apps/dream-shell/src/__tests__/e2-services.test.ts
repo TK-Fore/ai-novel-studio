@@ -646,19 +646,35 @@ describe('persist · createPersist（读写都不抛）', () => {
 
 describe('persist · app.js 接线（静态断言）', () => {
   const code = blankComments(APP_JS);
+  // F2：主题键 / 字号键的读写搬进 ui/features/settings/ 的 .ts 桥（命令式岛，可用 blankComments
+  // 读文本）；workspace / originCollapsed / sidebarCollapsed 仍在 app.js。
+  const THEME_STORE = blankComments(readFileSync(new URL('../ui/features/settings/theme-store.ts', import.meta.url), 'utf8'));
+  const FONT_SIZE = blankComments(readFileSync(new URL('../ui/features/settings/font-size.ts', import.meta.url), 'utf8'));
+  const FEATURE_CODE = `${THEME_STORE}\n${FONT_SIZE}`;
 
   it('5 个 LS_* 常量全部改引 STORAGE_KEYS（不再有裸字符串键）', () => {
-    for (const k of ['theme', 'workspace', 'editorFontSize', 'originCollapsed', 'sidebarCollapsed'] as const) {
-      expect(code, `STORAGE_KEYS.${k}`).toContain(`STORAGE_KEYS.${k}`);
+    // 三处在 app.js（workspace / originCollapsed / sidebarCollapsed）
+    for (const k of ['workspace', 'originCollapsed', 'sidebarCollapsed'] as const) {
+      expect(code, `app.js → STORAGE_KEYS.${k}`).toContain(`STORAGE_KEYS.${k}`);
     }
+    // 两处随迁移到 settings feature（theme → theme-store.ts、editorFontSize → font-size.ts）
+    expect(THEME_STORE, 'theme-store → STORAGE_KEYS.theme').toContain('STORAGE_KEYS.theme');
+    expect(FONT_SIZE, 'font-size → STORAGE_KEYS.editorFontSize').toContain('STORAGE_KEYS.editorFontSize');
+    // 禁裸字符串键：app.js 与两个 feature 桥都不许出现（比迁移前覆盖更广）
     expect(code).not.toContain("'ai-novel-studio:");
+    expect(THEME_STORE).not.toContain("'ai-novel-studio:");
+    expect(FONT_SIZE).not.toContain("'ai-novel-studio:");
   });
 
   it('last-dark / last-light 走 lastThemeKey(mode)（旧的 last- 前缀拼接已删）', () => {
     expect(code).not.toContain("'ai-novel-studio:last-'");
-    expect(code).toContain('lastThemeKey(mode)');
-    // 两处：写（rememberThemePair）+ 读（lastOf）
-    expect((code.match(/lastThemeKey\(mode\)/g) ?? []).length).toBe(2);
+    expect(THEME_STORE).not.toContain("'ai-novel-studio:last-'");
+    // 挪到 theme-store.ts 之后：app.js 一处都不该再有（加严），feature 文本恰好 2 处
+    // —— 写（rememberThemePair）+ 读（lastOf）。
+    expect(code).not.toContain('lastThemeKey(mode)');
+    expect(THEME_STORE).toContain('lastThemeKey(mode)');
+    expect((THEME_STORE.match(/lastThemeKey\(mode\)/g) ?? []).length).toBe(2);
+    expect((FEATURE_CODE.match(/lastThemeKey\(mode\)/g) ?? []).length).toBe(2);
   });
 
   it('读到 / 写到的键值一个都没变（app.js 侧看到的仍是现网那 7 个）', () => {

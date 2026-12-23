@@ -59,10 +59,14 @@ import {
 } from '../ui/services/anchor.ts';
 import { createUndoStack, undoOnce } from '../ui/services/undo.ts';
 import { createViewport } from '../ui/services/viewport.ts';
-import { STORAGE_KEYS, lastThemeKey } from '../ui/services/persist.ts';
+import { STORAGE_KEYS } from '../ui/services/persist.ts';
 import { toast } from '../ui/features/feedback/toast-bridge.ts';
 import { mountFeedback } from '../ui/features/feedback/FeedbackIsland.tsx';
 import { createDialogHost } from '../ui/kit/dialog.ts';
+import { getTheme, initTheme, themeInfo, toggleTheme } from '../ui/features/settings/theme-store.ts';
+import { applyFs, currentFs, formatFs, initFs, setFsProse, cycleFsPreset } from '../ui/features/settings/font-size.ts';
+import { bindExportOpts, refreshExportOpts } from '../ui/features/settings/opts-bridge.ts';
+import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
 
 (function () {
   'use strict';
@@ -272,7 +276,6 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
       ]}
     ],
     activeId: 'd1',
-    theme: 'graphite',
     exportOpts: { indent: true, blank: true, skipEmpty: true },
     // 章节回收站：删除只是移入这里，可恢复；彻底删除 / 清空才真正丢弃
     trash: []
@@ -313,30 +316,18 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
    * 首屏主题由 index.html 内联脚本预置，避免先白后黑。
    * 不联网、不上传；清除浏览器站点数据即清空。 */
   // 键名唯一注册处：ui/services/persist.ts 的 STORAGE_KEYS（值就是现网这 7 个键，一个都没改）
-  var LS_THEME = STORAGE_KEYS.theme;
+  // 主题键（STORAGE_KEYS.theme）与字号键（editorFontSize）的读写都在 settings feature 里（F2）。
   var LS_WS = STORAGE_KEYS.workspace;
 
-  /* 主题目录：暗色 3 套 + 明色 2 套；全部颜色在 shell.css 里按 data-theme 定义 */
-  var THEME_LIST = [
-    { id: 'graphite', name: '石墨靛', mode: 'dark' },
-    { id: 'charcoal', name: '中性炭', mode: 'dark' },
-    { id: 'contrast', name: '高对比', mode: 'dark' },
-    { id: 'paper', name: '暖纸', mode: 'light' },
-    { id: 'day', name: '素白', mode: 'light' }
-  ];
-  function themeInfo(id) {
-    var alias = { dark: 'graphite', light: 'paper' };
-    id = alias[id] || id;
-    for (var i = 0; i < THEME_LIST.length; i++) if (THEME_LIST[i].id === id) return THEME_LIST[i];
-    return THEME_LIST[0];
-  }
+  /* 主题目录 / themeInfo / 明暗记忆：F2 已搬进 ui/features/settings/theme-store.ts
+   * （app.js 只 import；state.theme 镜像一并撤掉，当前主题由 store 持有）。 */
+
   // 桌面（Tauri）下 main.js 在启动本脚本前已取回 SQLite 工作区快照并挂到 window：
   // 有就优先用它（SQLite 为权威来源，不再用 localStorage 覆盖）；浏览器下仍走原有读取。
   var desktopBootReady = typeof window !== 'undefined' && window.__WORKSPACE_BOOTSTRAP_READY__ === true;
   var desktopBootWs = desktopBootReady && window.__WORKSPACE_BOOTSTRAP__ ? window.__WORKSPACE_BOOTSTRAP__ : null;
   try {
-    var savedTheme = localStorage.getItem(LS_THEME);
-    if (savedTheme) state.theme = themeInfo(savedTheme).id;
+    // 主题初值由 theme-store 的 initTheme() 从同一个键读回（F2）。
     var savedWs = desktopBootReady ? desktopBootWs : JSON.parse(localStorage.getItem(LS_WS) || 'null');
     if (savedWs && Object.prototype.toString.call(savedWs.docs) === '[object Array]' && savedWs.docs.length) {
       var okDocs = savedWs.docs.filter(function (d) {
@@ -378,7 +369,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
         lastSavedSnap = snap;
         localStorage.setItem(LS_WS, snap);
       }
-      localStorage.setItem(LS_THEME, state.theme);
+      // 主题键由 theme-store 在 setTheme 时立即落盘（F2），这里不用再写。
       // 桌面（Tauri）下额外异步写 SQLite（fire-and-forget，内部按 JSON 去重 + 失败在下次 tick 重试）；
       // 浏览器下为 no-op，行为完全不变。
       saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
@@ -404,8 +395,8 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
 
   /* ================= DOM 引用 ================= */
   var prose = $('#prose'), docTitle = $('#docTitle'), statsEl = $('#stats');
-  var sbDoc = $('#sbDoc'), sbAi = $('#sbAi'), sbExport = $('#sbExport'), sbTheme = $('#sbTheme'), sbModel = $('#sbModel');
-  var fsDec = $('#fsDec'), fsVal = $('#fsVal'), fsInc = $('#fsInc');
+  var sbDoc = $('#sbDoc'), sbAi = $('#sbAi'), sbExport = $('#sbExport'), sbModel = $('#sbModel');
+  // sbTheme / fsDec / fsVal / fsInc 四个节点 F2 归 React 岛（features/settings）—— app.js 不再取它们。
   var editorPane = $('#editorPane'), drawer = $('#drawer'), candList = $('#candList');
   var drawerTitle = $('#drawerTitle'), drawerContext = $('#drawerContext');
   var selToolbar = $('#selToolbar');
@@ -529,8 +520,8 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     sbAi.setAttribute('title', aiN ? ('AI 写入 ' + aiN + ' 段 / 共 ' + ps.length + ' 段，占 ' + pct + '% 字数') : '正文里还没有 AI 写入的内容');
     var o = state.exportOpts;
     sbExport.textContent = (exFormat === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段');
-    sbTheme.textContent = themeInfo(state.theme).name;
-    sbTheme.setAttribute('title', '切换主题（当前：' + themeInfo(state.theme).name + '）');
+    // sbTheme（状态条主题名）F2 已迁 React（features/settings SettingsIsland 的 SbThemeSlot）：
+    // 文案与提示都由 store 派生，这里不再写它（旧实现是 textContent + 动态提示属性两行）。
   }
   function updateModelIndicator() {
     if (!sbModel) return;
@@ -2584,9 +2575,12 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     return body + '\n';
   }
   function syncSwitches() {
-    $$('.switch[data-opt]').forEach(function (sw) {
+    // F2 收窄到 #exportModal：设置的 3 个开关已换 React 的 .ui-switch（aria-checked 由原语代管），
+    // 这里只管导出面板那 3 个手写 .switch（F3 才迁）。顺带刷新 React 侧对同一份 exportOpts 的快照。
+    $$('#exportModal .switch[data-opt]').forEach(function (sw) {
       sw.setAttribute('aria-checked', state.exportOpts[sw.getAttribute('data-opt')] ? 'true' : 'false');
     });
+    refreshExportOpts();
   }
   function renderExport() {
     var doc = activeDoc(); if (!doc) return;
@@ -2664,7 +2658,8 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     renderExport();
     updateStatusBar();
   });
-  $$('.switch[data-opt]').forEach(function (sw) {
+  // 导出面板的 3 个手写 .switch（F3 才迁）—— 收窄到 #exportModal（F2 后设置面板是 React 的 .ui-switch）。
+  $$('#exportModal .switch[data-opt]').forEach(function (sw) {
     sw.addEventListener('click', function () {
       var key = sw.getAttribute('data-opt');
       state.exportOpts[key] = !state.exportOpts[key];
@@ -2673,7 +2668,9 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
       if (!exportModal.hidden) renderExport();
     });
   });
-  $$('.opt-row').forEach(function (row) {
+  // 手机整行点按（#15「整行不可点」）：导出面板保留到 F3，收窄到 #exportModal；
+  // 设置的 3 行已换 SwitchRow（只开关本体可点，命中区由 kit.css 的 pointer:coarse 扩到 44×44）。
+  $$('#exportModal .opt-row').forEach(function (row) {
     row.addEventListener('click', function (e) {
       if (!isMobile() || e.target.closest('.switch')) return;
       var sw = row.querySelector('.switch[data-opt]');
@@ -2911,102 +2908,30 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
     }
   });
 
-  /* ================= 设置 / 主题 ================= */
-  function applyTheme() {
-    var info = themeInfo(state.theme);
-    state.theme = info.id;
-    document.documentElement.setAttribute('data-theme', info.id);
-    document.documentElement.style.colorScheme = info.mode;
-    var tb = $('#themeBtn');
-    tb.textContent = info.mode === 'dark' ? '☀' : '☾';
-    tb.setAttribute('title', '当前：' + info.name + ' · 点击切换到' + (info.mode === 'dark' ? '明色' : '暗色'));
-    tb.setAttribute('aria-label', '切换主题（当前：' + info.name + '）');
-    $$('#themeGrid button[data-theme-opt]').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.getAttribute('data-theme-opt') === info.id ? 'true' : 'false');
-    });
-    if (typeof updateStatusBar === 'function') updateStatusBar();
-  }
-  /* 记住明 / 暗各自最近用的一套，☀/☾ 一键在两组之间来回切 */
-  function rememberThemePair() {
-    try {
-      var mode = themeInfo(state.theme).mode;
-      localStorage.setItem(lastThemeKey(mode), state.theme);
-    } catch (e) {}
-  }
-  function lastOf(mode, fallback) {
-    try {
-      var v = localStorage.getItem(lastThemeKey(mode));
-      if (v && themeInfo(v).id === v) return v;
-    } catch (e) {}
-    return fallback;
-  }
-  function toggleTheme() {
-    rememberThemePair();
-    var mode = themeInfo(state.theme).mode;
-    state.theme = mode === 'dark' ? lastOf('light', 'paper') : lastOf('dark', 'graphite');
-    applyTheme();
-  }
-  $('#themeBtn').addEventListener('click', toggleTheme);
-  sbTheme.addEventListener('click', toggleTheme);
-  $('#themeGrid').addEventListener('click', function (e) {
-    var b = e.target.closest('button[data-theme-opt]');
-    if (!b) return;
-    rememberThemePair();
-    state.theme = b.getAttribute('data-theme-opt');
-    applyTheme();
+  /* ================= 设置 / 主题（F2 已搬进 ui/features/settings/） =================
+   * theme-store.ts：THEME_LIST / themeInfo / setTheme / toggleTheme / 明暗各自最近一套；
+   *   app.js 只留两件接线 —— 启动时 initTheme()（读回同名 localStorage 键 + 落 data-theme），
+   *   打开设置时不再需要「刷新主题 DOM」（React 订阅 store，自己就跟上了）。
+   * font-size.ts：FS 常量 / currentFs / applyFs / setFs / resetFs / cycleFsPreset；
+   *   三个按钮、设置里的主题卡与 3 个开关、5 个 tooltip 触发器都由 SettingsIsland 渲染。
+   * 节点挂载：index.html 的 #reactSettings（隐藏）+ 各 slot 占位（.rd-slot，display:contents）。 */
+  setFsProse(prose); // 字号没手动设过时从 #prose 的 computed font-size 读当前值
+  initTheme();       // 读回同名 localStorage 键 → 落 data-theme / colorScheme（再通知 React）
+  initFs();          // 读回字号键 → 写 --editor-fs（没有显式值就什么都不写，跟随 computed）
+  bindExportOpts(state.exportOpts, function () {
+    // 设置里拨开关（React）→ 走 app.js 的既有刷新链（状态条文案 / 导出预览）
+    syncSwitches();
+    updateStatusBar();
+    if (!exportModal.hidden) renderExport();
   });
+  mountSettings(document.getElementById('reactSettings'));
 
-  /* ================= 正文字号快捷调节（底部状态条 A− / A+，点数值恢复默认） ================= */
-  var LS_FS = STORAGE_KEYS.editorFontSize;
-  var FS_MIN = 12, FS_MAX = 28, FS_STEP = 0.5, FS_DEFAULT = 17.5;
-  var editorFs = null;
-  try {
-    var savedFs = parseFloat(localStorage.getItem(LS_FS));
-    if (isFinite(savedFs) && savedFs >= FS_MIN && savedFs <= FS_MAX) editorFs = Math.round(savedFs * 2) / 2;
-  } catch (e) {}
-  function formatFs(v) { return String(Math.round(v * 10) / 10); }
-  function currentFs() {
-    if (editorFs !== null) return editorFs;
-    var raw = parseFloat(getComputedStyle(prose).fontSize);
-    return isFinite(raw) ? Math.round(raw * 10) / 10 : FS_DEFAULT;
-  }
-  function applyFs() {
-    if (editorFs !== null) document.documentElement.style.setProperty('--editor-fs', formatFs(editorFs) + 'px');
-    else document.documentElement.style.removeProperty('--editor-fs');
-    var cur = currentFs();
-    if (fsVal) fsVal.textContent = formatFs(cur);
-    if (fsDec) fsDec.disabled = editorFs !== null && editorFs <= FS_MIN;
-    if (fsInc) fsInc.disabled = editorFs !== null && editorFs >= FS_MAX;
-  }
-  function setFs(v) {
-    editorFs = Math.min(FS_MAX, Math.max(FS_MIN, Math.round(v * 2) / 2));
-    try { localStorage.setItem(LS_FS, formatFs(editorFs)); } catch (e) {}
-    applyFs();
-  }
-  function resetFs() {
-    editorFs = null;
-    try { localStorage.removeItem(LS_FS); } catch (e) {}
-    applyFs();
-    toast('正文字号已恢复默认（' + formatFs(currentFs()) + '）');
-  }
-  function cycleFsPreset() {
-    var presets = [15, 16.5, 17.5, 19, 21, 23];
-    var cur = currentFs();
-    var next = presets[0];
-    for (var i = 0; i < presets.length; i++) { if (presets[i] > cur + 0.01) { next = presets[i]; break; } }
-    setFs(next);
-    toast('正文字号 ' + formatFs(currentFs()));
-  }
-  if (fsDec) fsDec.addEventListener('click', function () { setFs(currentFs() - FS_STEP); });
-  if (fsInc) fsInc.addEventListener('click', function () { setFs(currentFs() + FS_STEP); });
-  if (fsVal) fsVal.addEventListener('click', resetFs);
 
   function openSettings() {
     if (!settingsModal.hidden) return;
     settingsModal.hidden = false;
     syncBodyScrollLock();
     syncSwitches();
-    applyTheme();
     renderLogUi();
     pushLayer('settings', function () { closeSettings(true); });
     updateGhostPill();
@@ -3102,7 +3027,7 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
       items: [
         { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { openExport(); } },
         { label: '设置', sub: '主题与导出默认值', onPick: function () { openSettings(); } },
-        { label: '切换明暗', sub: '现在是' + themeInfo(state.theme).name + '，点一下换到' + (themeInfo(state.theme).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
+        { label: '切换明暗', sub: '现在是' + themeInfo(getTheme()).name + '，点一下换到' + (themeInfo(getTheme()).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
         { label: '字号 · ' + formatFs(currentFs()), sub: '点按切换正文字号（也可用底部 A− / A+）', onPick: function () { cycleFsPreset(); } },
         { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } }
       ]
@@ -3970,7 +3895,6 @@ import { createDialogHost } from '../ui/kit/dialog.ts';
   applyFs();
   updateModelIndicator();
   syncViewport();
-  applyTheme();
   renderDocList();
   renderEditor();
   renderTrashUi();

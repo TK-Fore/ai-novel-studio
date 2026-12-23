@@ -93,6 +93,7 @@
 
 /* ---- Switch（#14）：皮按现网 .switch 规格 38×22 ---- */
 .ui-switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
   width: 38px;
@@ -102,6 +103,15 @@
   border-radius: var(--r-pill);
   background: var(--line);
   cursor: pointer;
+}
+/* #14 命中区：触屏 ≥44×44（视觉皮仍是 38×22，上面 width/height 不动）——
+ * ::after 透明扩命中区，不靠整行兜底（#15「整行不可点」）。 */
+@media (pointer: coarse) {
+  .ui-switch::after {
+    content: '';
+    position: absolute;
+    inset: -11px -3px;
+  }
 }
 .ui-switch[data-checked] {
   background: var(--brand);

@@ -13,6 +13,8 @@ import { mergeClass } from './class-names';
 export interface SwitchRowProps {
   title: ReactNode;
   desc?: ReactNode;
+  /** 显式无障碍名（现网 markup 是 aria-label 的场合逐字照搬；不给则回落到 aria-labelledby → .t）。 */
+  ariaLabel?: string;
   checked?: boolean;
   defaultChecked?: boolean;
   onCheckedChange?: (checked: boolean) => void;
@@ -20,7 +22,16 @@ export interface SwitchRowProps {
   className?: string;
 }
 
-export function SwitchRow({ title, desc, checked, defaultChecked, onCheckedChange, disabled, className }: SwitchRowProps) {
+export function SwitchRow({
+  title,
+  desc,
+  ariaLabel,
+  checked,
+  defaultChecked,
+  onCheckedChange,
+  disabled,
+  className,
+}: SwitchRowProps) {
   const titleId = useId();
   return (
     <div className={mergeClass('opt-row', className)}>
@@ -35,7 +46,8 @@ export function SwitchRow({ title, desc, checked, defaultChecked, onCheckedChang
         defaultChecked={defaultChecked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}
-        aria-labelledby={titleId}
+        aria-label={ariaLabel}
+        aria-labelledby={ariaLabel ? undefined : titleId}
       >
         <Switch.Thumb />
       </Switch.Root>

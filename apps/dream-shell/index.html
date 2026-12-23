@@ -51,7 +51,8 @@
     <button type="button" class="top-btn" id="btnExport">导出 <kbd>⌘E</kbd></button>
     <button type="button" class="top-btn export-m" id="btnExportM">导出</button>
     <button type="button" class="dream-entry" id="btnDream"><span class="star">✦</span> 梦境 <kbd>⌘⇧D</kbd></button>
-    <button type="button" class="icon-btn" id="themeBtn" aria-label="切换主题" title="切换主题">☀</button>
+    <!-- F2：主题按钮由 React 岛（#reactSettings）portal 进来；.rd-slot 是 display:contents 占位 -->
+    <span class="rd-slot" id="slotThemeBtn"></span>
     <button type="button" class="icon-btn" id="settingsBtn" aria-label="设置" aria-haspopup="dialog">⚙</button>
   </div>
   <button type="button" class="icon-btn m-only" id="mDreamBtn" aria-label="进入梦境">✦</button>
@@ -237,12 +238,13 @@
     <span class="sb-item sb-ai" id="sbAi">✦ 暂无 AI 写入</span>
     <button type="button" class="sb-item sb-model" id="sbModel" title="当前模型（点击打开设置）">离线模板</button>
     <span class="sb-fs" role="group" aria-label="正文字号">
-      <button type="button" class="sb-item sb-fs-btn" id="fsDec" aria-label="减小正文字号" title="减小字号">A−</button>
-      <button type="button" class="sb-item sb-fs-val" id="fsVal" aria-label="恢复默认字号" title="点击恢复默认字号">17.5</button>
-      <button type="button" class="sb-item sb-fs-btn" id="fsInc" aria-label="增大正文字号" title="增大字号">A+</button>
+      <!-- F2：字号的三个控件由 React 岛 portal 进来（.rd-slot 是 display:contents 占位） -->
+      <span class="rd-slot" id="slotFsDec"></span>
+      <span class="rd-slot" id="slotFsVal"></span>
+      <span class="rd-slot" id="slotFsInc"></span>
     </span>
     <button type="button" class="sb-item" id="sbExport" title="导出格式与排版设置（⌘E）">TXT · 缩进 · 空行</button>
-    <button type="button" class="sb-item" id="sbTheme" title="切换主题">石墨靛</button>
+    <span class="rd-slot" id="slotSbTheme"></span>
     <span class="sb-item sb-proto" title="v0.1 初版">v0.1</span>
   </div>
 </footer>
@@ -453,59 +455,13 @@
       </section>
       <section class="set-section">
         <h3>主题</h3>
-        <div class="theme-grid" id="themeGrid" role="group" aria-label="主题">
-          <button type="button" class="theme-card" data-theme-opt="graphite" aria-pressed="true">
-            <span class="tc-swatch" aria-hidden="true"><i style="background:#0d1016"></i><i style="background:#202733"></i><i style="background:#f1f0eb"></i></span>
-            <span class="tc-name">石墨靛</span>
-            <span class="tc-desc">暗色 · 冷调深蓝</span>
-          </button>
-          <button type="button" class="theme-card" data-theme-opt="charcoal" aria-pressed="false">
-            <span class="tc-swatch" aria-hidden="true"><i style="background:#131314"></i><i style="background:#232325"></i><i style="background:#f0f0ee"></i></span>
-            <span class="tc-name">中性炭</span>
-            <span class="tc-desc">暗色 · 零色温</span>
-          </button>
-          <button type="button" class="theme-card" data-theme-opt="contrast" aria-pressed="false">
-            <span class="tc-swatch" aria-hidden="true"><i style="background:#000000"></i><i style="background:#1c1c22"></i><i style="background:#ffffff"></i></span>
-            <span class="tc-name">高对比</span>
-            <span class="tc-desc">暗色 · 强对比</span>
-          </button>
-          <button type="button" class="theme-card" data-theme-opt="paper" aria-pressed="false">
-            <span class="tc-swatch" aria-hidden="true"><i style="background:#f4f2ec"></i><i style="background:#fffefb"></i><i style="background:#23211d"></i></span>
-            <span class="tc-name">暖纸</span>
-            <span class="tc-desc">明色 · 暖米纸</span>
-          </button>
-          <button type="button" class="theme-card" data-theme-opt="day" aria-pressed="false">
-            <span class="tc-swatch" aria-hidden="true"><i style="background:#f1f3f5"></i><i style="background:#ffffff"></i><i style="background:#1a1e24"></i></span>
-            <span class="tc-name">素白</span>
-            <span class="tc-desc">明色 · 冷白</span>
-          </button>
-        </div>
+        <!-- F2：主题卡由 React 岛（ToggleGroup）portal 进来；.rd-slot 是 display:contents 占位 -->
+        <span class="rd-slot" id="slotThemeGrid"></span>
       </section>
       <section class="set-section">
         <h3>导出排版</h3>
-        <div class="opts">
-          <div class="opt-row">
-            <div>
-              <div class="t">首行缩进 2 字符</div>
-              <div class="d">导出时每段开头直接写入两个全角空格；连按 Enter 留下的空段（没有字的段）导出时忽略</div>
-            </div>
-            <button type="button" class="switch" data-opt="indent" role="switch" aria-checked="true" aria-label="首行缩进 2 字符"><span></span></button>
-          </div>
-          <div class="opt-row">
-            <div>
-              <div class="t">段与段之间空一行</div>
-              <div class="d">导出文本里两段之间多留一个空行</div>
-            </div>
-            <button type="button" class="switch" data-opt="blank" role="switch" aria-checked="true" aria-label="段与段之间空一行"><span></span></button>
-          </div>
-          <div class="opt-row">
-            <div>
-              <div class="t">忽略空段</div>
-              <div class="d">连按 Enter 留下的空段导出时跳过；关掉则写成空行</div>
-            </div>
-            <button type="button" class="switch" data-opt="skipEmpty" role="switch" aria-checked="true" aria-label="忽略空段"><span></span></button>
-          </div>
-        </div>
+        <!-- F2：设置的 3 个导出排版开关由 React 岛（SwitchRow ×3，.ui-switch）portal 进来 -->
+        <div class="opts"><span class="rd-slot" id="slotSettingsOpts"></span></div>
       </section>
       <section class="set-section">
         <div class="ms-sec-head">
@@ -576,6 +532,8 @@
 <div class="toast" id="toast" hidden role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
 <!-- F1 全局反馈层挂载点：toast 的 React 岛（kit/react）；app.js 启动时 mountFeedback 一次 -->
 <div id="reactToast"></div>
+<!-- F2 设置/主题/正文字号挂载点（单 root 多 portal；隐藏挂载点，节点都 portal 到原 .rd-slot 位置） -->
+<div id="reactSettings" hidden></div>
 <!-- 续写就绪播报（读屏专用；只在 ghost ready 时写一句，见 app.js announceGhost） -->
 <span id="ghostLive" class="sr-only" role="status" aria-live="polite"></span>
 
