@@ -71,10 +71,12 @@ jobs:
         continue-on-error: true
         run: npm audit --omit=dev
 
-  rust-tests:
-    name: rust-tests (macOS)
-    # keyring 只启用了 apple-native / windows-native 特性（Linux 无默认凭据后端），固定 macOS runner。
-    runs-on: macos-latest
+  db-tests:
+    name: db-tests (electron)
+    # E5 切壳后 src-tauri 已删除，Rust 测试 job 由 Electron 主进程测试替代。
+    # better-sqlite3 自带 prebuilds（含 linux-x64），CI 无需 node-gyp 编译工具链；
+    # safeStorage / 系统钥匙串相关逻辑在测试中用替身，不触碰真实凭据。
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       DEEPSEEK_API_KEY: ""
@@ -82,17 +84,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          # apps/dream-shell/src-tauri 是独立 crate（非 cargo workspace）；target 目录相对该路径。
-          workspaces: apps/dream-shell/src-tauri -> target
+          node-version: 22
+          cache: npm
 
-      # 首次运行需联网拉取 crates（不要加 --offline）。
-      # E5 会删掉 src-tauri/：届时整个 job 自动变绿跳过，不再需要一个「把 job 删掉」的同步动作。
-      - name: Cargo test (src-tauri)
-        if: hashFiles('apps/dream-shell/src-tauri/Cargo.toml') != ''
-        run: cargo test --manifest-path apps/dream-shell/src-tauri/Cargo.toml
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Vitest (electron main-process tests)
+        run: npx vitest run electron --reporter=default

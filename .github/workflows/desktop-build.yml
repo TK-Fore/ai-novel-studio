@@ -1,9 +1,11 @@
 name: Desktop Build
 
-# 桌面端（Tauri 2 / macOS）未签名测试构建（分支 push 触发）。
-# 产出：.app（zip）+ 可选 .dmg + SHA256SUMS，经 artifact 供内部测试下载；不做发布。
-# 正式签名发布走 release.yml（tag v* 触发，自签名证书 + updater 产物 + GitHub Release）。
-# 注：自签名证书（scripts/macos-signing-cert.sh 生成）不需要 Apple Developer 账号；Apple 公证仍暂缓。
+# 桌面端（Electron）未签名测试构建（分支 push / 手动触发）：三平台矩阵产出安装包。
+# 产出：macOS .dmg/.zip、Windows .exe（NSIS）、Linux .AppImage，经 artifact 供内部测试下载；不做发布。
+# 正式发布走 release.yml（tag v* 触发，electron-builder 打包 + latest.json + GitHub Release）。
+#
+# 安全规范：所有第三方 action 均 pin 到 40 位 commit SHA，禁止 @vN 浮动引用。
+# 不引用任何 secrets；显式清空 DEEPSEEK_API_KEY，防止构建期被注入前端 bundle。
 
 on:
   workflow_dispatch:
@@ -11,42 +13,49 @@ on:
     branches: [main]
     paths:
       - "apps/dream-shell/**"
+      - "electron/**"
       - "packages/**"
       - "package.json"
       - "package-lock.json"
       - "tsconfig.json"
       - "tsconfig.base.json"
+      - "electron-builder.config.cjs"
+      - "scripts/build-electron.mjs"
       - ".github/workflows/desktop-build.yml"
     tags:
       - "v*"
 
-# 与 ci.yml 一致：不引用任何 secrets；显式清空 DEEPSEEK_API_KEY，防止构建期被注入前端 bundle。
 permissions:
   contents: read
 
 env:
   DEEPSEEK_API_KEY: ""
+  # electron 二进制下载走镜像（CI 网络抖动时更稳）。
+  ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
 
-# 同一 ref 的桌面构建只保留最新一次（取消在途旧构建）。
+# 同一 ref + 同一平台的桌面构建只保留最新一次（取消在途旧构建）。
 concurrency:
-  group: desktop-build-${{ github.ref }}
+  group: desktop-build-${{ github.ref }}-${{ matrix.os }}
   cancel-in-progress: true
 
 jobs:
-  build-macos:
-    name: macOS desktop build (unsigned)
-    runs-on: macos-latest
+  build:
+    name: desktop build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            artifact: linux
+          - os: windows-latest
+            artifact: windows
+          - os: macos-latest
+            artifact: macos
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Record runner architecture
-        id: arch
-        run: |
-          ARCH="$(uname -m)"
-          echo "arch=${ARCH}" >> "$GITHUB_OUTPUT"
-          echo "Runner: $(sw_vers -productName) $(sw_vers -productVersion) / ${ARCH}"
 
       - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -54,104 +63,56 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: Install Rust (stable)
-        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          # apps/dream-shell/src-tauri 是独立 crate（非 cargo workspace）；target 目录相对该路径。
-          workspaces: apps/dream-shell/src-tauri -> target
-          key: ${{ runner.os }}-${{ steps.arch.outputs.arch }}
-
       - name: Install dependencies
         run: npm ci
 
-      # ---- 主路径：.app 必成功 ----
-      # 主配置 bundle.createUpdaterArtifacts=true 且 updater 配了 pubkey，Tauri 会在任何 build 结尾
-      # 生成 updater 产物并要求 TAURI_SIGNING_PRIVATE_KEY——本工作流是 unsigned 快照构建，没有该私钥，
-      # 所以用 --config 临时关掉 updater 产物；正式的签名+updater 产物由 release.yml（tag 触发）产出。
-      - name: Build app bundle (.app, unsigned)
-        run: npm run build:app -- --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      # 渲染层产物（apps/dream-shell/dist）是 electron-builder files 的一部分，必须先构建。
+      - name: Build renderer (Vite)
+        run: npm run build:dream
 
-      # 必须在 DMG 步骤之前归档 .app：`--bundles dmg` 打包完成后会清理 bundle/macos 下的 .app。
-      - name: Archive .app bundle
-        run: |
-          set -euo pipefail
-          ARCH="${{ steps.arch.outputs.arch }}"
-          OUT="$GITHUB_WORKSPACE/artifacts"
-          mkdir -p "$OUT"
-
-          shopt -s nullglob
-          apps=(apps/dream-shell/src-tauri/target/release/bundle/macos/*.app)
-          if [ ${#apps[@]} -eq 0 ]; then
-            echo "::error::未找到 .app 产物（tauri build --bundles app 未产出 bundle）"
-            exit 1
-          fi
-          APP_PATH="${apps[0]}"
-          echo "APP_PATH=${APP_PATH}"
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.app.zip"
-          ls -lh "$OUT"
-
-      # ---- 可选：DMG。macOS CI 无 Finder 自动化权限时 dmg 制作可能失败，不阻断主产物 ----
-      - name: Build DMG (best-effort, Finder automation may be unavailable on CI)
-        id: dmg
-        continue-on-error: true
-        run: npm run build:app -- --bundles dmg --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Build main / preload (esbuild -> electron/dist/*.cjs)
+        run: npm run build:electron
 
       # 上传前扫描构建产物与跟踪文件（scripts/scan-secrets.mjs，与 ci.yml 同命令）；命中即失败。
       - name: Run secret scan on build artifacts
         run: node scripts/scan-secrets.mjs
 
-      - name: Collect artifacts
-        id: collect
+      # 未签名测试构建：--publish never，不碰任何发布凭据；不配置任何签名材料。
+      - name: Package (electron-builder, no publish)
+        run: npx electron-builder --config electron-builder.config.cjs --publish never
+
+      - name: Generate SHA256SUMS
+        shell: bash
         run: |
           set -euo pipefail
-          ARCH="${{ steps.arch.outputs.arch }}"
-          OUT="$GITHUB_WORKSPACE/artifacts"
-
-          # .app 已由「Archive .app bundle」步骤在 DMG 构建前归档（DMG 构建会清理 .app）；此处只断言 zip 存在。
-          ZIP="$OUT/ai-novel-studio-macos-${ARCH}-unsigned.app.zip"
-          if [ ! -f "$ZIP" ]; then
-            echo "::error::未找到已归档的 .app zip：${ZIP}（Archive .app bundle 步骤未产出）"
-            exit 1
-          fi
-
-          dmg_found=0
-          shopt -s nullglob
-          dmgs=(apps/dream-shell/src-tauri/target/release/bundle/dmg/*.dmg)
-          if [ ${#dmgs[@]} -gt 0 ]; then
-            cp "${dmgs[0]}" "$OUT/ai-novel-studio-macos-${ARCH}-unsigned.dmg"
-            dmg_found=1
-            echo "DMG_PATH=${dmgs[0]}"
+          cd dist-electron
+          ls -lh
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum -- ./* > SHA256SUMS.txt
           else
-            echo "::warning::未生成 DMG（dmg 步骤可能失败/跳过）；仍上传 .app 压缩包"
+            shasum -a 256 ./* > SHA256SUMS.txt
           fi
-          echo "dmg_found=${dmg_found}" >> "$GITHUB_OUTPUT"
+          cat SHA256SUMS.txt
 
-          (cd "$OUT" && shasum -a 256 ./ai-novel-studio-macos-* > SHA256SUMS.txt)
-          ls -lh "$OUT"
-          cat "$OUT/SHA256SUMS.txt"
-
-      - name: Upload macOS artifacts
+      - name: Upload artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ai-novel-studio-macos-${{ steps.arch.outputs.arch }}
-          path: artifacts/
+          name: ai-novel-studio-${{ matrix.artifact }}
+          path: dist-electron/
           if-no-files-found: error
           retention-days: 14
 
       - name: Write job summary
         if: always()
+        shell: bash
         run: |
           {
-            echo "## AI 小说工坊 · macOS 桌面端构建（未签名测试产物）"
+            echo "## AI 小说工坊 · 桌面端构建（${{ matrix.artifact }}，未签名测试产物）"
             echo ""
-            echo "- 运行器架构：\`${{ steps.arch.outputs.arch || 'unknown' }}\`（artifact 名带实际架构）"
-            echo "- 产物 artifact：\`ai-novel-studio-macos-${{ steps.arch.outputs.arch || 'unknown' }}\`（保留 14 天）"
-            echo "- DMG：\`${{ steps.collect.outputs.dmg_found == '1' && '已生成' || '未生成（可选项，见 dmg 步骤日志）' }}\`"
+            echo "- 产物 artifact：\`ai-novel-studio-${{ matrix.artifact }}\`（保留 14 天）"
+            echo "- 构建命令：\`electron-builder --config electron-builder.config.cjs --publish never\`"
             echo ""
-            echo "**未签名 / 未公证**：仅供内部测试，不对外分发。首次打开：在「访达」里右键 → 打开；"
-            echo "或解除隔离：\`xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'\`。"
-            echo "校验：artifact 内 \`SHA256SUMS.txt\`。"
+            echo "**未签名 / 未公证**：仅供内部测试，不对外分发。macOS 首次打开需右键 → 打开，"
+            echo "或 \`xattr -dr com.apple.quarantine '/Applications/AI 小说工坊.app'\`；"
+            echo "校验见 artifact 内 \`SHA256SUMS.txt\`。"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,20 +1,21 @@
 /**
- * 自动更新（tauri-plugin-updater）——把「检查更新」从占位提示变成真实流程。
+ * 自动更新（Electron 主进程 updater）——把「检查更新」从占位提示变成真实流程。
  *
- * 数据流：前端 `check()` → Rust updater 拉 `latest.json`（endpoints 见 tauri.conf.json）
- * → 比较版本 → 返回可用更新（含 release notes）→ `downloadAndInstall(cb)` 下载并校验
- * minisign 签名（Rust 侧强制，信任根）→ 安装 → `relaunch()` 重启。
+ * 数据流：前端 `check()` → `window.novel.updater.check()` → 主进程拉 `latest.json`
+ * （见 electron/updater.ts）→ 比较版本 → 返回可用更新（version / notes / 下载页 url / sha256）
+ * → 用户点「立即更新」→ `downloadAndInstall(cb)` 触发 `window.novel.updater.openDownload()`
+ * （主进程 `shell.openExternal` 打开 Releases 下载页，手动安装）。
  *
  * 设计要点：
- * - 本模块不直接 import `@tauri-apps/*`：全部用动态 import，浏览器（无 Tauri 运行时）下
- *   一个字节都不会加载，状态直接进 `unsupported`，调用方据此提示「网页版不支持自动更新」。
+ * - 本模块不直接 import `window.novel`：全部经 `UpdaterDeps` 注入，浏览器（无 Electron 运行时）
+ *   下状态直接进 `unsupported`，调用方据此提示「网页版不支持自动更新」。
  * - 状态机是纯数据（`UpdateState`）+ 纯渲染视图（`describeState`），可在 node/vitest 下完整单测；
- *   网络 / 插件调用通过 `UpdaterDeps` 注入。
- * - 死代理自保：`check()` 与下载都带超时（默认 15s / 10 分钟），任何失败都落进 `error` 状态，
+ *   网络 / 主进程调用通过 `UpdaterDeps` 注入。
+ * - 死代理自保：`check()` 带超时（默认 15s），任何失败都落进 `error` 状态，
  *   由 UI 显示「检查失败，点此重试」——绝不卡在「检查中…」。
  */
 
-import { isTauriRuntime } from '../data/tauri-env.js';
+import { getNovelBridge, isElectronRuntime } from '../data/runtime-env.js';
 
 /** 构建期注入的版本号（vite define `__APP_VERSION__`，来自 apps/dream-shell/package.json）。 */
 declare const __APP_VERSION__: string;
@@ -24,7 +25,7 @@ export const CHECK_TIMEOUT_MS = 15_000;
 /** 下载更新的超时（毫秒）：包体较大，给足时间。 */
 export const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 
-/** 单次下载事件的形状（与 @tauri-apps/plugin-updater 的 DownloadEvent 对齐）。 */
+/** 单次下载事件的形状（与旧 updater 插件的 DownloadEvent 对齐，保留供状态机消费）。 */
 export interface DownloadEventLike {
   event: 'Started' | 'Progress' | 'Finished';
   data?: { contentLength?: number; chunkLength?: number };
@@ -188,7 +189,7 @@ export function describeState(state: UpdateState): UpdateView {
           ['当前版本', current],
           ['最新版本', 'v' + state.version],
           SOURCE_ROW,
-          ['安装方式', '下载后校验签名（minisign）并重启应用'],
+          ['安装方式', '打开下载页，手动安装新版本'],
         ],
         primaryLabel: '立即更新',
         primaryAction: 'install',
@@ -235,12 +236,12 @@ export function describeState(state: UpdateState): UpdateView {
       return {
         ...base,
         statusText: '已更新',
-        statusTitle: `已更新到 v${state.version}，正在重启应用`,
-        desc: `已更新到 v${state.version}，正在重启应用…若窗口没有自动重开，请手动启动一次。`,
+        statusTitle: `已更新到 v${state.version}，请重启应用完成更新`,
+        desc: `已更新到 v${state.version}，请重启应用完成安装…若窗口没有自动重开，请手动启动一次。`,
         meta: [
           ['当前版本', current],
           ['最新版本', 'v' + state.version],
-          ['状态', '已安装，等待重启'],
+          ['状态', '已安装，重启后生效'],
         ],
         primaryLabel: '好',
         primaryAction: 'close',
@@ -269,15 +270,15 @@ export function describeState(state: UpdateState): UpdateView {
   }
 }
 
-/* ================= 依赖（默认走 Tauri 插件，测试可注入） ================= */
+/* ================= 依赖（默认走 Electron 主进程 updater，测试可注入） ================= */
 
 export interface UpdaterDeps {
   isDesktop(): boolean;
-  /** 取应用版本（桌面端来自 Tauri，浏览器回落构建期版本）。 */
+  /** 取应用版本（桌面端来自主进程，浏览器回落构建期版本）。 */
   getVersion(): Promise<string>;
   /** 检查更新；无更新返回 null。 */
   check(options: { timeout: number }): Promise<UpdateHandleLike | null>;
-  /** 重启应用（安装完成后）。 */
+  /** 重启应用（安装完成后；Electron 版改走下载页，此钩子为空操作）。 */
   relaunch(): Promise<void>;
 }
 
@@ -287,21 +288,49 @@ function errorMessage(err: unknown): string {
   return text.length > 300 ? text.slice(0, 300) + '…' : text;
 }
 
+/** 主进程 `updater.check()` 的返回（见 electron/updater.ts 的 UpdateInfo）。 */
+interface MainUpdateInfo {
+  version: string;
+  notes: string;
+  url: string;
+  sha256: string;
+}
+
 export const defaultDeps: UpdaterDeps = {
-  isDesktop: () => isTauriRuntime(),
+  isDesktop: () => isElectronRuntime(),
   async getVersion() {
-    if (!isTauriRuntime()) return buildVersion();
-    const { getVersion } = await import('@tauri-apps/api/app');
-    return getVersion();
+    if (!isElectronRuntime()) return buildVersion();
+    const bridge = getNovelBridge();
+    if (!bridge) return buildVersion();
+    try {
+      const v = await bridge.app.version();
+      return typeof v === 'string' && v.trim() ? v.trim() : buildVersion();
+    } catch {
+      return buildVersion();
+    }
   },
-  async check(options) {
-    const { check } = await import('@tauri-apps/plugin-updater');
-    const update = (await check(options)) as UpdateHandleLike | null;
-    return update ?? null;
+  async check() {
+    const bridge = getNovelBridge();
+    if (!bridge) return null;
+    const info = (await bridge.updater.check()) as MainUpdateInfo | null;
+    if (!info || typeof info.version !== 'string' || !info.version) return null;
+    // 把主进程返回的更新信息包成渲染层状态机认识的句柄：
+    // 「下载安装」= 主进程 shell.openExternal 打开 Releases 下载页（手动安装）。
+    const handle: UpdateHandleLike = {
+      version: info.version,
+      body: info.notes ?? '',
+      async downloadAndInstall(onEvent) {
+        onEvent?.({ event: 'Finished' });
+        await bridge.updater.openDownload();
+      },
+      async close() {
+        /* 主进程侧无句柄需要释放 */
+      },
+    };
+    return handle;
   },
   async relaunch() {
-    const { relaunch } = await import('@tauri-apps/plugin-process');
-    await relaunch();
+    // 新版本由用户在下载页手动安装：无需也不做进程重启。
   },
 };
 
@@ -376,7 +405,7 @@ export function createUpdater(options: UpdaterOptions = {}): Updater {
 
     async check() {
       if (busy) return state;
-      // 浏览器（无 Tauri 运行时）：不进入「检查中」，直接停在 unsupported。
+      // 浏览器（无 Electron 运行时）：不进入「检查中」，直接停在 unsupported。
       if (!deps.isDesktop()) {
         await this.init();
         return state;

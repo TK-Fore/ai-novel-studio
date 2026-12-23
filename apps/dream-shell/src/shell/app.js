@@ -15,7 +15,7 @@ import {
   formatLogTime,
 } from './error-log.ts';
 import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
-import { createWorkspaceStore } from '../data/tauri-store.ts';
+import { createWorkspaceStore } from '../data/electron-store.ts';
 import { createIdSeq, healDocumentIds } from './id-seq.ts';
 import { createUpdater, describeState } from './app-updater.ts';
 import {

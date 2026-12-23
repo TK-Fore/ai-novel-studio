@@ -12,10 +12,10 @@
  * - 不伪造 pointer/hover 媒体特性：iframe 里的 `(pointer: coarse)` / `(hover: none)` 仍按桌面算，
  *   仅把 --tap 设成 44px 近似触摸目标尺寸。要验证真正的触摸/悬停行为，用真机（dev:dream:lan）
  *   或 Chrome DevTools 设备模式；本工具只为快速打磨布局与交互流。
- * - Tauri 桌面窗口（dev:app）不挂这个条：窗口有 minWidth 980，手机视口没意义。
+ * - 桌面窗口（dev:electron）不挂这个条：窗口有 minWidth 980，手机视口没意义。
  */
 
-import { isTauriRuntime } from '../data/tauri-env.js';
+import { isElectronRuntime } from '../data/runtime-env.js';
 
 export type DeviceId = 'pc' | 'phone' | 'tablet';
 
@@ -302,7 +302,7 @@ function mountHost(device: DeviceId): void {
 
 /**
  * 入口：在 main.js 的 boot() 最前面调用。返回 'host' 时调用方应直接 return（不启动应用本体）。
- * 非 DEV / Tauri / iframe 内一律 'plain'（应用照常启动，无任何开发 UI）。
+ * 非 DEV / 桌面窗口 / iframe 内一律 'plain'（应用照常启动，无任何开发 UI）。
  */
 export function initDevPreview(): PreviewRole {
   const session = safeSession();
@@ -310,7 +310,7 @@ export function initDevPreview(): PreviewRole {
   const role = resolvePreviewRole({
     dev: Boolean(import.meta.env.DEV),
     inIframe: isInIframe(),
-    tauri: isTauriRuntime(),
+    tauri: isElectronRuntime(),
     device,
   });
   if (role === 'plain') return role;

@@ -8,12 +8,12 @@
  *
  * 实现：
  * - MemoryVault：会话内存（浏览器 / 无系统钥匙串时），刷新页面即清空；
- * - KeyringVault（keyring-vault.ts）：桌面端系统钥匙串（macOS Keychain / Windows Credential Manager），
+ * - KeyringVault（keyring-vault.ts）：Electron 桌面端系统钥匙串（safeStorage 加密落盘），
  *   跨重启保留，可在设置里清除或于系统钥匙串中手动删除。
  * 由 createSecretVault() 按运行时选择；调用方只依赖 SecretVaultPort。
  */
 
-import { isTauriRuntime } from './tauri-env.js';
+import { isElectronRuntime } from './runtime-env.js';
 import { KeyringVault } from './keyring-vault.js';
 
 export interface SecretVaultPort {
@@ -25,11 +25,11 @@ export interface SecretVaultPort {
 
 /** 当前运行时是否使用持久化保险箱（桌面端 → 系统钥匙串；浏览器 → 会话内存）。 */
 export function isPersistentVault(): boolean {
-  return isTauriRuntime();
+  return isElectronRuntime();
 }
 
 /**
- * 按运行时选择实现：Tauri 桌面端 → KeyringVault（系统钥匙串）；
+ * 按运行时选择实现：Electron 桌面端 → KeyringVault（系统钥匙串 / safeStorage）；
  * 浏览器 / 静态网页 → MemoryVault（会话内存，行为与 v0.1 一致）。
  */
 export function createSecretVault(): SecretVaultPort {
