@@ -6,6 +6,11 @@
  *    适合断言「某个标识符有没有出现」，但不适合断言 `pushLayer('cand'` 这种带字符串字面量的写法；
  *  - 直接读原文又会被注释骗过（我在注释里写过 `layerStack.closeTop()` 的说明）。
  *
+ * ⚠ 适用范围（E6 裁定 A）：本工具**只用于非 JSX 文件**（app.js 引导、services、registry 等
+ * 命令式岛）。JS 词法启发式对 JSX 标签/文本区不成立（闭合标签 `</p>`、撇号、URL 都会带偏，
+ * 见 jsx-lexer.test.ts 的 characterization fixture）；.tsx 组件的断言一律走 jsdom 行为断言。
+ * check-arch 侧的 JSX 漏检已由 scripts/check-arch.mjs 的 blankJsx（TS AST 等长剥 JSX）解决。
+ *
  * 所以这里补一个 `blankComments()`：**只**把注释换成空格，字符串与正则原样保留。
  * 实现与 `stripCode()` 同构（含正则/除号的启发式），只是「字符串 / 正则」分支改成原样输出 ——
  * 否则像 `v.replace(/^[「『"'【]+/, '')` 这种含引号的正则会把后面的代码吃成字符串

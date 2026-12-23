@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * check-arch.mjs — 架构边界门禁（纯 Node、零依赖、毫秒级）
+ * check-arch.mjs — 架构边界门禁（纯 Node、毫秒级；唯一依赖 typescript —— 仅供 blankJsx 用官方 parser 定 JSX 边界）
  *
  * 两条红线（总纲 §4「分层与依赖方向」/ 汇编 §6 门禁表）：
  *   A. `packages/usecase/src/**`  —— 用例层零 DOM、零 Node 专有 API
@@ -21,9 +21,15 @@
  *        - `fs` / `path` 只在**模块说明符**里判（`/^node:/` 全部内置 + `fs` / `path` 前缀），
  *          另加一层兜底：`path.join(...)`、`fs.readFile(...)` 这类**成员调用**。
  *   3) **可证伪**：核心是纯函数 `check(files, rules)`，CLI 只是一层壳；
- *      `--selftest` 用 6 条内联 fixture 验证「该红的红、该绿的绿」。
+ *      `--selftest` 用内联 fixture（含 JSX 场景）验证「该红的红、该绿的绿」。
  *   4) **容忍目录尚不存在**：`apps/dream-shell/src/ui/` 在 E1 之前不存在 → 跳过，不报错；
  *      但「一个文件都没扫到」是异常（多半是路径写错）→ exit 1。
+ *   5) **JSX 预处理（E6 裁定 G）**：`.tsx` 先经 `blankJsx` 把 JSX 标签/文本区等长替空格
+ *      （`{}` 表达式容器内的代码保留并递归），再交给 stripCode。stripCode 的启发式只对
+ *      纯 JS 成立：不剥 JSX 时，闭合标签 `</p>`、自闭合 `}/>` 的 `/` 会被误判正则开头、
+ *      JSX 文本的撇号/URL 会被误判字符串/行注释 → **真实违规被吞（假绿，实测 5 类全漏）**。
+ *      ⚠ ScriptKind 必须按扩展名选：对 `.ts` 也用 TSX 会把 `<T>(…)=>` 泛型箭头当 JSX 剥掉
+ *      （persist.ts:82 踩过）。非 .tsx 一律恒等返回，保证对现有受检文件零回归。
  *
  * 退出码：有违规 → 1；零文件可扫 → 1；其余 → 0。
  */
@@ -31,6 +37,7 @@
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, resolve, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 
 const SELF = resolve(fileURLToPath(import.meta.url));
 /** 仓库根（脚本在 `<root>/scripts/` 下）。导出给自测用 —— 免得测试文件为了算路径去 import node:url。 */
@@ -106,6 +113,71 @@ export const ARCH_RULES = [
     importPatterns: [],
   },
 ];
+
+/* ================= JSX 预处理：TS AST 等长剥 JSX（E6 裁定 G） ================= */
+
+/**
+ * 把 `.tsx` 里的 **JSX 开/闭标签 + JsxText 文本区**按 offset 等长替空格（保留换行），
+ * `{}` 表达式容器内的代码**原样保留并递归**（容器里本来就是 JS，违规照样要抓）。
+ * 之后交给 stripCode —— 它的启发式输入域回到「纯 JS」，一字不用改。
+ *
+ * 为什么不是「完整词法器」：JSX 边界由 **TS 官方 parser** 给出（仓内 typescript，零新增依赖），
+ * 这里只做「按 AST 区间打空格」一件事。不 transpile —— transpile 会摇掉未使用的 import、
+ * 注入 react/jsx-runtime，破坏 scanImportSpecifiers 的说明符保真与 offset 对应。
+ *
+ * ⚠ **ScriptKind 必须按扩展名选**（isTsx 由调用方按 path 判）：对 `.ts` 用 TSX 会把
+ * `<T>(key: string): T | null =>` 泛型箭头当 JSX 元素整段剥掉（persist.ts:82 实测踩过）。
+ * 非 .tsx 恒等返回 → 对现有受检文件零回归。
+ *
+ * 等长保行号：输出与输入逐字符等长、换行原位保留 → lineOf 与 scanImportSpecifiers
+ * 的「剥后找关键字、回原文同 offset 读说明符」对应关系不破。
+ */
+export function blankJsx(source, isTsx) {
+  const src = String(source ?? '');
+  if (!isTsx) return src;
+  const sf = ts.createSourceFile('v.tsx', src, ts.ScriptTarget.Latest, /* setParentNodes */ true, ts.ScriptKind.TSX);
+  const out = src.split('');
+  /** [a, b) 区间打空格（换行保留）。 */
+  const br = (a, b) => {
+    for (let i = a; i < b && i < out.length; i += 1) if (out[i] !== '\n') out[i] = ' ';
+  };
+  /** 孩子列表：JsxText 剥掉；JsxExpression 只剥 `{`/`}` 皮，表达式递归；嵌套元素递归。 */
+  const walkChildren = (children) => {
+    for (const ch of children) {
+      if (ts.isJsxText(ch)) {
+        br(ch.getStart(sf), ch.end);
+      } else if (ts.isJsxExpression(ch)) {
+        const e = ch.expression;
+        br(ch.getStart(sf), e ? e.getStart(sf) : ch.end);
+        if (e) walk(e);
+        br(e ? e.end : ch.getStart(sf), ch.end);
+      } else {
+        walk(ch);
+      }
+    }
+  };
+  function walk(node) {
+    if (ts.isJsxElement(node)) {
+      br(node.getStart(sf), node.openingElement.end);
+      walkChildren(node.children);
+      br(node.closingElement.getStart(sf), node.end);
+      return;
+    }
+    if (ts.isJsxSelfClosingElement(node)) {
+      br(node.getStart(sf), node.end);
+      return;
+    }
+    if (ts.isJsxFragment(node)) {
+      br(node.getStart(sf), node.openingFragment.end);
+      walkChildren(node.children);
+      br(node.closingFragment.getStart(sf), node.end);
+      return;
+    }
+    ts.forEachChild(node, walk);
+  }
+  walk(sf);
+  return out.join('');
+}
 
 /* ================= 词法：剥注释 + 剥字符串（保留行号与列位） ================= */
 
@@ -290,8 +362,11 @@ export function inspect(files, rules = ARCH_RULES) {
     if (hitRules.length === 0) continue;
     scanned.push({ file: p, rules: hitRules.map((r) => r.id) });
 
-    const stripped = stripCode(text);
-    const specs = scanImportSpecifiers(text);
+    // E6 裁定 G：.tsx 先等长剥 JSX（标签/文本区），再走已被验证的纯 JS 词法。
+    // 说明符扫描也吃预处理后的文本（等长 → 回原文 offset 仍一一对应），import 语句在 JSX 外不受影响。
+    const pre = blankJsx(text, p.endsWith('.tsx'));
+    const stripped = stripCode(pre);
+    const specs = scanImportSpecifiers(pre);
 
     for (const rule of hitRules) {
       for (const pat of rule.codePatterns) {
@@ -415,6 +490,78 @@ export function selftest() {
       name: '🟢 UI 层的字符串常量 "fetch failed" 不许误报',
       path: 'apps/dream-shell/src/ui/features/x/view2.ts',
       text: "export const msg = 'fetch failed';\nexport const title = 'invoke';\n",
+      expect: 'clean',
+      pattern: '',
+    },
+    // —— E6 裁定 G：JSX 场景（path 必须 .tsx 才走 blankJsx 分支）。
+    //    红例全部是「不剥 JSX 时 stripCode 会吞掉真违规 → 假绿」的实测漏检面。 ——
+    {
+      name: '🔴 tsx 撇号文本后的真 fetch 必须红（不剥 JSX 会被撇号跨行吞到 EOF）',
+      path: 'apps/dream-shell/src/ui/features/x/jsx1.tsx',
+      text: "export function V(){ return <p>it's fine</p>; }\nexport function bad(){ return fetch('/x'); }\n",
+      expect: 'violation',
+      pattern: 'ui-fetch',
+    },
+    {
+      name: '🔴 tsx 自闭合 {…}/> 后同行 fetch 必须红（/ 会被误判正则开头）',
+      path: 'apps/dream-shell/src/ui/features/x/jsx2.tsx',
+      text: "const a = <Foo x={1}/>; fetch('/x');\n",
+      expect: 'violation',
+      pattern: 'ui-fetch',
+    },
+    {
+      name: '🔴 tsx 闭合标签 </p> 后同行 invoke 必须红',
+      path: 'apps/dream-shell/src/ui/features/x/jsx3.tsx',
+      text: "const a = <p>hi</p>; invoke('x');\n",
+      expect: 'violation',
+      pattern: 'ui-invoke',
+    },
+    {
+      name: '🔴 tsx URL 文本后同行 fetch 必须红（// 会被误判行注释）',
+      path: 'apps/dream-shell/src/ui/features/x/jsx4.tsx',
+      text: "const a = <p>https://x.com</p>; fetch('/y');\n",
+      expect: 'violation',
+      pattern: 'ui-fetch',
+    },
+    {
+      name: '🔴 tsx 表达式容器内的真 fetch 必须红（容器是 JS，不许放过）',
+      path: 'apps/dream-shell/src/ui/features/x/jsx5.tsx',
+      text: "export function V(){ return <div>{fetch('/x')}</div>; }\n",
+      expect: 'violation',
+      pattern: 'ui-fetch',
+    },
+    {
+      name: '🔴 tsx 多行 JSX 后的 generate 必须红',
+      path: 'apps/dream-shell/src/ui/features/x/jsx6.tsx',
+      text: "export function V(){ return (<div><p>don't</p></div>); }\nexport async function bad(a){ return a.generate({}); }\n",
+      expect: 'violation',
+      pattern: 'ui-generate',
+    },
+    {
+      name: '🔴 tsx 剥 JSX 后 import 说明符仍保真（node:fs 必须红）',
+      path: 'packages/usecase/src/evil3.tsx',
+      text: "import fs from 'node:fs';\nexport function V(){ return <p>it's ok</p>; }\nexport const r = fs.readFileSync('x');\n",
+      expect: 'violation',
+      pattern: 'import-fs',
+    },
+    {
+      name: '🟢 tsx 的 JSX 文本/aria-label/注释里出现四个禁词不许误报',
+      path: 'apps/dream-shell/src/ui/features/x/jsxok.tsx',
+      text: 'export function V(){ return (<div>\n{/* 这里不要直接 invoke */}\n<p>fetch failed</p>\n<button aria-label="generate draft">go</button>\n</div>); }\n',
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🟢 tsx 泛型箭头 <T,> 不许误报',
+      path: 'apps/dream-shell/src/ui/features/x/jsxok2.tsx',
+      text: "const get = <T,>(k: string): T | null => null;\nexport const n = get<number>('a');\n",
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🟢 .ts 泛型箭头不许被当 JSX（ScriptKind 必须按扩展名选，persist.ts:82 的坑）',
+      path: 'apps/dream-shell/src/ui/services/g.ts',
+      text: 'export const read = <T>(key: string): T | null => null;\n',
       expect: 'clean',
       pattern: '',
     },

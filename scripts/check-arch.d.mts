@@ -1,7 +1,8 @@
 /**
  * `scripts/check-arch.mjs` 的类型声明（供 vitest 自测以 `import` 方式引用纯函数）。
  *
- * 为什么单独一个 `.d.mts`：门禁脚本必须**零依赖、纯 Node**（不许引入 ts 编译链），
+ * 为什么单独一个 `.d.mts`：门禁脚本是**纯 Node 直跑的 .mjs**（不经 ts 编译链；E6 起唯一
+ * 运行时依赖是仓内 typescript，仅供 blankJsx 用官方 parser 定 JSX 边界），
  * 但它的纯函数又需要被单测以类型安全的方式打表。`.d.mts` 与 `.mjs` 同目录同名，
  * TS 的 Bundler 解析会直接命中，两边都不用改。
  */
@@ -51,7 +52,14 @@ export declare function check(files: readonly ArchFile[], rules?: readonly ArchR
 /** `check` 的带统计版本（CLI 用）。 */
 export declare function inspect(files: readonly ArchFile[], rules?: readonly ArchRule[]): ArchInspectResult;
 
-/** 剥注释 + 剥字符串字面量（保留换行 → 行号不变）。 */
+/**
+ * JSX 预处理（E6 裁定 G）：.tsx 先按 TS AST 把 JSX 标签/文本区等长替空格（保留换行），
+ * `{}` 表达式容器内的代码保留并递归；isTsx=false 恒等返回。
+ * ⚠ isTsx 必须按扩展名判 —— 对 .ts 用 TSX 会把泛型箭头当 JSX。
+ */
+export declare function blankJsx(source: string, isTsx: boolean): string;
+
+/** 剥注释 + 剥字符串字面量（保留换行 → 行号不变）。只对纯 JS 输入域成立；.tsx 先过 blankJsx。 */
 export declare function stripCode(source: string): string;
 
 /** 取 import / export from / require / 动态 import 的模块说明符（原文取，不剥字符串）。 */
