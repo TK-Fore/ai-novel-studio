@@ -11,9 +11,10 @@
     "demo": "tsx src/demo.ts"
   },
   "dependencies": {
+    "@base-ui/react": "1.10.0",
     "@novel/contracts": "*",
-    "@novel/kernel": "*",
     "@novel/dream-core": "*",
+    "@novel/kernel": "*",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

@@ -110,7 +110,24 @@ export const ARCH_RULES = [
       { id: 'ui-adapter', re: /(?<![\w$])adapter\b/gi, what: 'adapter（直连模型适配器）' },
       { id: 'ui-generate', re: /(?<![\w$])generate\b/gi, what: 'generate（直调模型）' },
     ],
-    importPatterns: [],
+    /**
+     * E6 阶段 1：组件库进口管制。**必须两条**，不许合成一条带 except ——
+     * except 是规则级的，合一条会让 primitives.ts 引 radix/vaul 也蹭到豁免（外溢）。
+     * except 用**精确全等**（includes），相似路径（primitives.tsx / primitives.ts.bak）不许蹭。
+     */
+    importPatterns: [
+      {
+        id: 'ui-baseui-direct',
+        re: /^@base-ui\//,
+        what: '直接 import Base UI（唯一入口 kit/react/primitives.ts，feature 走 kit barrel）',
+        except: ['apps/dream-shell/src/ui/kit/react/primitives.ts'],
+      },
+      {
+        id: 'ui-other-kit-lib',
+        re: /^(?:radix-|@radix-ui\/|vaul(?:$|\/))/,
+        what: '引入其它组件库（radix / vaul 一律拒，无豁免）',
+      },
+    ],
   },
 ];
 
@@ -429,6 +446,7 @@ export function inspect(files, rules = ARCH_RULES) {
         }
       }
       for (const pat of rule.importPatterns) {
+        if (pat.except?.includes(p)) continue; // 精确全等豁免（不许 startsWith/正则，防相似路径蹭）
         for (const s of specs) {
           pat.re.lastIndex = 0;
           if (pat.re.test(s.spec)) {
@@ -657,6 +675,50 @@ export function selftest() {
       name: '🟢 tsx 布尔属性不许误报（G2）',
       path: 'apps/dream-shell/src/ui/features/x/jsxattro2.tsx',
       text: 'const a = <Foo disabled />;\nexport const b = 2;\n',
+      expect: 'clean',
+      pattern: '',
+    },
+    // —— E6 阶段 1：ui importPatterns 两条（Base UI 唯一入口 primitives.ts；radix/vaul 无豁免）。
+    //    except 是精确全等（includes）：相似路径 primitives.tsx 不许蹭。 ——
+    {
+      name: '🔴 feature 直接 import @base-ui/react 子路径必须红',
+      path: 'apps/dream-shell/src/ui/features/x/direct.tsx',
+      text: "import { Dialog } from '@base-ui/react/dialog';\nexport const D = Dialog;\n",
+      expect: 'violation',
+      pattern: 'ui-baseui-direct',
+    },
+    {
+      name: '🟢 kit/react/primitives.ts 引 Base UI 子路径是唯一豁免口',
+      path: 'apps/dream-shell/src/ui/kit/react/primitives.ts',
+      text: "export { Dialog } from '@base-ui/react/dialog';\n",
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🔴 相似路径 kit/react/primitives.tsx 不许蹭豁免（except 精确全等）',
+      path: 'apps/dream-shell/src/ui/kit/react/primitives.tsx',
+      text: "import { Menu } from '@base-ui/react/menu';\nexport const M = Menu;\n",
+      expect: 'violation',
+      pattern: 'ui-baseui-direct',
+    },
+    {
+      name: '🔴 feature import radix-ui / @radix-ui/* 必须红',
+      path: 'apps/dream-shell/src/ui/features/x/radix.ts',
+      text: "import { x } from 'radix-ui';\nimport { y } from '@radix-ui/react-dialog';\nexport const z = [x, y];\n",
+      expect: 'violation',
+      pattern: 'ui-other-kit-lib',
+    },
+    {
+      name: '🔴 primitives.ts 引 vaul 也必须红（豁免不外溢到第二条）',
+      path: 'apps/dream-shell/src/ui/kit/react/primitives.ts',
+      text: "import { Drawer } from 'vaul';\nexport const D = Drawer;\n",
+      expect: 'violation',
+      pattern: 'ui-other-kit-lib',
+    },
+    {
+      name: '🟢 feature 相对路径引 kit/react barrel 不许误报',
+      path: 'apps/dream-shell/src/ui/features/x/okimport.tsx',
+      text: "import { Menu } from '../../kit/react';\nexport const M = Menu;\n",
       expect: 'clean',
       pattern: '',
     },

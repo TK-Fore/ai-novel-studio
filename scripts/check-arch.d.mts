@@ -33,7 +33,8 @@ export interface ArchRule {
   desc: string;
   roots: string[];
   codePatterns: { id: string; re: RegExp; what: string }[];
-  importPatterns: { id: string; re: RegExp; what: string }[];
+  /** except：精确全等路径豁免（includes，不许前缀/正则匹配），只作用于本条 pattern。 */
+  importPatterns: { id: string; re: RegExp; what: string; except?: string[] }[];
 }
 
 export interface ArchInspectResult {

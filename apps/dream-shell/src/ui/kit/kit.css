@@ -1,0 +1,237 @@
+/* ============================================================================
+ * kit/kit.css — React kit 件的组件样式（E6 阶段 1）。
+ * ----------------------------------------------------------------------------
+ * 规矩（component-inventory PR 三问 §3）：
+ *  - 组件样式归本文件；feature 的 CSS 只做排版布局，不许重定义 .ui-* 内部；
+ *  - 颜色一律取 tokens.css 变量，**零裸 hex**；
+ *  - 焦点环全局一份（--focus-ring / shell.css 的 :focus-visible），这里不重写；
+ *  - 选中态走 --brand 系（W11：--ai 是来源色，不是「选中」）。
+ * 本文件由 kit/react/index.ts 带入；shell.css 顶部 tokens @import 位置不动。
+ * ========================================================================= */
+
+/* ---- Dialog / AlertDialog（#8 / #12）：面板壳布局仍是 .modal-panel，这里只给基皮 ---- */
+.ui-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--backdrop);
+}
+.ui-dialog-popup {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+}
+
+/* ---- Menu（#6 / #11） ---- */
+.ui-menu-popup {
+  min-width: 180px;
+  padding: var(--sp-1);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-sm);
+}
+.ui-menu-item {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-xs);
+  font-size: var(--fs-base);
+  color: var(--ink);
+  cursor: pointer;
+}
+.ui-menu-item[data-highlighted] {
+  background: var(--hover);
+}
+
+/* ---- Popover（#4 选区工具条，非模态） ---- */
+.ui-popover-popup {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ---- Tabs（#13 梦境 tabs）：选中态 --brand 系 ---- */
+.ui-tabs-list {
+  display: flex;
+  gap: var(--sp-1);
+}
+.ui-tabs-tab {
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+  background: transparent;
+  border: none;
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+.ui-tabs-tab[aria-selected='true'] {
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+/* ---- ToggleGroup / Toggle（#13 .seg / #themeGrid） ----
+ * W11 裁决：选中态底 --brand-soft / 边 --brand / 字 --brand，不许 --ai/--ai-soft。 */
+.ui-toggle-group {
+  display: inline-flex;
+  gap: var(--sp-1);
+}
+.ui-toggle {
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+.ui-toggle[data-pressed] {
+  background: var(--brand-soft);
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+/* ---- Switch（#14）：皮按现网 .switch 规格 38×22 ---- */
+.ui-switch {
+  display: inline-flex;
+  align-items: center;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--line);
+  cursor: pointer;
+}
+.ui-switch[data-checked] {
+  background: var(--brand);
+}
+.ui-switch-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--raised);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.ui-switch[data-checked] .ui-switch-thumb {
+  transform: translateX(16px);
+}
+
+/* ---- Toast（#9）：同时只 1 条 ----
+ * Base UI limit=1 超限时旧条标 data-limited（不删除）→ 这里隐藏，视觉只 1 条。
+ * 底部让位：--kb（键盘）/ --dockh（dock）由 services/viewport 与 shell 写入。 */
+.ui-toast-viewport {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--sp-4) + var(--kb, 0px) + var(--dockh, 0px));
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.ui-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-sm);
+}
+.ui-toast[data-limited] {
+  display: none;
+}
+
+/* ---- Tooltip（#10） ---- */
+.ui-tooltip-popup {
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-sm);
+  background: var(--raised);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ---- Sheet（#3）：Dialog 预设 62dvh + 自写抓杆 + overscroll-contain ---- */
+.ui-sheet-popup {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 62dvh;
+  max-height: var(--vvh, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--shadow);
+}
+.ui-sheet-grabber {
+  display: flex;
+  justify-content: center;
+  padding: var(--sp-2) 0;
+}
+.ui-sheet-grabber span {
+  width: 36px;
+  height: 4px;
+  border-radius: var(--r-pill);
+  background: var(--line);
+}
+
+/* ---- Field（#16）：手机 16px 防 iOS 聚焦放大 ---- */
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.ui-field-label {
+  font-size: var(--fs-sm);
+  color: var(--ink-soft);
+}
+.ui-input {
+  font-size: 16px;
+}
+.ui-input[aria-invalid='true'] {
+  border-color: var(--hard);
+}
+
+/* ---- EmptyState（#17）：无插画位 ---- */
+.ui-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-8) var(--sp-4);
+  text-align: center;
+  color: var(--ink-soft);
+}
+.ui-empty h2 {
+  font-size: var(--fs-lg);
+  color: var(--ink);
+}
+.ui-empty-acts {
+  display: flex;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+/* ---- Meter（#18）：72×4，进度专用 ---- */
+.ui-meter {
+  width: var(--style-meter-w);
+  height: var(--style-meter-h);
+  overflow: hidden;
+  border-radius: var(--r-pill);
+  background: var(--line-soft);
+}
+.ui-meter-fill {
+  display: block;
+  height: 100%;
+  background: var(--brand);
+}
