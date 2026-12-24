@@ -206,17 +206,17 @@
   .gp-ico { font-size: 10px; }
   @keyframes gpPulse { 50% { opacity: .42; } }
 
-  /* 更多续写选项（唯一下拉面板，宽 220；桌面） */
-  .x-more {
-    position: fixed; z-index: var(--z-pop); display: flex; flex-direction: column; width: 220px; padding: 6px;
+  /* 更多续写选项（F6：Base UI Menu 出 DOM；Popup 带 kit 基类 .ui-menu-popup，此处补旧观感，权重 0,1,0 同层覆盖） */
+  .x-more-positioner { z-index: var(--z-pop); }
+  .ui-menu-popup.x-more {
+    display: flex; flex-direction: column; width: 220px; min-width: 0; padding: 6px;
     border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow);
   }
-  .x-more[hidden] { display: none; }
-  .x-more-item {
+  .ui-menu-item.x-more-item {
     display: flex; align-items: center; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px;
     background: transparent; color: var(--ink); font-size: 12.5px; text-align: left; white-space: nowrap;
   }
-  .x-more-item:hover { background: var(--hover); color: var(--ai); }
+  .ui-menu-item.x-more-item:hover, .ui-menu-item.x-more-item[data-highlighted] { background: var(--hover); color: var(--ai); }
   .x-more-sep { height: 1px; margin: 4px 6px; background: var(--line-soft); }
 
   .ghost-bar {
@@ -1052,35 +1052,35 @@
     .shelf-statusbar #sbShelfTrashMeta, .shelf-statusbar .sb-proto { display: none; }
   }
 
-  /* 回收站弹层 */
-  .dlg-wide { width: min(520px, 94vw); }
-  .dlg-head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
-  .dlg-head-row h2 { margin: 0; }
-  .dlg-desc { font-size: 12.5px; color: var(--ink-soft); line-height: 1.65; margin: 0 0 12px; }
-  .trash-list {
+  /* F5：书架回收站（#12）迁 Base UI AlertDialog —— 旧 .dlg/.trash-* 整套样式已删，改用 .alert-* / .shelf-trash-* */
+  .shelf-trash-list {
     list-style: none; margin: 0; padding: 0; max-height: 46vh; overflow: auto;
     border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
   }
-  .trash-list:empty { display: none; }
-  .trash-item {
+  .shelf-trash-item {
     display: flex; align-items: center; gap: 10px; padding: 10px 12px;
     border-bottom: 1px solid var(--line-soft);
+    /* coverVars() 只写 --cv-*-l / --cv-*-d，这里按主题映射（同 .book） */
+    --cv-bg: var(--cv-bg-l); --cv-spine: var(--cv-spine-l); --cv-ink: var(--cv-ink-l);
   }
-  .trash-item:last-child { border-bottom: 0; }
-  .trash-swatch { width: 8px; height: 26px; border-radius: 2px; flex: 0 0 auto; }
-  .trash-info { flex: 1; min-width: 0; }
-  .trash-title { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .trash-sub { font-size: 11px; color: var(--ink-faint); margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .trash-ops { display: flex; gap: 4px; flex: 0 0 auto; }
-  .trash-ops button {
+  html:not([data-theme='paper']):not([data-theme='day']) .shelf-trash-item {
+    --cv-bg: var(--cv-bg-d); --cv-spine: var(--cv-spine-d); --cv-ink: var(--cv-ink-d);
+  }
+  .shelf-trash-item:last-child { border-bottom: 0; }
+  .shelf-trash-swatch { width: 8px; height: 26px; border-radius: 2px; flex: 0 0 auto; background: var(--cv-spine); }
+  .shelf-trash-info { flex: 1; min-width: 0; }
+  .shelf-trash-title { font-size: 12.5px; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .shelf-trash-sub { font-size: 11px; color: var(--ink-faint); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .shelf-trash-ops { display: flex; gap: 4px; flex: 0 0 auto; }
+  .shelf-trash-ops button {
     height: 26px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--line);
     background: var(--panel); color: var(--ink-soft); font-size: 11.5px; font-family: inherit; cursor: pointer;
   }
-  .trash-ops button:hover { border-color: var(--ink-faint); color: var(--ink); }
-  .trash-ops button.is-danger:hover { border-color: var(--hard); color: var(--hard); background: var(--hard-soft); }
-  .trash-empty { font-size: 12.5px; color: var(--ink-faint); text-align: center; padding: 26px 0; margin: 0; }
-  .trash-acts { justify-content: space-between; }
-  .trash-acts #btnTrashEmptyAll { color: var(--hard); }
+  .shelf-trash-ops button:hover { border-color: var(--ink-faint); color: var(--ink); }
+  .shelf-trash-ops button.is-danger:hover { border-color: var(--hard); color: var(--hard); background: var(--hard-soft); }
+  /* kit/EmptyState（.ui-empty）适配旧 .trash-empty 观感（同 F4 的 .ui-empty.trash-empty 写法） */
+  .ui-empty.alert-empty { margin: 18px 0; padding: 0; gap: 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
+  .ui-empty.alert-empty h2 { font-size: inherit; font-weight: 400; color: var(--ink-faint); }
 
   /* 更新弹层 */
   .update-meta {
@@ -1268,22 +1268,28 @@
   .picker-foot button { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); font-size: 12.5px; text-align: left; }
   .picker-foot button:hover { background: var(--hover); color: var(--brand); }
 
-  /* —— 通用输入 / 确认弹层（书架层用；不用原生 confirm） —— */
-  .dlg { position: fixed; inset: 0; z-index: var(--z-dialog); display: flex; align-items: center; justify-content: center; padding: 20px; }
-  .dlg[hidden] { display: none; }
-  .dlg-backdrop { position: absolute; inset: 0; background: var(--backdrop); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
-  .dlg-panel {
+  /* —— F5：4 个对话框（#12，输入 / 确认 / 书架回收站 / 软件更新）由 alerts 岛渲染 AlertDialog ——
+   * 结构：AlertDialog.Backdrop(.alert-backdrop) + AlertDialog.Viewport(.alert-viewport) > Popup(.alert-panel)。
+   * 面板底/边/圆角/阴影由 kit.css .ui-dialog-popup 给，这里只补布局与旧观感（权重 .alert-panel 同层覆盖）。 */
+  .alert-backdrop { z-index: var(--z-dialog); background: var(--backdrop); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+  .alert-viewport {
+    position: fixed; inset: 0; z-index: var(--z-dialog); display: flex; align-items: center; justify-content: center;
+    padding: 20px; pointer-events: none;
+  }
+  .alert-viewport > * { pointer-events: auto; }
+  .alert-panel {
     position: relative; width: min(400px, 100%); padding: 20px;
     border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow);
+    max-height: calc(100dvh - 40px); overflow: auto;
   }
-  .dlg-panel h2 { margin: 0 0 8px; font-family: "Noto Serif SC", "Songti SC", Georgia, serif; font-size: 15.5px; font-weight: 600; }
-  .dlg-panel p { margin: 0 0 14px; font-size: 12.5px; line-height: 1.65; color: var(--ink-faint); }
-  .dlg-field {
-    width: 100%; height: 36px; padding: 0 11px; border: 1px solid var(--line); border-radius: 9px;
-    background: var(--bg); color: var(--ink); font-family: inherit; font-size: 13.5px;
-  }
-  .dlg-field:focus { outline: 0; border-color: var(--brand); }
-  .dlg-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .alert-panel.alert-panel-wide { width: min(520px, 94vw); }
+  .alert-panel h2 { margin: 0 0 8px; font-family: "Noto Serif SC", "Songti SC", Georgia, serif; font-size: 15.5px; font-weight: 600; }
+  .alert-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  .alert-head h2 { margin: 0; }
+  .alert-desc { margin: 0 0 14px; font-size: 12.5px; line-height: 1.65; color: var(--ink-faint); }
+  .alert-field { margin: 0; }
+  .alert-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .alert-acts.alert-acts-split { justify-content: space-between; }
 
   /* —— 书架层断点 —— */
   @media (max-width: 1023px) {

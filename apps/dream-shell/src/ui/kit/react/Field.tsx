@@ -6,10 +6,10 @@
  * 不在本件范围。className 落在行容器上；input 固定 .ms-input + .ui-input。
  */
 
-import { useId, type InputHTMLAttributes } from 'react';
+import { useId, type ComponentPropsWithRef } from 'react';
 import { mergeClass } from './class-names';
 
-export interface FieldProps extends InputHTMLAttributes<HTMLInputElement> {
+export interface FieldProps extends ComponentPropsWithRef<'input'> {
   label: string;
   /** 视觉隐藏 label（仍读屏可读）。 */
   hideLabel?: boolean;

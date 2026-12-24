@@ -12,7 +12,6 @@ import {
   getErrorLog,
   getErrorLogText,
   clearErrorLog,
-  formatLogTime,
 } from './error-log.ts';
 import { saveWorkspaceToDesktop } from '../data/desktop-bootstrap.ts';
 import { createWorkspaceStore } from '../data/electron-store.ts';
@@ -52,7 +51,6 @@ import { layerStack } from '../ui/services/layer-stack.ts';
 import { blockedFor, blockersFromDom } from '../ui/services/overlays.ts';
 import {
   placeAfter as placeAfterPoint,
-  placeMenu,
   isInPane,
   applyPoint,
   createRafScheduler,
@@ -62,12 +60,13 @@ import { createViewport } from '../ui/services/viewport.ts';
 import { STORAGE_KEYS } from '../ui/services/persist.ts';
 import { toast } from '../ui/features/feedback/toast-bridge.ts';
 import { mountFeedback } from '../ui/features/feedback/FeedbackIsland.tsx';
-import { createDialogHost } from '../ui/kit/dialog.ts';
 import { getTheme, initTheme, themeInfo, toggleTheme } from '../ui/features/settings/theme-store.ts';
 import { applyFs, currentFs, formatFs, initFs, setFsProse, cycleFsPreset } from '../ui/features/settings/font-size.ts';
 import { bindExportOpts } from '../ui/features/settings/opts-bridge.ts';
 import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
 import { createReactDialogHost } from '../ui/kit/react/DialogHost.tsx';
+import { createReactMenuHost } from '../ui/kit/react/MenuHost.tsx';
+import { mountXMore } from '../ui/features/xmore/XMoreIsland.tsx';
 import { getFormat, setExportSource, subscribeFormat } from '../ui/features/export/export-store.ts';
 import { mountExport } from '../ui/features/export/ExportIsland.tsx';
 import { setTrash } from '../ui/features/trash/trash-store.ts';
@@ -75,6 +74,9 @@ import { mountTrash } from '../ui/features/trash/TrashIsland.tsx';
 import { logCountText, setLog } from '../ui/features/log/log-store.ts';
 import { copyLogText } from '../ui/features/log/log-actions.ts';
 import { mountLog } from '../ui/features/log/LogIsland.tsx';
+import { mountAlerts } from '../ui/features/alerts/AlertsIsland.tsx';
+import { setConfirmAlert, setInputAlert, setShelfTrashAlert, setUpdateAlert } from '../ui/features/alerts/alert-store.ts';
+import { coverStyle } from '../ui/features/shelf/cover.ts';
 
 (function () {
   'use strict';
@@ -944,20 +946,30 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
    * 单实例；来源分 model / template（模板必须灰 + 「本地草稿」）；超时链 8s 改文案 / 20s 自动停。 */
   var ghost = null, lastAccept = null;
   var ghostPill = $('#ghostPill'), ghostPillMain = $('#ghostPillMain'), ghostPillTxt = $('#ghostPillTxt'), ghostPillMore = $('#ghostPillMore'), ghostBar = $('#ghostBar');
-  var xMore = $('#xMore');
   var ghostLive = $('#ghostLive');
   var GHOST_SLOW_MS = 8000, GHOST_STOP_MS = 20000;
   var pillAnchor = null;   // 当前 pill 挂着的段落（供 ▾ 菜单取锚点）
-  var xMoreOpen = false;
 
-  /* ---- ▾ 更多续写选项（.x-more）----
-   * 唯一的下拉面板：开/关、定位、Esc/点外部/滚动即关。菜单项动作在下方 xMore 的 click 里分发。 */
+  /* ---- ▾ 更多续写选项（F6：Base UI Menu + MenuHost 守卫层 layer:'xmore'，岛见 ui/features/xmore/XMoreIsland.tsx）----
+   * 开合真源 = xmoreHost.store（HostedMenu 受控）。Esc：escClosable={false} 否决原语关闭且不吞事件 →
+   * document 的 layerStack.closeTop() 唯一权威 → closeFromLayer → 本回调 reason='layer'（回焦 ▾）；
+   * 点外 / 点条目 / 滚动 / 更新：原语或这里关（reason='api'，不回焦）。
+   * 锚定/定位/↑↓ 循环/初始焦点/点外关 全交 Base UI（menu 自带，不锁滚动：modal={false}）。 */
+  var xmoreHost = createReactMenuHost(layerStack);
+  var xmoreMenu = xmoreHost.register({
+    id: 'xmore',
+    layer: 'xmore',
+    onOpenChange: function (open, from) {
+      // 形参名避开 'onOpenChange: function (open, reason)' —— e2-kit 静态断言用该串定位 dialogs 段
+      ghostPillMore.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (!open && from === 'layer' && ghostPillMore.isConnected && !ghostPill.hidden) {
+        try { ghostPillMore.focus(); } catch (e) {}
+      }
+    },
+  });
   function closeXMore(refocus) {
-    if (!xMoreOpen) return;
-    xMoreOpen = false;
-    xMore.hidden = true;
-    ghostPillMore.setAttribute('aria-expanded', 'false');
-    layerStack.close('xmore');   // 守卫层：摘栈（不调回调，避免递归）
+    if (!xmoreMenu.isOpen()) return;
+    xmoreMenu.close();
     if (refocus && ghostPillMore.isConnected && !ghostPill.hidden) { try { ghostPillMore.focus(); } catch (e) {} }
   }
   /* ---- ▾「连写 2/3 段」（E3）----
@@ -1181,26 +1193,9 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     noteChoice(kind, doc.id, el.dataset.id || '', at);
   }
 
-  /** ▾ 菜单定位：与 pill 同一套边界逻辑，收进 ui/services/anchor.ts 的 placeMenu（纯函数）。 */
-  function placeXMore() {
-    var pr = ghostPill.getBoundingClientRect();
-    var paneR = editorPane.getBoundingClientRect();
-    var pt = placeMenu(pr, { w: xMore.offsetWidth || 220, h: xMore.offsetHeight || 150 }, paneR, {
-      innerWidth: window.innerWidth,
-      innerHeight: window.innerHeight,
-    });
-    applyPoint(xMore, pt);
-  }
   function openXMore() {
     if (!ghostPill || ghostPill.hidden) return;
-    xMoreOpen = true;
-    xMore.hidden = false;
-    ghostPillMore.setAttribute('aria-expanded', 'true');
-    placeXMore();
-    // Esc 排序里的最高优先级（110）：无历史记录的守卫层
-    layerStack.pushGuard('xmore', function () { closeXMore(true); });
-    var first = xMore.querySelector('.x-more-item:not([disabled])');
-    if (first) { try { first.focus(); } catch (e) {} }
+    xmoreMenu.open();   // 进 layerStack 守卫层（layer:'xmore'，prio 110）；定位/初始焦点由 Base UI Menu 原语给
   }
 
   function removeGhost() {
@@ -1324,7 +1319,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
    *  rAF 合并逻辑在 ui/services/anchor.ts（createRafScheduler），这里只留这一处调度器实例。 */
   var floatSched = createRafScheduler(function () { updateGhostPill(); });
   function scheduleFloatingUpdate() {
-    if (xMoreOpen) closeXMore(false);
+    if (xmoreMenu.isOpen()) closeXMore(false);
     floatSched.schedule();
   }
 
@@ -1457,7 +1452,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     if (blocked) { ghostPill.hidden = true; closeXMore(false); pillAnchor = null; return; }
     var anchor = null, pending = !!ghost;
     if (pending) anchor = ghost.el;
-    else if (xMoreOpen && pillAnchor && pillAnchor.isConnected) {
+    else if (xmoreMenu.isOpen() && pillAnchor && pillAnchor.isConnected) {
       // ▾ 菜单打开时焦点已离开正文（进了菜单），此时沿用打开前的锚点，别把 pill 收掉
       anchor = pillAnchor;
     } else {
@@ -1484,7 +1479,6 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     ghostPillTxt.textContent = pending ? (ghost && ghost.slow ? '还在写…（点一下取消）' : '正在续写…') : '续写';
     ghostPill.hidden = false;
     placeAfter(rect, ghostPill, 8);
-    if (xMoreOpen) placeXMore();
   }
 
   function placeCaretBeforeGhost(el) {
@@ -1818,49 +1812,28 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
   /* 主动触发入口：段尾 «✦ 续写» 与 完成后的操作条 */
   ghostPill.addEventListener('mousedown', function (e) { e.preventDefault(); });
   ghostPillMain.addEventListener('click', function () {
-    if (xMoreOpen) { closeXMore(false); return; }
+    if (xmoreMenu.isOpen()) { closeXMore(false); return; }
     if (ghost) { cancelGhost(); return; }
     var el = caretPara();
     if (!el) { toast('先把光标放进一段正文里'); return; }
     startGhostFlow(el, paraText(el).length);
   });
-  /* ▾：开/关下拉。点 ▾ 不触发主按钮（两个独立 button，互不冒泡）。 */
+  /* ▾：开/关下拉（F6：菜单本体是 Base UI Menu，见上 xmoreMenu / XMoreIsland）。
+   * 打开态点 ▾：Base UI 的 useDismiss 把 ▾ 当点外（anchor 不进 store.anchorElement）→ pointerdown 先关；
+   * 这里用 xmorePillDown 记号把随后的 click 认成「关闭」而非「重开」（旧行为：点 ▾ 关菜单）。 */
+  var xmorePillDown = false;
+  ghostPillMore.addEventListener('pointerdown', function () { xmorePillDown = xmoreMenu.isOpen(); });
   ghostPillMore.addEventListener('mousedown', function (e) { e.preventDefault(); e.stopPropagation(); });
   ghostPillMore.addEventListener('click', function (e) {
     e.preventDefault(); e.stopPropagation();
-    if (xMoreOpen) { closeXMore(true); return; }
-    openXMore();
-  });
-  xMore.addEventListener('mousedown', function (e) { e.preventDefault(); });
-  xMore.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-xmore]'); if (!b) return;
-    var act = b.getAttribute('data-xmore');
-    var anchorEl = pillAnchor || caretPara();
-    if (!anchorEl || !anchorEl.isConnected) { closeXMore(true); return; }
-    var at = paraText(anchorEl).length;
-    closeXMore(false);
-    if (act === 'cont2' || act === 'cont3') {
-      var n = act === 'cont3' ? 3 : 2;
-      removeGhost();
-      startContFlow(anchorEl, n);
+    if (xmorePillDown) {
+      xmorePillDown = false;
+      xmoreMenu.close();
+      if (ghostPillMore.isConnected && !ghostPill.hidden) { try { ghostPillMore.focus(); } catch (e2) {} }
       return;
     }
-    if (act === 'style') { openStylePanel(anchorEl, at); return; }
-  });
-  /* 点外部（pointerdown）/ Esc / 滚动 / resize → 关下拉 */
-  document.addEventListener('pointerdown', function (e) {
-    if (!xMoreOpen) return;
-    if (xMore.contains(e.target) || ghostPillMore.contains(e.target)) return;
-    closeXMore(false);
-  }, true);
-  xMore.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeXMore(true); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    var items = $$('.x-more-item', xMore).filter(function (it) { return !it.disabled; });
-    var i = items.indexOf(document.activeElement);
-    e.preventDefault();
-    var next = items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
-    if (next) next.focus();
+    if (xmoreMenu.isOpen()) { closeXMore(true); return; }
+    openXMore();
   });
   ghostBar.addEventListener('mousedown', function (e) { e.preventDefault(); });
   ghostBar.addEventListener('click', function (e) {
@@ -2551,7 +2524,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
    *  - exportHost = createReactDialogHost(layerStack) 管开合状态（host.store）；
    *    exportDlg 是 handle —— openExport/closeExport 调它，Esc/返回键经 layerStack.closeTop()
    *    落到 handle.closeFromLayer()；滚动锁与 updateGhostPill 走 onOpenChange 通知。
-   *  - dialogHost 仍是手写 createDialogHost（confirmDlg 在用，F5 才迁）—— 两条路径互不相干。
+   *  - 对话框（#12）由 F5 的 alertsHost 管（见下方「对话框」段）；三个 host 各管各的 handle，共用同一个 layerStack。
    *  - 预览/文案/复制/下载都在 export-store.ts / export-actions.ts / ExportIsland.tsx；
    *    app.js 只留「开之前把编辑器 DOM 收进 doc.paras，再把源快照推给岛」这一段。 */
   var settingsModal = $('#settingsModal');
@@ -2561,6 +2534,8 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
    * 以前每个 open/close 各写一份「其他弹窗都隐藏了吗」的条件，新增 logModal 时就漏了两处；
    * 以后再加浮层，只改这里的列表 + 它自己的 hidden 切换即可。
    * 导出（F3）/ 回收站+错误日志（F4）：DOM 节点没了，真源换成各自 DialogHost 的 isOpen()。
+   * 对话框（F5，#12）：不进 layerStack，也不在此列表 —— Base UI AlertDialog（modal）打开时
+   * 由原语自己的 useScrollLock 锁滚动（行为与旧 .dlg 不同，已在 component-inventory #12 注明）。
    */
   function syncBodyScrollLock() {
     var layers = [dreamLayer, settingsModal];
@@ -2568,7 +2543,6 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     document.body.style.overflow = locked ? 'hidden' : '';
   }
 
-  var dialogHost = createDialogHost(layerStack);
   var exportHost = createReactDialogHost(layerStack);
   var exportDlg = exportHost.register({
     id: 'export',
@@ -2705,7 +2679,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
 
   /* ================= 错误日志（F4 已搬进 ui/features/log/，这里只留接线） =================
    * 捕获点（model.fetch / model.generate / persist.local / desktop.bootstrap / window）把错误写进
-   * error-log.ts 的内存 + localStorage；这里只负责推快照 + 注入「复制全部分 / 清空」两个 actions。
+   * error-log.ts 的内存 + localStorage；这里只负责推快照 + 注入「复制全部 / 清空」两个 actions。
    * 渲染一律 React 文本节点（旧实现 createElement + textContent）—— 错误文案来自外部接口，不能当 HTML 解析。 */
   var logCountEl = $('#logCount'); // 设置面板里的计数（#logCount 在设置面板里，不是弹层内）
   var btnOpenLog = $('#btnOpenLog');
@@ -2761,6 +2735,58 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
   mountLog(document.getElementById('reactLog'), {
     host: logHost,
     actions: { copy: copyLogToClipboard, clear: clearLogByUser },
+  });
+
+  /* ================= 对话框（F5 已搬进 ui/features/alerts/，#12 AlertDialog ×4） =================
+   * 四个对话框（输入 / 确认 / 书架回收站 / 软件更新）共用一个 alertsHost = createReactDialogHost(layerStack)：
+   *  - **都不给 layer**（裁定 D：Esc 语义照旧 —— input 可 Esc 取消；confirm / 书架回收站 / 软件更新 Esc 不关），
+   *    不进 layerStack（层里没有它们，document 的 Esc → closeTop() 落不到它们）；
+   *  - 无 backdrop 关（AlertDialog 原语语义；旧书架回收站 / 软件更新点 backdrop 关的能力随迁移取消）；
+   *  - 业务回调（inputAlertCb / confirmAlertCb）、updater、worksStore、toast 全留在 app.js —— 经 actions 注入；
+   *  - 岛（AlertsIsland）只负责渲染快照 + 把「点了什么」交回 actions。 */
+  var alertsHost = createReactDialogHost(layerStack);
+  var inputAlert = alertsHost.register({
+    id: 'input',
+    onOpenChange: function (open) { if (!open) inputAlertCb = null; },
+  });
+  var confirmAlert = alertsHost.register({
+    id: 'confirm',
+    onOpenChange: function (open) { if (!open) confirmAlertCb = null; },
+  });
+  var shelfTrashAlert = alertsHost.register({ id: 'shelfTrash' });
+  var updateAlert = alertsHost.register({ id: 'update' });
+  /* ================= ▾ 更多续写选项（F6：XMoreIsland，Base UI Menu + MenuHost） =================
+   * xmoreHost/xmoreMenu 在上方续写区建（与 ghostPill 同域）；这里只挂岛并注入业务：
+   * 旧 xMore click 的 data-xmore 分发原样搬进 actions.pick（锚点校验 → cont2/3 / style）。 */
+  mountXMore(document.getElementById('reactXMore'), {
+    host: xmoreHost,
+    actions: {
+      pick: function (act) {
+        var anchorEl = pillAnchor || caretPara();
+        if (!anchorEl || !anchorEl.isConnected) { closeXMore(true); return; }
+        var at = paraText(anchorEl).length;
+        closeXMore(false);
+        if (act === 'cont2' || act === 'cont3') {
+          var n = act === 'cont3' ? 3 : 2;
+          removeGhost();
+          startContFlow(anchorEl, n);
+          return;
+        }
+        if (act === 'style') { openStylePanel(anchorEl, at); }
+      },
+    },
+  });
+
+  mountAlerts(document.getElementById('reactAlerts'), {
+    host: alertsHost,
+    actions: {
+      inputOk: function (value) { commitInputAlert(value); },
+      confirmOk: function () { commitConfirmAlert(); },
+      updatePrimary: function () { applyUpdate(); },
+      trashRestore: function (id) { restoreBook(id); },
+      trashPurge: function (id) { purgeShelfTrash(id); },
+      trashEmpty: function () { emptyShelfTrash(); },
+    },
   });
 
   /* ================= 设置 / 主题（F2 已搬进 ui/features/settings/） =================
@@ -3043,18 +3069,12 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
   var shelfViewSeg = $('#shelfViewSeg'), cardMenu = $('#cardMenu'), cardMenuPin = $('#cardMenuPin');
   var btnBookPick = $('#btnBookPick'), bookPickName = $('#bookPickName');
   var pickerMenu = $('#pickerMenu'), pickerList = $('#pickerList'), pickerMore = $('#pickerMore');
-  var inputDlg = $('#inputDlg'), inputDlgTitle = $('#inputDlgTitle'), inputDlgDesc = $('#inputDlgDesc');
-  var inputDlgField = $('#inputDlgField'), inputDlgOk = $('#inputDlgOk');
-  var confirmDlg = $('#confirmDlg'), confirmDlgTitle = $('#confirmDlgTitle'), confirmDlgDesc = $('#confirmDlgDesc');
-  var confirmDlgOk = $('#confirmDlgOk');
+  // F5：四个对话框（输入 / 确认 / 书架回收站 / 软件更新）的 DOM 已换成 alerts 岛（#reactAlerts）——
+  // 这里只留书架状态条 / 入口这些仍在 index.html 的节点。
   var btnShelfTrash = $('#btnShelfTrash'), shelfTrashCount = $('#shelfTrashCount');
-  // 书架回收站那个 .dlg 壳（F9 才迁）；改名 shelfTrashDlg，避免遮蔽 F4 的 trashDlg handle。
-  var shelfTrashDlg = $('#trashDlg'), shelfTrashList = $('#shelfTrashList'), shelfTrashEmpty = $('#shelfTrashEmpty');
   var sbShelfStats = $('#sbShelfStats'), sbShelfTrashMeta = $('#sbShelfTrashMeta');
   var sbVersion = $('#sbVersion'), sbUpdate = $('#sbUpdate'), verDot = $('#verDot'), verText = $('#verText');
   var sbUpdateText = $('#sbUpdateText');
-  var updateDlg = $('#updateDlg'), updateDlgDesc = $('#updateDlgDesc'), updateMeta = $('#updateMeta');
-  var btnUpdateNow = $('#btnUpdateNow');
 
   function shelfEl(tag, cls, text) {
     var n = document.createElement(tag);
@@ -3107,24 +3127,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     var dt = new Date(ts);
     return (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日';
   }
-  function hashStr(s) {
-    var h = 0; s = String(s);
-    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
-    return h;
-  }
-  var COVERS = [
-    { l: ['#e7dfcf', '#8a8171', '#5f5849'], d: ['#2a3038', '#3f4854', '#c9d1d9'] },
-    { l: ['#dce7e2', '#547268', '#42615a'], d: ['#22302e', '#39514b', '#bfd6d0'] },
-    { l: ['#eae0dc', '#9c7b73', '#6f564f'], d: ['#2f2725', '#4e3f3b', '#d6c3bd'] },
-    { l: ['#e4e2e9', '#767389', '#575470'], d: ['#2a2833', '#45425a', '#cdc9dd'] },
-    { l: ['#e3e6dd', '#7e8a6c', '#5d6a4c'], d: ['#272e24', '#3f4b38', '#c5d2b6'] },
-    { l: ['#ece7d9', '#8d8663', '#66603f'], d: ['#2e2b22', '#4a4636', '#d3cdb4'] }
-  ];
-  function coverStyle(seed) {
-    var p = COVERS[hashStr(seed) % COVERS.length];
-    return '--cv-bg-l:' + p.l[0] + ';--cv-spine-l:' + p.l[1] + ';--cv-ink-l:' + p.l[2] +
-      ';--cv-bg-d:' + p.d[0] + ';--cv-spine-d:' + p.d[1] + ';--cv-ink-d:' + p.d[2];
-  }
+  // 书封配色（coverStyle / COVERS / hashStr）F5 起搬到 ui/features/shelf/cover.ts（alerts 岛的书架回收站也要用）。
   function initialOf(name) {
     var s = String(name || '').trim();
     return s ? Array.from(s)[0] : '书';
@@ -3427,31 +3430,9 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
   }
 
   /* ---- 作品回收站 ---- */
-  function renderTrashList() {
-    if (!shelfTrashList) return;
-    var list = shelfTrash.slice().sort(function (a, b) { return b.deletedAt - a.deletedAt; });
-    shelfTrashList.textContent = '';
-    if (shelfTrashEmpty) shelfTrashEmpty.hidden = list.length > 0;
-    list.forEach(function (t) {
-      var li = shelfEl('li', 'trash-item');
-      var sw = shelfEl('i', 'trash-swatch');
-      sw.style.cssText = coverStyle(t.id); sw.style.background = 'var(--cv-spine)';
-      li.appendChild(sw);
-      var info = shelfEl('div', 'trash-info');
-      info.appendChild(shelfEl('div', 'trash-title', t.name));
-      var d = new Date(t.deletedAt);
-      var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0') + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-      info.appendChild(shelfEl('div', 'trash-sub', t.chapterCount + ' 章 · 删除于 ' + stamp));
-      li.appendChild(info);
-      var ops = shelfEl('div', 'trash-ops');
-      var rb = shelfEl('button', '', '恢复'); rb.type = 'button';
-      rb.addEventListener('click', function () { restoreBook(t.id); });
-      var db = shelfEl('button', 'is-danger', '彻底删除'); db.type = 'button';
-      db.addEventListener('click', function () { purgeShelfTrash(t.id); });
-      ops.appendChild(rb); ops.appendChild(db);
-      li.appendChild(ops);
-      shelfTrashList.appendChild(li);
-    });
+  /** 快照推给 alerts 岛（按 deletedAt 降序）。旧 renderTrashList 手写 DOM 的剩余职责。 */
+  function syncShelfTrashStore() {
+    setShelfTrashAlert(shelfTrash.slice().sort(function (a, b) { return b.deletedAt - a.deletedAt; }));
   }
   function restoreBook(bookId) {
     var i = -1;
@@ -3466,7 +3447,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
         chapterCount: entry.snapshot.docs.length, charCount: bookWords({ docs: entry.snapshot.docs })
       };
       books.push(b);
-      renderShelf(); renderShelfStatus(); renderTrashList(); renderBookLabel();
+      renderShelf(); renderShelfStatus(); syncShelfTrashStore(); renderBookLabel();
       toast('已恢复《' + b.name + '》');
     }).catch(function (e) { recordError('shelf.restore', e); });
   }
@@ -3477,7 +3458,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     openConfirmDlg('彻底删除《' + entry.name + '》？', '这本书和它的 ' + entry.chapterCount + ' 章会被永久丢弃，无法恢复。', function () {
       shelfTrash = shelfTrash.filter(function (t) { return t.id !== bookId; });
       worksStore.purgeWork(bookId).catch(function (e) { recordError('shelf.purge', e); });
-      renderShelf(); renderShelfStatus(); renderTrashList();
+      renderShelf(); renderShelfStatus(); syncShelfTrashStore();
       toast('已彻底删除《' + entry.name + '》');
     });
   }
@@ -3487,11 +3468,11 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     openConfirmDlg('清空回收站？', '回收站里的 ' + n + ' 本书会被永久丢弃，无法恢复。', function () {
       shelfTrash = [];
       worksStore.emptyWorkTrash().catch(function (e) { recordError('shelf.empty', e); });
-      renderShelf(); renderShelfStatus(); renderTrashList();
+      renderShelf(); renderShelfStatus(); syncShelfTrashStore();
       toast('回收站已清空');
     });
   }
-  function openShelfTrashDlg() { renderTrashList(); if (shelfTrashDlg) shelfTrashDlg.hidden = false; }
+  function openShelfTrashDlg() { syncShelfTrashStore(); shelfTrashAlert.open(); }
 
   /* ---- 新建作品 ---- */
   function createBook(name) {
@@ -3511,97 +3492,68 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     openInputDlg('新建作品', '起个名字，创建后直接进入创作台。', '未命名作品', function (val) { createBook(val); });
   }
 
-  /* ---- 通用弹层 ---- */
-  var inputDlgCb = null, confirmDlgCb = null;
+  /* ---- 输入 / 确认对话框（F5：渲染在 alerts 岛，这里只留回调与开合） ---- */
+  var inputAlertCb = null, confirmAlertCb = null;
   function openInputDlg(title, desc, value, cb) {
-    if (!inputDlg) return;
-    if (inputDlgTitle) inputDlgTitle.textContent = title;
-    if (inputDlgDesc) inputDlgDesc.textContent = desc;
-    if (inputDlgField) inputDlgField.value = value || '';
-    inputDlgCb = cb;
-    inputDlg.hidden = false;
-    setTimeout(function () { try { inputDlgField.focus(); inputDlgField.select(); } catch (e) {} }, 30);
+    inputAlertCb = cb;
+    setInputAlert({ title: title, desc: desc, value: value || '' });
+    inputAlert.open();
   }
-  function closeInputDlg() { if (inputDlg) inputDlg.hidden = true; inputDlgCb = null; }
-  function commitInputDlg() {
-    var v = (inputDlgField && inputDlgField.value || '').trim();
-    if (!v) { try { inputDlgField.focus(); } catch (e) {} return; }
-    var cb = inputDlgCb; closeInputDlg(); if (cb) cb(v);
+  /** 岛里点确定 / Enter（value 已 trim 非空）→ 关对话框再执行回调（旧 commitInputDlg 的顺序）。 */
+  function commitInputAlert(value) {
+    var cb = inputAlertCb;
+    inputAlert.close();
+    if (cb) cb(value);
   }
-  /* 确认框也走 kit/DialogHost（手写 createDialogHost：#exportModal 在 F3 已迁 React，这条路径留给 F5），
-   * 但**不给 layer**：现网 Esc 落不到 confirmDlg（链里没有它），双跑期不新增 Esc 行为。 */
-  var confirmDlgCtrl = confirmDlg
-    ? dialogHost.register({
-        id: 'confirm',
-        root: confirmDlg,
-        onOpen: function () { setTimeout(function () { try { confirmDlgOk.focus(); } catch (e) {} }, 30); },
-      })
-    : null;
   function openConfirmDlg(title, desc, cb) {
-    if (!confirmDlgCtrl) return;
-    if (confirmDlgTitle) confirmDlgTitle.textContent = title;
-    if (confirmDlgDesc) confirmDlgDesc.textContent = desc;
-    confirmDlgCb = cb;
-    confirmDlgCtrl.open();
+    confirmAlertCb = cb;
+    setConfirmAlert({ title: title, desc: desc });
+    confirmAlert.open();
   }
-  function closeConfirmDlg() { if (confirmDlgCtrl) confirmDlgCtrl.close(); confirmDlgCb = null; }
+  /** 岛里点确定 → 关对话框再执行回调（旧 confirmDlgOk 的顺序）。 */
+  function commitConfirmAlert() {
+    var cb = confirmAlertCb;
+    confirmAlert.close();
+    if (cb) cb();
+  }
 
   /* ---- 版本 / 更新（真实自动更新：tauri-plugin-updater，见 shell/app-updater.ts） ---- */
   var updater = createUpdater({ onChange: paintUpdate });
-  var updateView = null;
-  /** 把更新状态映射到状态条 + 弹层（updater 每次状态变化都会调过来）。 */
+  /** 把更新状态映射到状态条 + 更新弹层快照（updater 每次状态变化都会调过来）。 */
   function paintUpdate(state) {
-    updateView = describeState(state);
-    if (verText) verText.textContent = updateView.versionText;
-    if (verDot) verDot.classList.toggle('is-new', updateView.dotNew);
-    if (sbUpdateText) sbUpdateText.textContent = updateView.statusText;
+    var view = describeState(state);
+    if (verText) verText.textContent = view.versionText;
+    if (verDot) verDot.classList.toggle('is-new', view.dotNew);
+    if (sbUpdateText) sbUpdateText.textContent = view.statusText;
     if (sbUpdate) {
-      sbUpdate.classList.toggle('is-busy', updateView.statusBusy);
-      sbUpdate.title = updateView.statusTitle;
+      sbUpdate.classList.toggle('is-busy', view.statusBusy);
+      sbUpdate.title = view.statusTitle;
     }
-    if (sbVersion) sbVersion.title = updateView.statusTitle;
-    if (updateDlg && !updateDlg.hidden) renderUpdateDlg();
-  }
-  function renderUpdateDlg() {
-    if (!updateView) return;
-    if (updateDlgDesc) updateDlgDesc.textContent = updateView.desc;
-    if (updateMeta) {
-      updateMeta.textContent = '';
-      updateView.meta.forEach(function (r) {
-        var row = shelfEl('div', '', r[0] + '：' + r[1]);
-        updateMeta.appendChild(row);
-      });
-      if (updateView.notes) {
-        var notes = shelfEl('div', 'update-notes');
-        var notesTitle = shelfEl('b', '', '更新内容');
-        notes.appendChild(notesTitle);
-        // release notes 来自 GitHub（外部文本）：按纯文本逐行渲染，绝不拼 HTML。
-        updateView.notes.split(/\r?\n/).forEach(function (line) {
-          notes.appendChild(shelfEl('div', 'update-notes-line', line));
-        });
-        updateMeta.appendChild(notes);
-      }
-    }
-    if (btnUpdateNow) {
-      btnUpdateNow.textContent = updateView.primaryLabel;
-      btnUpdateNow.disabled = !updateView.primaryEnabled;
-    }
-    var later = $('#btnUpdateLater');
-    if (later) later.textContent = updateView.secondaryLabel;
+    if (sbVersion) sbVersion.title = view.statusTitle;
+    // 快照推给更新弹层（岛订阅后自渲染：meta 键值行 / notes 纯文本逐行 / 按钮文案与可用态）
+    setUpdateAlert({
+      desc: view.desc,
+      notes: view.notes,
+      meta: view.meta,
+      primaryLabel: view.primaryLabel,
+      primaryEnabled: view.primaryEnabled,
+      secondaryLabel: view.secondaryLabel,
+    });
   }
   function openUpdateDlg() {
-    if (!updateDlg) return;
-    renderUpdateDlg();
-    updateDlg.hidden = false;
-    if (btnUpdateNow) { try { btnUpdateNow.focus(); } catch (e) {} }
+    setUpdateAlert((function () {
+      var v = describeState(updater.state);
+      return { desc: v.desc, notes: v.notes, meta: v.meta, primaryLabel: v.primaryLabel, primaryEnabled: v.primaryEnabled, secondaryLabel: v.secondaryLabel };
+    })());
+    updateAlert.open();
   }
-  function closeUpdateDlg() { if (updateDlg) updateDlg.hidden = true; }
+  function closeUpdateDlg() { updateAlert.close(); }
   function paintVersion() { paintUpdate(updater.state); }
 
   /** 状态条 / 版本号点击：检查更新（失败也会落到 error 状态，界面给出「检查失败，点此重试」）。 */
   function checkUpdate() {
-    if (!updateDlg) return;
-    if (updateView && (updateView.statusBusy || updateView.primaryAction === 'none')) {
+    var view = describeState(updater.state);
+    if (view.statusBusy || view.primaryAction === 'none') {
       // 下载 / 安装中：只把弹层翻出来看进度，不重复发起
       openUpdateDlg();
       return;
@@ -3617,7 +3569,7 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
 
   /** 弹层主按钮：按状态决定 检查 / 安装 / 关闭（安装含下载进度与自动重启）。 */
   function applyUpdate() {
-    var action = updateView ? updateView.primaryAction : 'close';
+    var action = describeState(updater.state).primaryAction;
     if (action === 'check') {
       Promise.resolve(updater.check()).then(function (state) {
         if (state.kind === 'error') toast('检查更新失败，点击「重试」再试一次');
@@ -3713,32 +3665,12 @@ import { mountLog } from '../ui/features/log/LogIsland.tsx';
     shelfView = btn.getAttribute('data-view'); renderShelf();
   });
   if (btnShelfTrash) btnShelfTrash.addEventListener('click', openShelfTrashDlg);
-  if ($('#trashDlgClose')) $('#trashDlgClose').addEventListener('click', function () { shelfTrashDlg.hidden = true; });
-  if ($('#btnTrashDone')) $('#btnTrashDone').addEventListener('click', function () { shelfTrashDlg.hidden = true; });
-  if ($('#btnTrashEmptyAll')) $('#btnTrashEmptyAll').addEventListener('click', emptyShelfTrash);
   if (sbUpdate) sbUpdate.addEventListener('click', checkUpdate);
   if (sbVersion) sbVersion.addEventListener('click', checkUpdate);
-  if ($('#updateDlgClose')) $('#updateDlgClose').addEventListener('click', function () { updateDlg.hidden = true; });
-  if ($('#btnUpdateLater')) $('#btnUpdateLater').addEventListener('click', function () { updateDlg.hidden = true; });
-  if (btnUpdateNow) btnUpdateNow.addEventListener('click', applyUpdate);
-  document.querySelectorAll('.dlg-backdrop[data-dlg="trash"]').forEach(function (b) { b.addEventListener('click', function () { shelfTrashDlg.hidden = true; }); });
-  document.querySelectorAll('.dlg-backdrop[data-dlg="update"]').forEach(function (b) { b.addEventListener('click', function () { updateDlg.hidden = true; }); });
   if (cardMenu) cardMenu.addEventListener('click', function (e) {
     var btn = e.target.closest('button[data-act]'); if (!btn || !cardMenuBookId) return;
     var act = btn.getAttribute('data-act'), id = cardMenuBookId;
     closeCardMenu(); doBookOp(act, id);
-  });
-  if (inputDlgOk) inputDlgOk.addEventListener('click', commitInputDlg);
-  if (inputDlgField) inputDlgField.addEventListener('keydown', function (e) {
-    if (e.key === 'Enter') { e.preventDefault(); commitInputDlg(); }
-    if (e.key === 'Escape') { e.preventDefault(); closeInputDlg(); }
-  });
-  if (confirmDlgOk) confirmDlgOk.addEventListener('click', function () { var cb = confirmDlgCb; closeConfirmDlg(); if (cb) cb(); });
-  $$('[data-dlg]').forEach(function (n) {
-    n.addEventListener('click', function () {
-      if (n.getAttribute('data-dlg') === 'input') closeInputDlg();
-      if (n.getAttribute('data-dlg') === 'confirm') closeConfirmDlg();
-    });
   });
   window.addEventListener('resize', closeCardMenu);
 

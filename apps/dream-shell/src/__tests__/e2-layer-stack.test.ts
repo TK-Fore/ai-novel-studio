@@ -429,12 +429,14 @@ describe('app.js 接线（静态断言）', () => {
       expect(code, `pushLayer(${name})`).toContain(`pushLayer('${name}'`);
       expect(code, `closeLayer(${name})`).toContain(`closeLayer('${name}')`);
     }
-    for (const name of ['sel', 'xmore', 'ghost']) {
+    for (const name of ['sel', 'ghost']) {
       expect(code, `pushGuard(${name})`).toContain(`pushGuard('${name}'`);
     }
     expect(code).toContain("layerStack.close('ghost')");
-    expect(code).toContain("layerStack.close('xmore')");
     expect(code).toContain("layerStack.close('sel')");
+    // F6：xmore 不再手写 pushGuard/close —— 走 MenuHost 守卫层（createReactMenuHost(layerStack) + layer:'xmore'）
+    expect(code).toContain('createReactMenuHost(layerStack)');
+    expect(code).toContain("layer: 'xmore'");
     // 每个 pushGuard 的层名都在 LAYER_PRIORITY 表里（不然 prio 会查成 0）
     for (const name of ['sel', 'xmore', 'ghost']) {
       expect(Object.keys(LAYER_PRIORITY)).toContain(name);
@@ -468,8 +470,9 @@ describe('app.js 接线（静态断言）', () => {
   });
 
   it('DialogHost 拿到的就是那个全局单例 layerStack（不是另建一个栈）', () => {
-    // 手写版（confirmDlg 用）与 React 版（F3 导出 / F4 回收站 + 日志用）都拿同一个单例
-    expect(code).toContain('createDialogHost(layerStack)');
+    // F5 起手写版 createDialogHost 已删；React 版（F3 导出 / F4 回收站 + 日志 / F5 alerts 四个）都拿同一个单例
+    expect(code).not.toContain('createDialogHost(layerStack)');
     expect(code).toContain('createReactDialogHost(layerStack)');
+    expect(code).toContain('var alertsHost = createReactDialogHost(layerStack);');
   });
 });

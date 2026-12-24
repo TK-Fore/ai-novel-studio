@@ -43,7 +43,6 @@ import { getFormat, subscribeFormat } from '../ui/features/export/export-store';
 import { copyLogText } from '../ui/features/log/log-actions';
 import { mountFeedback } from '../ui/features/feedback/FeedbackIsland';
 import { toastManager } from '../ui/features/feedback/toast-bridge';
-import { createReactDialogHost as makeHost } from '../ui/kit/react';
 
 installDomStubs();
 
@@ -632,6 +631,3 @@ describe('F4 顺带修 P0（F3 遗留）：切格式后状态条 sbExport 文案
     act(() => host.get('export')!.close());
   });
 });
-
-// 防未使用告警：makeHost 在部分用例里为 alias（保留以备组合场景）
-void makeHost;

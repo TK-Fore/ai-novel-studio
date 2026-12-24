@@ -119,64 +119,6 @@
   <button type="button" data-act="delete" class="is-danger" role="menuitem">✕ 删除</button>
 </div>
 
-<div class="dlg" id="trashDlg" hidden role="dialog" aria-modal="true" aria-labelledby="trashDlgTitle">
-  <div class="dlg-backdrop" data-dlg="trash"></div>
-  <div class="dlg-panel dlg-wide">
-    <div class="dlg-head-row">
-      <h2 id="trashDlgTitle">回收站</h2>
-      <button type="button" class="icon-btn" id="trashDlgClose" aria-label="关闭回收站">×</button>
-    </div>
-    <p id="trashDlgDesc" class="dlg-desc">删除的作品会先放在这里，可随时恢复或彻底删除。</p>
-    <ul class="trash-list" id="shelfTrashList"></ul>
-    <p class="trash-empty" id="shelfTrashEmpty" hidden>回收站是空的。</p>
-    <div class="dlg-acts trash-acts">
-      <button type="button" class="btn-ghost" id="btnTrashEmptyAll">清空回收站</button>
-      <button type="button" class="btn-ghost" id="btnTrashDone">完成</button>
-    </div>
-  </div>
-</div>
-
-<div class="dlg" id="updateDlg" hidden role="dialog" aria-modal="true" aria-labelledby="updateDlgTitle">
-  <div class="dlg-backdrop" data-dlg="update"></div>
-  <div class="dlg-panel">
-    <div class="dlg-head-row">
-      <h2 id="updateDlgTitle">软件更新</h2>
-      <button type="button" class="icon-btn" id="updateDlgClose" aria-label="关闭">×</button>
-    </div>
-    <p id="updateDlgDesc" class="dlg-desc"></p>
-    <div class="update-meta" id="updateMeta"></div>
-    <div class="dlg-acts">
-      <button type="button" class="btn-ghost" id="btnUpdateLater">稍后</button>
-      <button type="button" class="btn-primary" id="btnUpdateNow">立即更新</button>
-    </div>
-  </div>
-</div>
-
-<div class="dlg" id="inputDlg" hidden role="dialog" aria-modal="true" aria-labelledby="inputDlgTitle">
-  <div class="dlg-backdrop" data-dlg="input"></div>
-  <div class="dlg-panel">
-    <h2 id="inputDlgTitle">重命名</h2>
-    <p id="inputDlgDesc"></p>
-    <input type="text" class="dlg-field" id="inputDlgField" aria-label="输入内容" autocomplete="off" spellcheck="false">
-    <div class="dlg-acts">
-      <button type="button" class="btn-ghost" data-dlg="input">取消</button>
-      <button type="button" class="btn" id="inputDlgOk">确定</button>
-    </div>
-  </div>
-</div>
-
-<div class="dlg" id="confirmDlg" hidden role="dialog" aria-modal="true" aria-labelledby="confirmDlgTitle">
-  <div class="dlg-backdrop" data-dlg="confirm"></div>
-  <div class="dlg-panel">
-    <h2 id="confirmDlgTitle">确认</h2>
-    <p id="confirmDlgDesc"></p>
-    <div class="dlg-acts">
-      <button type="button" class="btn-ghost" data-dlg="confirm">取消</button>
-      <button type="button" class="btn" id="confirmDlgOk">确定</button>
-    </div>
-  </div>
-</div>
-
 <main class="workbench" id="workbench">
   <aside class="sidebar" aria-label="作品文件树">
     <div class="side-head">
@@ -282,13 +224,6 @@
   <button type="button" class="gb-btn gb-primary" data-gb="accept">采纳 <kbd>Tab</kbd></button>
   <button type="button" class="gb-btn" data-gb="cycle">换一版 <kbd>⇧Tab</kbd></button>
   <button type="button" class="gb-btn" data-gb="dismiss">忽略 <kbd>Esc</kbd></button>
-</div>
-<!-- 更多续写选项下拉（唯一：连写 2/3 段、换个写法…） -->
-<div class="x-more" id="xMore" hidden role="menu" aria-label="更多续写选项">
-  <button type="button" class="x-more-item" role="menuitem" data-xmore="cont2">连写 2 段</button>
-  <button type="button" class="x-more-item" role="menuitem" data-xmore="cont3">连写 3 段</button>
-  <div class="x-more-sep" role="separator"></div>
-  <button type="button" class="x-more-item" role="menuitem" data-xmore="style">换个写法…</button>
 </div>
 
 <!-- ============ 梦境（= 抉择模式） ============ -->
@@ -440,6 +375,10 @@
 <div id="reactToast"></div>
 <!-- F2 设置/主题/正文字号挂载点（单 root 多 portal；隐藏挂载点，节点都 portal 到原 .rd-slot 位置） -->
 <div id="reactSettings" hidden></div>
+<!-- F5 对话框（#12）挂载点：4 个 AlertDialog（输入/确认/书架回收站/软件更新）由 ui/features/alerts/AlertsIsland.tsx 渲染 -->
+<div id="reactAlerts" hidden></div>
+<!-- F6 ▾ 菜单（#6）挂载点：Base UI Menu（连写 2/3 段、换个写法…）由 ui/features/xmore/XMoreIsland.tsx 渲染 -->
+<div id="reactXMore" hidden></div>
 <!-- 续写就绪播报（读屏专用；只在 ghost ready 时写一句，见 app.js announceGhost） -->
 <span id="ghostLive" class="sr-only" role="status" aria-live="polite"></span>
 

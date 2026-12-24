@@ -20,7 +20,14 @@ export interface AlertDialogRootProps extends Omit<ComponentProps<typeof Base.Ro
 
 function AlertDialogRoot({ escClosable = true, onOpenChange, ...rest }: AlertDialogRootProps) {
   const handle: ComponentProps<typeof Base.Root>['onOpenChange'] = (open, details) => {
-    if (!open && !escClosable && details.reason === 'escape-key') return;
+    if (!open && details.reason === 'escape-key' && !escClosable) {
+      // 否决 Esc：原语在 cancel 之前已 setOpen(false)，且未 cancel 时会
+      // preventDefault + stopPropagation 把 Esc 吞掉（连 layerStack 都收不到）。
+      // cancel 让它回滚到 open，allowPropagation 把 Esc 放回文档流。
+      details.cancel();
+      details.allowPropagation();
+      return;
+    }
     onOpenChange?.(open, details.reason);
   };
   return <Base.Root {...rest} onOpenChange={handle} />;

@@ -1,23 +1,21 @@
 /**
- * E2 硬验收 4：kit（Dialog + DialogHost / Menu / Button / Toast / Focus / dom）。
+ * E2 硬验收 4：kit（Menu / Button / Toast / dom；Dialog/Focus 旧手写件 F5 已删，见下）。
  *
  * Node 环境没有 DOM —— 用 e2-fakes 的最小假元素；需要 `document` 的地方用
  * `vi.stubGlobal('document', …)` 临时注入（测完 restoreAllMocks/stubGlobal 还原），
  * 不引 jsdom（vitest.config.ts 里 environment 固定 node，加了 jsdom 会拖全仓测试时间）。
  *
- * 「双跑」口径的断言也写在这里：dialog 的 hidden 切换 / open 幂等 / 无 layer 不进栈 /
- * closeFromLayer 不回摘 —— 这些正是旧代码逐步等价的地方。
+ * F5 起手写 kit/dialog.ts 与 kit/focus.ts 已删（无生产引用）；原 kit/Dialog 与 kit/Focus 的
+ * 行为面由 e6-f5-alert.test.tsx / e6-kit-react.test.tsx 覆盖（React 版 HostedAlertDialog / Dialog）。
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { createDialog, createDialogHost } from '../ui/kit/dialog.js';
 import { createMenu, itemsOf, stepIndex } from '../ui/kit/menu.js';
 import { BUTTON_CLASS, adoptButton, buttonClass } from '../ui/kit/button.js';
 import { TOAST_MS_ACTION, TOAST_MS_PLAIN, createToast } from '../ui/kit/toast.js';
-import { createFocusKeeper, focusables, isVisibleish, nextFocusIndex, trapTab } from '../ui/kit/focus.js';
 import { $, $$, el, isHidden, on, setHidden, setText } from '../ui/kit/dom.js';
-import { LAYER_PRIORITY, createLayerStack } from '../ui/services/layer-stack.js';
-import { fakeEl, fakeHistory, type FakeEl } from './e2-fakes.js';
+import { LAYER_PRIORITY } from '../ui/services/layer-stack.js';
+import { fakeEl, type FakeEl } from './e2-fakes.js';
 import { blankComments } from './e2-source.js';
 
 const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
@@ -28,218 +26,6 @@ afterEach(() => {
 
 /** 把 fakeEl 当 HTMLElement 用（只用了几个字段，声明层面必须过 tsc）。 */
 const asEl = (e: FakeEl): HTMLElement => e as unknown as HTMLElement;
-
-/* ============================ kit/Dialog ============================ */
-
-describe('kit/Dialog · createDialog（hidden 切换 + 回调）', () => {
-  it('初始隐藏：isOpen() 看 root.hidden === false', () => {
-    const root = fakeEl();
-    root.hidden = true;
-    const d = createDialog({ id: 'x', root: asEl(root) });
-    expect(d.isOpen()).toBe(false);
-    expect(d.id).toBe('x');
-  });
-
-  it('open() 置 hidden=false、调 onOpen，返回 true；再 open() 是 false 且不再调 onOpen', () => {
-    const root = fakeEl();
-    root.hidden = true;
-    let opens = 0;
-    const d = createDialog({
-      id: 'x',
-      root: asEl(root),
-      onOpen: () => {
-        opens += 1;
-      },
-    });
-    expect(d.open()).toBe(true);
-    expect(root.hidden).toBe(false);
-    expect(opens).toBe(1);
-    expect(d.open()).toBe(false);
-    expect(opens).toBe(1);
-  });
-
-  it('close() 置 hidden=true、调 onClose；已经关着 → false 且不再调 onClose', () => {
-    const root = fakeEl();
-    root.hidden = false;
-    let closes = 0;
-    const d = createDialog({
-      id: 'x',
-      root: asEl(root),
-      onClose: () => {
-        closes += 1;
-      },
-    });
-    expect(d.close()).toBe(true);
-    expect(root.hidden).toBe(true);
-    expect(closes).toBe(1);
-    expect(d.close()).toBe(false);
-    expect(closes).toBe(1);
-  });
-
-  it('onOpen 在 hidden=false 之后调（旧代码「先显示再锁滚动」的顺序）', () => {
-    const root = fakeEl();
-    root.hidden = true;
-    let hiddenAtCallback: boolean | null = null;
-    const d = createDialog({
-      id: 'x',
-      root: asEl(root),
-      onOpen: () => {
-        hiddenAtCallback = root.hidden;
-      },
-    });
-    d.open();
-    expect(hiddenAtCallback).toBe(false);
-  });
-
-  it('trapFocus 默认关（双跑期不改变现网焦点行为）', () => {
-    const root = fakeEl();
-    root.hidden = true;
-    const d = createDialog({ id: 'x', root: asEl(root) });
-    d.open();
-    // 没有 addEventListener('keydown') → 焦点圈定没挂
-    expect(root.listeners.get('keydown')).toBeUndefined();
-    d.dispose();
-  });
-
-  it('trapFocus: true 会挂 keydown，关闭后解绑', () => {
-    const root = fakeEl();
-    root.hidden = true;
-    const d = createDialog({ id: 'x', root: asEl(root), trapFocus: true });
-    d.open();
-    expect((root.listeners.get('keydown') ?? []).length).toBe(1);
-    d.close();
-    expect((root.listeners.get('keydown') ?? []).length).toBe(0);
-  });
-});
-
-describe('kit/DialogHost · 与 layerStack 的接线', () => {
-  function makeHost() {
-    const hist = fakeHistory();
-    const stack = createLayerStack({ history: hist });
-    const host = createDialogHost(stack);
-    const root = fakeEl();
-    root.hidden = true;
-    return { hist, stack, host, root };
-  }
-
-  it('有 layer 的弹层：open() → pushHistory（历史 +1）、hidden=false、onOpenChange(true,"api")', () => {
-    const { hist, stack, host, root } = makeHost();
-    const seen: Array<[boolean, string]> = [];
-    const h = host.register(
-      { id: 'export', root: asEl(root) },
-      { layer: 'export', onOpenChange: (open, reason) => seen.push([open, reason]) },
-    );
-    expect(h.layer).toBe('export');
-    expect(h.open()).toBe(true);
-    expect(root.hidden).toBe(false);
-    expect(hist.pushed).toEqual([{ layer: 'export' }]);
-    expect(stack.isOpen('export')).toBe(true);
-    expect(seen).toEqual([[true, 'api']]);
-  });
-
-  it('无 layer 的弹层（#confirmDlg 口径）：open() 不进 layerStack、不碰历史', () => {
-    const { hist, stack, host, root } = makeHost();
-    const h = host.register({ id: 'confirm', root: asEl(root) });
-    expect(h.layer).toBeNull();
-    h.open();
-    expect(hist.pushed).toEqual([]);
-    expect(stack.size()).toBe(0);
-    expect(stack.isOpen('confirm')).toBe(false);
-  });
-
-  it('close()（代码主动关）：hidden=true、摘 layerStack、onOpenChange(false,"api")', () => {
-    const { hist, stack, host, root } = makeHost();
-    const seen: Array<[boolean, string]> = [];
-    const h = host.register(
-      { id: 'export', root: asEl(root) },
-      { layer: 'export', onOpenChange: (open, reason) => seen.push([open, reason]) },
-    );
-    h.open();
-    expect(h.close()).toBe(true);
-    expect(root.hidden).toBe(true);
-    expect(stack.size()).toBe(0);
-    // 它是唯一（也是最后一个）历史层 → 内部 back 一次
-    expect(hist.backs).toBe(1);
-    expect(seen).toEqual([
-      [true, 'api'],
-      [false, 'api'],
-    ]);
-  });
-
-  it('Esc / 返回键路径：closeTop() → 回调 → closeFromLayer() → onOpenChange(false,"layer")', () => {
-    const { stack, host, root } = makeHost();
-    const seen: Array<[boolean, string]> = [];
-    const h = host.register(
-      { id: 'export', root: asEl(root) },
-      { layer: 'export', onOpenChange: (open, reason) => seen.push([open, reason]) },
-    );
-    h.open();
-    expect(stack.top()).toBe('export');
-    stack.closeTop();
-    expect(root.hidden).toBe(true);
-    expect(h.isOpen()).toBe(false);
-    expect(stack.size()).toBe(0);
-    expect(seen).toEqual([
-      [true, 'api'],
-      [false, 'layer'],
-    ]);
-  });
-
-  it('closeFromLayer 是幂等的（已经关了就 false，不重复发通知）', () => {
-    const { stack, host, root } = makeHost();
-    let calls = 0;
-    const h = host.register(
-      { id: 'export', root: asEl(root) },
-      {
-        layer: 'export',
-        onOpenChange: () => {
-          calls += 1;
-        },
-      },
-    );
-    h.open();
-    expect(h.closeFromLayer()).toBe(true);
-    expect(h.closeFromLayer()).toBe(false);
-    expect(calls).toBe(2); // open 一次 + closeFromLayer 一次
-    expect(stack.size()).toBe(0);
-  });
-
-  it('重复 open() 不重复 pushHistory（栈里只一条 export）', () => {
-    const { hist, stack, host, root } = makeHost();
-    const h = host.register({ id: 'export', root: asEl(root) }, { layer: 'export' });
-    h.open();
-    expect(h.open()).toBe(false);
-    expect(hist.pushed.length).toBe(1);
-    expect(stack.size()).toBe(1);
-  });
-
-  it('get / openDialogs：按打开顺序；关掉后从名单里消失', () => {
-    const { host, root } = makeHost();
-    const root2 = fakeEl();
-    root2.hidden = true;
-    const a = host.register({ id: 'export', root: asEl(root) }, { layer: 'export' });
-    const b = host.register({ id: 'log', root: asEl(root2) }, { layer: 'log' });
-    expect(host.get('export')).toBe(a);
-    expect(host.get('nope')).toBeNull();
-    a.open();
-    b.open();
-    expect(host.openDialogs()).toEqual(['export', 'log']);
-    a.close();
-    expect(host.openDialogs()).toEqual(['log']);
-  });
-
-  it('同一层的弹层优先级名在 LAYER_PRIORITY 里（不然 Esc 排序会变成 0）', () => {
-    expect(Object.keys(LAYER_PRIORITY)).toContain('export');
-  });
-
-  it('dispose 清空注册表（不抛）', () => {
-    const { host, root } = makeHost();
-    host.register({ id: 'export', root: asEl(root) }, { layer: 'export' });
-    expect(() => host.dispose()).not.toThrow();
-    expect(host.get('export')).toBeNull();
-    expect(host.openDialogs()).toEqual([]);
-  });
-});
 
 describe('app.js · DialogHost 接线（静态断言）', () => {
   const code = blankComments(APP_JS);
@@ -328,14 +114,18 @@ describe('app.js · DialogHost 接线（静态断言）', () => {
     expect(seg).toContain('subscribeFormat(');
   });
 
-  it('#confirmDlg 注册但不给 layer（现网 Esc 落不到它，双跑期不新增 Esc 行为）', () => {
-    const i = code.indexOf("id: 'confirm'");
-    expect(i).toBeGreaterThan(0);
-    const body = code.slice(i, code.indexOf('}\n', i));
-    expect(body).not.toContain('layer:');
+  it('F5：4 个 AlertDialog（input/confirm/shelfTrash/update）注册都不给 layer（不进 layerStack）', () => {
+    // 行为面（Esc 不关且不吞 / 无 backdrop 关 / 焦点）见 e6-f5-alert.test.tsx。
+    for (const id of ['input', 'confirm', 'shelfTrash', 'update']) {
+      const i = code.indexOf(`id: '${id}'`);
+      expect(i, `id: '${id}'`).toBeGreaterThan(0);
+      const end = code.indexOf('});', i);
+      const body = code.slice(i, end);
+      expect(body, `${id} 不带 layer`).not.toContain('layer:');
+    }
+    expect(code).toContain('mountAlerts(document.getElementById(\'reactAlerts\')');
     expect(code).toContain('openConfirmDlg');
-    // 确认框的 30ms 聚焦沿用旧写法（onOpen 里 setTimeout）
-    expect(code).toContain('confirmDlgOk.focus()');
+    expect(code).not.toContain('confirmDlgOk.focus()');
   });
 });
 
@@ -517,16 +307,18 @@ describe('kit/Menu · createMenu（开/关/键盘）', () => {
   });
 });
 
-describe('app.js · ▾ 菜单（现状说明：行为仍手写，kit/Menu 未接线）', () => {
+describe('app.js · ▾ 菜单（F6 已迁 Base UI Menu：ui/features/xmore/XMoreIsland.tsx）', () => {
   const code = blankComments(APP_JS);
 
-  it('xMore 的 keydown 仍是手写 ↑↓（E2 只落了 kit，没换实现；偏差已报）', () => {
-    expect(code).toContain("xMore.addEventListener('keydown'");
+  it('手写 keydown / 手写 DOM 引用已删（↑↓、Esc、点外全交 Base UI Menu 原语）', () => {
+    expect(code).not.toContain("xMore.addEventListener('keydown'");
+    expect(code).not.toContain("var xMore = $('#xMore')");
   });
 
-  it('xmore 已进 layerStack（prio 110 最高）—— 这是 Esc 排序的关键一条', () => {
-    expect(code).toContain("layerStack.pushGuard('xmore'");
-    expect(code).toContain("layerStack.close('xmore')");
+  it('xmore 已进 layerStack（prio 110 最高）—— 走 MenuHost 守卫层注册', () => {
+    expect(code).toContain('createReactMenuHost(layerStack)');
+    expect(code).toContain("layer: 'xmore'");
+    expect(code).toContain('mountXMore(document.getElementById(\'reactXMore\')');
     expect(LAYER_PRIORITY.xmore).toBe(110);
   });
 
@@ -754,86 +546,6 @@ describe('e2-source · blankComments（只剥注释、留着字符串与正则�
   });
 });
 
-/* ============================ kit/Focus ============================ */
-
-describe('kit/Focus · focusables / isVisibleish / nextFocusIndex / trapTab', () => {
-  it('focusables 过滤掉 hidden 与 aria-hidden="true"（含祖先）', () => {
-    const box = fakeEl();
-    const a = fakeEl('button');
-    const b = fakeEl('button');
-    b.hidden = true;
-    const c = fakeEl('button');
-    const father = fakeEl();
-    father.setAttribute('aria-hidden', 'true');
-    c.parentElement = father;
-    box.items = [a, b, c];
-    expect(focusables(asEl(box))).toEqual([asEl(a)]);
-  });
-
-  it('focusables(null) → []（不抛）', () => {
-    expect(focusables(null)).toEqual([]);
-    expect(focusables(undefined)).toEqual([]);
-  });
-
-  it('isVisibleish：自身或祖先 hidden 都算不可见', () => {
-    const grand = fakeEl();
-    const parent = fakeEl();
-    parent.parentElement = grand;
-    const node = fakeEl();
-    node.parentElement = parent;
-    expect(isVisibleish(asEl(node))).toBe(true);
-    grand.hidden = true;
-    expect(isVisibleish(asEl(node))).toBe(false);
-  });
-
-  it('nextFocusIndex：正常前后移、边界绕回、当前不在列表里（-1）', () => {
-    expect(nextFocusIndex(3, 0, false)).toBe(1);
-    expect(nextFocusIndex(3, 2, false)).toBe(0);
-    expect(nextFocusIndex(3, 0, true)).toBe(2);
-    expect(nextFocusIndex(3, -1, false)).toBe(0);
-    expect(nextFocusIndex(3, -1, true)).toBe(2);
-    expect(nextFocusIndex(0, 0, false)).toBe(-1);
-  });
-
-  it('trapTab：末项按 Tab 绕回第一项（返回 true 表示已接管）', () => {
-    const box = fakeEl();
-    const a = fakeEl('button');
-    const b = fakeEl('button');
-    box.items = [a, b];
-    expect(trapTab(asEl(box), { key: 'Tab', target: asEl(b) })).toBe(true);
-    expect(a.focusCount).toBe(1);
-  });
-
-  it('trapTab：首项按 Shift+Tab 绕回末项', () => {
-    const box = fakeEl();
-    const a = fakeEl('button');
-    const b = fakeEl('button');
-    box.items = [a, b];
-    expect(trapTab(asEl(box), { key: 'Tab', shiftKey: true, target: asEl(a) })).toBe(true);
-    expect(b.focusCount).toBe(1);
-  });
-
-  it('trapTab：中间项不接管（让浏览器自己走）；非 Tab 键不接管；空容器不接管', () => {
-    const box = fakeEl();
-    const a = fakeEl('button');
-    const b = fakeEl('button');
-    const c = fakeEl('button');
-    box.items = [a, b, c];
-    expect(trapTab(asEl(box), { key: 'Tab', target: asEl(b) })).toBe(false);
-    expect(trapTab(asEl(box), { key: 'Enter', target: asEl(c) })).toBe(false);
-    const empty = fakeEl();
-    expect(trapTab(asEl(empty), { key: 'Tab' })).toBe(false);
-    expect(trapTab(null, { key: 'Tab' })).toBe(false);
-  });
-
-  it('createFocusKeeper：save/restore 记住焦点（无 document 时安全为空）', () => {
-    const keeper = createFocusKeeper();
-    expect(() => keeper.save()).not.toThrow();
-    expect(() => keeper.restore()).not.toThrow();
-    expect(keeper.saved()).toBeNull();
-  });
-});
-
 /* ============================ kit/dom ============================ */
 
 describe('kit/dom · $ / $$ / el / on / setHidden / setText', () => {
@@ -972,8 +684,10 @@ describe('app.js · IIFE 顶层声明不得重复 / 不得遮蔽 import（P0 预
     // 章节侧 purge 用 import 的 purgeTrashEntry（状态不再是 undefined）
     expect(code).toContain('state.trash = purgeTrashEntry(state.trash, id);');
     expect(code).toContain('state.trash = clearTrash();');
-    // 书架侧按钮绑的是改名后的函数
-    expect(code).toContain('purgeShelfTrash(t.id)');
-    expect(code).toContain("$('#btnTrashEmptyAll').addEventListener('click', emptyShelfTrash)");
+    // 书架侧按钮（F5 起在 alerts 岛）经 actions 回 app.js 的改名后函数
+    expect(code).toContain('trashRestore: function (id) { restoreBook(id); },');
+    expect(code).toContain('trashPurge: function (id) { purgeShelfTrash(id); },');
+    expect(code).toContain('trashEmpty: function () { emptyShelfTrash(); },');
+    expect(code).not.toContain("$('#btnTrashEmptyAll')");
   });
 });

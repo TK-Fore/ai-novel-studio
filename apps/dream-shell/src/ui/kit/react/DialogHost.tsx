@@ -1,7 +1,7 @@
 /**
  * kit/DialogHost（React 侧）：store-backed 注册表 ↔ services/layer-stack。
  *
- * 语义照手写 createDialogHost（kit/dialog.ts）逐点对齐：
+ * 语义照旧手写 createDialogHost（kit/dialog.ts，F5 已删）逐点对齐：
  *  - register({ id, layer })：有层名 → open 时 pushHistory(layer, closeFromLayer)，
  *    Esc/返回键经 layerStack 关；代码关 → stack.close(layer) 摘栈；
  *  - 无层名（confirm/input 类）→ 不进 layerStack（双跑期不新增 Esc 行为）；
@@ -15,6 +15,7 @@
 import type { ComponentProps, ReactNode } from 'react';
 import { createStore, useStore, type Store } from '../../store';
 import { Dialog } from './Dialog';
+import { AlertDialog } from './AlertDialog';
 
 export type HostChangeReason = 'api' | 'layer';
 
@@ -136,5 +137,27 @@ export function HostedDialog({ host, id, children, ...rest }: HostedDialogProps)
     >
       {children}
     </Dialog.Root>
+  );
+}
+
+export interface HostedAlertDialogProps extends Omit<ComponentProps<typeof AlertDialog.Root>, 'open' | 'onOpenChange'> {
+  host: ReactDialogHost;
+  id: string;
+  children?: ReactNode;
+}
+
+/** AlertDialog 的受控绑定（F5，#12）：与 HostedDialog 同一份 host.store；原生 Esc/Close 关闭请求交回 host。 */
+export function HostedAlertDialog({ host, id, children, ...rest }: HostedAlertDialogProps) {
+  const open = useStore(host.store, (s) => s.open[id] === true);
+  return (
+    <AlertDialog.Root
+      {...rest}
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) host.get(id)?.close();
+      }}
+    >
+      {children}
+    </AlertDialog.Root>
   );
 }

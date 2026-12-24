@@ -21,6 +21,8 @@ export { Sheet } from './Sheet';
 export {
   createReactDialogHost,
   HostedDialog,
+  HostedAlertDialog,
+  type HostedAlertDialogProps,
   type ReactDialogHost,
   type HostDialogHandle,
   type HostedDialogSpec,

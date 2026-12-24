@@ -245,7 +245,7 @@
   --z-toolbar: 30;        /* .sel-toolbar（桌面） */
   --z-scrim-sheet: 55;    /* .scrim（手机抽屉遮罩） */
   --z-card-menu: 120;     /* #cardMenu / #pickerMenu（书架层内） */
-  --z-dialog: 130;        /* .dlg（#trashDlg/#updateDlg/#inputDlg/#confirmDlg） */
+  --z-dialog: 130;        /* F5：4 个 AlertDialog（.alert-backdrop/.alert-viewport：输入/确认/书架回收站/软件更新） */
 
   /* —— features/continuation（E3）：文风卡面板四个尺寸 ——
    * 面板复用 #drawer 壳（同一宽度 336px）；手机是 bottom sheet，高度 80dvh；

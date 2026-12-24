@@ -6,11 +6,11 @@
  * 变体只有 3 个，不许 feature 私加。
  */
 
-import type { ButtonHTMLAttributes } from 'react';
+import type { ComponentPropsWithRef } from 'react';
 import { buttonClass, type ButtonVariant } from '../button';
 import { mergeClass } from './class-names';
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+export interface ButtonProps extends ComponentPropsWithRef<'button'> {
   variant?: ButtonVariant;
   /** 危险操作（现网 is-danger 修饰）。 */
   danger?: boolean;
