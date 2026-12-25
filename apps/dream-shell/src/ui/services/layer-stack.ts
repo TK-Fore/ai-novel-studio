@@ -8,9 +8,11 @@
  *                                 只参与 Esc 排序，不碰 history。
  *
  * Esc 不再手写 if 链：document 的 keydown 只需调 closeTop()，它按 prio 取最高的一层去关。
- * 顺序来自 M4（现网 2706 行那条 if 链的实况），不许调：
- *   xmore 110 > sheet 100 > trash 90 > log 80 > export 70 > settings 60
- *   > cand 50 > side 40 > ghost 30 > sel 20 > dream 10
+ * 顺序来自 M4（现网 2706 行那条 if 链的实况），不许调；F9 新增书架侧两个锚定菜单守卫层
+ * （cardMenu 105 / picker 104，紧贴 xmore 110 之下、sheet 100 之上 —— 旧 if 链里两处菜单
+ * 没有 Esc 分支，迁 Base UI Menu 后纳入栈序）：
+ *   xmore 110 > cardMenu 105 > picker 104 > sheet 100 > trash 90 > log 80 > export 70
+ *   > settings 60 > cand 50 > side 40 > ghost 30 > sel 20 > dream 10
  * 注意 Esc 不是 LIFO：后开的低优先级层要等前面高优先级的先关。
  *
  * 关掉某层时是否调 history.back()：只有「它是当前最后一个历史层」才调（与旧 closeLayer
@@ -19,6 +21,8 @@
 
 export type LayerName =
   | 'xmore'
+  | 'cardMenu'
+  | 'picker'
   | 'sheet'
   | 'trash'
   | 'log'
@@ -33,6 +37,8 @@ export type LayerName =
 /** Esc 关层顺序（数字大的先关）。改这里 = 改 M4 契约，必须同步改测试。 */
 export const LAYER_PRIORITY = {
   xmore: 110,
+  cardMenu: 105,
+  picker: 104,
   sheet: 100,
   trash: 90,
   log: 80,

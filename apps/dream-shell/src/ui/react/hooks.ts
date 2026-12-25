@@ -33,10 +33,11 @@ export function useLayerCount(stack?: LayerStack): number {
 
 /**
  * 8 个 blocker 的取法与 app.js 逐一对应：
- *  - dreamLayer / settingsModal 仍是 DOM 的 hidden（app.js 也是 $('#…')）；
- *  - sidebar 无 id、按类（app.js:413 $('.sidebar')）；drawer / actionSheet 按 id；
- *  - **exportModal / trashModal / logModal 例外（F3 / F4）**：三个节点都随弹层迁进 React 岛（Dialog.Portal），
- *    开没开的真源是 layerStack 的 'export' / 'trash' / 'log' 层（DialogHost register 时的 layer 名）。
+ *  - dreamLayer 仍是 DOM 的 hidden（app.js 也是 $('#dreamLayer')）；
+ *  - sidebar 无 id、按类（app.js $('.sidebar')）；
+ *  - **exportModal / trashModal / logModal / settingsModal / actionSheet / drawer 例外（F3 / F4 / F7 / F11 / F12）**：
+ *    节点都随弹层迁进 React 岛（Dialog.Portal / DrawerIsland），开没开的真源是 layerStack 的
+ *    'export' / 'trash' / 'log' / 'settings' / 'sheet' / 'cand' 层（DialogHost register 时的 layer 名）。
  *    这里用 LayerLike 的最小形状 `{ hidden: !isOpen('…') }` 喂回同一套 blockersFromDom，
  *    blockedFor 的 8 项语义一字不改（app.js 的 currentBlocked 同样传 `{ hidden: !<dlg>.isOpen() }`）。
  */
@@ -44,11 +45,11 @@ function readBlockers(stack: LayerStack): DomBlockerSet {
   return {
     dreamLayer: document.getElementById('dreamLayer'),
     exportModal: { hidden: !stack.isOpen('export') },
-    settingsModal: document.getElementById('settingsModal'),
+    settingsModal: { hidden: !stack.isOpen('settings') },
     trashModal: { hidden: !stack.isOpen('trash') },
     logModal: { hidden: !stack.isOpen('log') },
-    drawer: document.getElementById('drawer'),
-    actionSheet: document.getElementById('actionSheet'),
+    drawer: { open: stack.isOpen('cand') },
+    actionSheet: { hidden: !stack.isOpen('sheet') },
     sidebar: document.querySelector('.sidebar'),
   };
 }

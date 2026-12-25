@@ -51,6 +51,17 @@
    * portal 进来的真节点（#themeBtn / #sbTheme / #fsDec|Val|Inc / #themeGrid）在布局上等于直接挂在原位。
    * 挂载点 #reactSettings 自身是 hidden，不参与布局。 */
   .rd-slot { display: contents; }
+  /* F11：#reactDrawer 也是 display:contents —— 桌面 ≥1240 的 <aside class="drawer"> 直接做 .workbench 第三列 */
+  #reactDrawer { display: contents; }
+  /* <1240：DrawerIsland 走 HostedDialog（Portal 到 body）—— popup 当右侧覆盖浮层；手机走 62dvh bottom sheet */
+  @media (max-width: 1239px) {
+    .drawer-backdrop { position: fixed; inset: 0; z-index: calc(var(--z-drawer) - 1); background: var(--backdrop); opacity: .32; }
+    .ui-dialog-popup.drawer { position: fixed; top: calc(var(--appbar-h, 52px)); right: 0; bottom: var(--sbh, 0px); left: auto; width: 336px; height: auto; z-index: var(--z-drawer); transform: none; box-shadow: -18px 0 44px rgba(0,0,0,.28); border: 0; border-left: 1px solid var(--line); border-radius: 0; }
+  }
+  @media (max-width: 767px) {
+    .drawer-backdrop { z-index: calc(var(--z-sheet) - 1); }
+    .ui-dialog-popup.drawer { top: auto; left: 0; right: 0; width: auto; height: min(62dvh, 100%); max-height: calc(var(--vvh, 100dvh) - 56px); z-index: var(--z-sheet); transform: none; border: 0; border-top: 1px solid var(--line); border-radius: 16px 16px 0 0; box-shadow: 0 -18px 44px rgba(0,0,0,.45); }
+  }
 
   /* ============ 顶栏 ============ */
   .topbar {
@@ -284,12 +295,13 @@
   .legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .legend .ai-dot { color: var(--ai); }
 
-  /* 选区工具条 */
-  .sel-toolbar {
-    position: fixed; z-index: var(--z-toolbar); display: flex; align-items: center; gap: 2px; padding: 4px;
+  /* 选区工具条（F10：kit/Popover 出 DOM——.ui-popover-popup.sel-toolbar 提权覆盖 kit.css 基皮；
+     Positioner 外层给 fixed 定位由 floating-ui 写 left/top，z 放这里） */
+  .sel-positioner { z-index: var(--z-toolbar); }
+  .ui-popover-popup.sel-toolbar {
+    display: flex; align-items: center; gap: 2px; padding: 4px;
     background: var(--raised); border: 1px solid var(--line); border-radius: 11px; box-shadow: var(--shadow);
   }
-  .sel-toolbar[hidden] { display: none; }
   .sel-act { height: 30px; padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--ink); font-size: 12.5px; }
   .sel-act:hover { background: var(--hover); color: var(--brand); }
   .sel-close { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-faint); font-size: 14px; }
@@ -360,11 +372,12 @@
   .seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
   .seg button { min-height: 24px; padding: 1px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font-size: 11px; }
   .seg button[aria-pressed='true'] { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
-  /* F3 · #exFmtSeg（导出格式）已换 ToggleGroup + Toggle：沿用 .seg 旧皮与选中态 --brand（W11），
-   * 用 #exFmtSeg 前缀压过 kit.css 的 .ui-toggle-group / .ui-toggle / .ui-toggle[data-pressed] 基皮
-   * （kit.css 构建后排在 shell.css 之后；不重定义 .ui-*，只提自己的选择器权重）。
-   * 余下两处 .seg（#shelfViewSeg / #stagedDiffSeg）仍是手写 button —— 归 F8。 */
-  #exFmtSeg.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+  /* F3/F8 · 三处 .seg（#exFmtSeg / #shelfViewSeg / #stagedDiffSeg）都已换 ToggleGroup + Toggle：
+   * 沿用 .seg 旧皮与选中态 --brand（W11），用 #id 前缀压过 kit.css 的 .ui-toggle-group 基皮（display/gap 是
+   * kit.csv 后到的同权重规则）。子按钮的皮仍吃下面 `.seg button` / `.seg button[aria-pressed='true']`
+   * （(0,1,1)/(0,2,1) > kit 的 .ui-toggle/.ui-toggle[data-pressed]），所以手机断点的 `.seg button` 字号/高度照样生效。
+   * 不重定义 .ui-*，只提自己的选择器权重。 */
+  #exFmtSeg.seg, #shelfViewSeg.seg, #stagedDiffSeg.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
   #exFmtSeg .ui-toggle { min-height: 24px; padding: 1px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font-size: 11px; }
   #exFmtSeg .ui-toggle[data-pressed] { background: var(--brand); color: var(--brand-ink); font-weight: 600; }
   .pane-count { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -388,6 +401,7 @@
   .origin-pane .pane-head { border-bottom-color: var(--line-soft); }
   .origin-pane .pane-head { gap: 6px; }
   .origin-toggle, .origin-reopen { flex: 0 0 auto; white-space: nowrap; }
+  .dream-grid .origin-reopen[hidden] { display: none; }
   .origin-body { flex: 1; overflow: auto; padding: 22px 34px 40px; }
   .origin-body .ob { margin: 0; font-family: "Noto Serif SC", "Songti SC", "STSong", Georgia, serif; font-size: 16px; line-height: 1.95; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
   .origin-body .ob + .ob { margin-top: 10px; }
@@ -580,6 +594,10 @@
   .ms-count { font-size: 11px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
   .ms-field { margin-bottom: 10px; }
   .ms-label { display: block; margin-bottom: 5px; font-size: 11.5px; font-weight: 500; color: var(--ink-soft); }
+  /* F12：Field（kit）在设置面板里沿用 ms 视觉；.ui-field 自身的 label 样式保留 */
+  .ms-field .ui-field { gap: 5px; }
+  .ms-field .ui-field-label { margin-bottom: 0; font-size: 11.5px; font-weight: 500; color: var(--ink-soft); }
+  .ms-field-col { display: block; }
   .ms-input {
     width: 100%; min-height: 36px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 9px;
     background: var(--editor); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.5;
@@ -702,26 +720,22 @@
   .drawer .drawer-apply-btn { width: 100%; min-height: 48px; font-size: 15px; }
 
   .dream-back { display: none; }
-  .dream-tabs { display: none; }
+  #dreamTabs.dream-tabs { display: none; }
   .dream-mbar { display: none; }
 
   /* 层级约定：浮层 55/56 < 梦境 60 < 弹窗(.modal) 80 < 操作确认条 90 < 轻提示 100；
-     确认条必须高于弹窗，否则回收站弹窗里的「彻底删除 / 清空回收站」确认会被 modal 遮住。 */
-  .action-sheet { position: fixed; inset: 0; z-index: var(--z-confirm-sheet); display: flex; flex-direction: column; justify-content: flex-end; }
-  .action-sheet[hidden] { display: none; }
-  .action-scrim { position: absolute; inset: 0; background: rgba(4, 6, 10, .55); }
-  .action-panel {
-    position: relative; max-height: 82vh; overflow: auto; background: var(--panel); border-radius: 16px 16px 0 0; border-top: 1px solid var(--line);
-    padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -18px 44px rgba(0,0,0,.45);
-    animation: sheetUp .22s cubic-bezier(.2,.8,.2,1);
-  }
+     确认条必须高于弹窗，否则回收站弹窗里的「彻底删除 / 清空回收站」确认会被 modal 遮住。
+     F7：#3 底部操作 sheet 迁 kit/Sheet（.ui-sheet-popup 62dvh + 抓杆在 kit.css）；
+     这里只补 z 层、内边距与条目皮（.ui-sheet-popup.sheet-panel 权重压过 kit 基皮，不重定义 .ui-*）。 */
+  .sheet-backdrop { z-index: var(--z-confirm-sheet); background: rgba(4, 6, 10, .55); }
+  .ui-sheet-popup.sheet-panel { z-index: var(--z-confirm-sheet); padding: 0 12px calc(12px + env(safe-area-inset-bottom, 0px)); animation: sheetUp .22s cubic-bezier(.2,.8,.2,1); }
   @keyframes sheetUp { from { transform: translateY(26px); opacity: .5; } to { transform: none; opacity: 1; } }
-  .action-title { padding: 10px 12px 8px; font-size: 12px; letter-spacing: .03em; color: var(--ink-faint); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .action-list { display: flex; flex-direction: column; gap: 6px; }
-  .action-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: 54px; padding: 8px 14px; border: 0; border-radius: 12px; background: var(--raised); color: var(--ink); font-size: 15px; }
-  .action-item.is-danger { color: var(--hard); }
-  .action-sub { font-size: 11px; line-height: 1.4; color: var(--ink-faint); }
-  .action-cancel { width: 100%; min-height: 52px; margin-top: 8px; border: 0; border-top: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel); color: var(--ink-soft); font-size: 15px; }
+  .sheet-title { padding: 4px 12px 10px; font-family: inherit; font-size: 12px; font-weight: 400; letter-spacing: .03em; color: var(--ink-faint); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
+  .sheet-list { display: flex; flex-direction: column; gap: 6px; }
+  .sheet-item { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-height: 54px; padding: 8px 14px; border: 0; border-radius: 12px; background: var(--raised); color: var(--ink); font-size: 15px; }
+  .sheet-item.is-danger { color: var(--hard); }
+  .sheet-sub { font-size: 11px; line-height: 1.4; color: var(--ink-faint); }
+  .sheet-cancel { width: 100%; min-height: 52px; margin-top: 8px; border: 0; border-top: 1px solid var(--line-soft); border-radius: 12px; background: var(--panel); color: var(--ink-soft); font-size: 15px; }
 
   .toast { bottom: calc(var(--sbh) + 14px + var(--kb, 0px) + var(--dockh, 0px) + env(safe-area-inset-bottom, 0px)); }
 
@@ -786,10 +800,14 @@
     .editor-foot { display: none; }
 
     /* —— 选区动作条：贴键盘上沿的 dock（56px） —— */
-    .sel-toolbar {
-      left: 0 !important; right: 0; top: auto !important;
-      bottom: max(var(--kb, 0px), calc(var(--sbh) + env(safe-area-inset-bottom, 0px)));
-      z-index: var(--z-dock); height: 56px; padding: 6px 12px; gap: 8px; align-items: center; justify-content: flex-start;
+    .sel-positioner {
+      position: fixed !important; left: 0 !important; right: 0; top: auto !important;
+      bottom: max(var(--kb, 0px), calc(var(--sbh) + env(safe-area-inset-bottom, 0px))) !important;
+      z-index: var(--z-dock); transform: none !important;
+    }
+    .ui-popover-popup.sel-toolbar {
+      width: 100%;
+      height: 56px; padding: 6px 12px; gap: 8px; align-items: center; justify-content: flex-start;
       border-radius: 0; border: 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 24px rgba(0,0,0,.24);
       overflow-x: auto; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
       -webkit-touch-callout: none; user-select: none;
@@ -849,7 +867,7 @@
     .dream-top .doc, .dream-top .esc { display: none; }
     #dreamExit { display: none; }
     .dream-back { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; color: var(--ink); font-size: 24px; line-height: 1; flex: 0 0 auto; }
-    .dream-tabs { display: grid; grid-template-columns: repeat(3, 1fr); height: 40px; flex: 0 0 auto; background: var(--panel); border-bottom: 1px solid var(--line); }
+    #dreamTabs.dream-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; height: 40px; flex: 0 0 auto; background: var(--panel); border-bottom: 1px solid var(--line); }
     .dream-tabs button { position: relative; min-height: 40px; padding: 0 4px; border: 0; background: transparent; color: var(--ink-faint); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .dream-tabs button[aria-selected='true'] { color: var(--ink); font-weight: 600; }
     .dream-tabs button[aria-selected='true']::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 0; height: 2px; border-radius: 2px; background: var(--brand); }
@@ -954,7 +972,7 @@
     button.sb-item:hover { background: transparent; color: var(--ink-soft); }
     .idea-send:hover:not(:disabled) { border-color: var(--line); color: var(--ink); }
     .toast button:hover { text-decoration: none; }
-    .top-btn:active, .icon-btn:active, .mini-btn:active, .dream-entry:active, .doc-item:active, .opt-card:active, .action-item:active, .m-dock-act:active, .sel-act:active, .cand:active, .seg button:active { background: var(--hover); }
+    .top-btn:active, .icon-btn:active, .mini-btn:active, .dream-entry:active, .doc-item:active, .opt-card:active, .sheet-item:active, .m-dock-act:active, .sel-act:active, .cand:active, .seg button:active { background: var(--hover); }
   }
 
   /* —— 横屏矮屏降级 —— */
@@ -1101,17 +1119,11 @@
   /* 内层限宽 1040：1440 宽时可排 6 列 148px（7 列需 1156，故不会变 7 列） */
   .shelf-inner { max-width: 1040px; margin: 0 auto; }
 
-  /* —— 空态 —— */
-  .shelf-empty { max-width: 420px; margin: 9vh auto 0; text-align: center; }
-  .shelf-empty[hidden] { display: none; }
-  .shelf-empty-art { display: flex; justify-content: center; align-items: flex-end; gap: 9px; height: 88px; margin-bottom: 24px; }
-  .shelf-empty-art i { width: 44px; border-radius: 5px 5px 3px 3px; box-shadow: var(--shadow-sm); display: block; }
-  .shelf-empty-art .b1 { height: 60px; background: var(--warn); opacity: .55; transform: rotate(-5deg); }
-  .shelf-empty-art .b2 { height: 80px; background: var(--brand); opacity: .7; }
-  .shelf-empty-art .b3 { height: 68px; background: var(--ai); opacity: .55; transform: rotate(5deg); }
-  .shelf-empty h2 { margin: 0 0 8px; font-family: "Noto Serif SC", "Songti SC", Georgia, serif; font-size: 19px; font-weight: 600; }
-  .shelf-empty p { margin: 0 0 22px; font-size: 12.5px; line-height: 1.65; color: var(--ink-faint); }
-  .shelf-empty-acts { display: flex; gap: 10px; justify-content: center; }
+  /* —— 空态（F9：#17 迁 kit/EmptyState `.ui-empty`，旧 `.shelf-empty-art` 插画位已删） —— */
+  .ui-empty.shelf-empty { max-width: 420px; margin: 9vh auto 0; padding: 0; gap: 0; }
+  .ui-empty.shelf-empty h2 { margin: 0 0 8px; font-family: "Noto Serif SC", "Songti SC", Georgia, serif; font-size: 19px; font-weight: 600; }
+  .ui-empty.shelf-empty p { margin: 0 0 22px; font-size: 12.5px; line-height: 1.65; color: var(--ink-faint); }
+  .ui-empty.shelf-empty .ui-empty-acts { gap: 10px; }
 
   /* —— 卡片网格：竖版 3:4 书封 ——
      列下限定死 148px（auto-fit + 同值上限），空轨道折叠时剩余卡片仍保持 148px 宽，
@@ -1218,19 +1230,16 @@
   .list-ops .icon-btn { width: 30px; height: 30px; font-size: 13px; }
   .list-ops .icon-btn.is-danger:hover { background: var(--hard-soft); color: var(--hard); }
 
-  /* —— 卡片菜单 —— */
-  .card-menu {
-    position: fixed; z-index: var(--z-card-menu); min-width: 150px; padding: 5px;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow);
-  }
-  .card-menu[hidden] { display: none; }
-  .card-menu button {
+  /* —— 卡片菜单（F9：Base UI Menu，popup 带 .ui-menu-popup 底皮；positioner 负责层级） —— */
+  .card-menu-positioner { z-index: var(--z-card-menu); }
+  .ui-menu-popup.card-menu { min-width: 150px; padding: 5px; border-radius: 10px; box-shadow: var(--shadow); }
+  .ui-menu-item.card-menu-item {
     display: flex; align-items: center; gap: 9px; width: 100%; padding: 8px 10px;
-    border: 0; border-radius: 6px; background: transparent; color: var(--ink-soft); font-size: 12.5px; text-align: left;
+    border-radius: 6px; color: var(--ink-soft); font-size: 12.5px;
   }
-  .card-menu button:hover { background: var(--hover); color: var(--ink); }
-  .card-menu button.is-danger { color: var(--hard); }
-  .card-menu button.is-danger:hover { background: var(--hard-soft); }
+  .ui-menu-item.card-menu-item[data-highlighted] { background: var(--hover); color: var(--ink); }
+  .ui-menu-item.card-menu-item.is-danger { color: var(--hard); }
+  .ui-menu-item.card-menu-item.is-danger[data-highlighted] { background: var(--hard-soft); color: var(--hard); }
 
   /* —— 顶栏：书架按钮 + 书名列 —— */
   .shelf-btn {
@@ -1251,22 +1260,21 @@
   .book-pick .caret { flex: 0 0 auto; font-size: 10px; color: var(--ink-faint); }
   .book-pick .b-dirty { flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%; background: var(--warn); }
   .book-pick .b-dirty[hidden] { display: none; }
-  .picker {
-    position: absolute; top: calc(100% + 6px); left: 0; z-index: var(--z-card-menu); width: 320px; max-width: 78vw; padding: 6px;
-    border: 1px solid var(--line); border-radius: 12px; background: var(--panel); box-shadow: var(--shadow);
-  }
-  .picker[hidden] { display: none; }
+  /* 作品切换菜单（F9：由旧 listbox 改 Base UI Menu；popup 带 .ui-menu-popup 底皮，positioner 负责层级） */
+  .picker-positioner { z-index: var(--z-card-menu); }
+  .ui-menu-popup.picker { width: 320px; max-width: 78vw; padding: 6px; border-radius: 12px; box-shadow: var(--shadow); }
   .picker-list { max-height: 46vh; overflow: auto; }
-  .picker-item { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
-  .picker-item:hover { background: var(--hover); }
+  .ui-menu-item.picker-item { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 10px; border-radius: 8px; }
+  .ui-menu-item.picker-item:hover, .ui-menu-item.picker-item[data-highlighted] { background: var(--hover); }
   .picker-item .pi-name { font-size: 13px; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .picker-item .pi-meta { font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .picker-item.is-cur { background: var(--brand-soft); }
   .picker-item.is-cur .pi-name { color: var(--brand); }
   .picker-item .pi-cur { margin-left: 6px; font-size: 10px; font-weight: 500; color: var(--brand); }
+  .picker-empty { padding: 10px; font-size: 12px; color: var(--ink-faint); }
   .picker-foot { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
-  .picker-foot button { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); font-size: 12.5px; text-align: left; }
-  .picker-foot button:hover { background: var(--hover); color: var(--brand); }
+  .ui-menu-item.picker-more { width: 100%; padding: 8px 10px; border-radius: 8px; color: var(--ink-soft); font-size: 12.5px; }
+  .ui-menu-item.picker-more:hover, .ui-menu-item.picker-more[data-highlighted] { background: var(--hover); color: var(--brand); }
 
   /* —— F5：4 个对话框（#12，输入 / 确认 / 书架回收站 / 软件更新）由 alerts 岛渲染 AlertDialog ——
    * 结构：AlertDialog.Backdrop(.alert-backdrop) + AlertDialog.Viewport(.alert-viewport) > Popup(.alert-panel)。
@@ -1296,7 +1304,7 @@
     .shelf-header { flex-wrap: wrap; height: auto; flex: 0 0 auto; padding: 10px 16px; gap: 8px; }
     .shelf-body { padding: 20px 16px 50px; }
     .book-pick .nm { max-width: 40vw; }
-    .picker { width: 280px; }
+    .ui-menu-popup.picker { width: 280px; }
   }
   @media (max-width: 767px) {
     .shelf-layer { top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px)); }
@@ -1366,8 +1374,7 @@
 
   .style-meter-wrap { display: flex; flex-direction: column; gap: var(--sp-1); }
   .style-meter-text { font-size: var(--fs-xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-  .style-meter { width: var(--style-meter-w); height: var(--style-meter-h); border-radius: var(--r-pill); background: var(--line-soft); overflow: hidden; }
-  .style-meter-fill { display: block; height: 100%; border-radius: var(--r-pill); background: var(--brand); }
+  /* F11：进度条本体走 kit/Meter（.ui-meter，kit.css） */
 
   .style-guide { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); line-height: var(--lh-snug); color: var(--ink-faint); }
   .style-guide[hidden] { display: none; }

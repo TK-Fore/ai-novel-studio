@@ -6,7 +6,7 @@
  *   2) 静态接线断言（读 app.js / 源文件，用 e2-source 的 `blankComments` 只剥注释、留字符串）；
  *   3) `data/style-card-store.ts`（本地 StyleCardRepo：幂等、JSON 坏 → ok:false、开关覆盖）。
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { stripCode } from '../../../../scripts/check-arch.mjs';
 import {
@@ -26,15 +26,15 @@ import {
   styleTabs,
 } from '../ui/features/continuation/state.js';
 import { buildStyleCard, type StyleCard, type StyleSample } from '@novel/usecase';
-import { renderStylePanel } from '../ui/features/continuation/view.js';
-import { bindStylePanel } from '../ui/features/continuation/bind.js';
 import { blankComments } from './e2-source.js';
 import { createLocalStyleCardRepo, STYLE_STORAGE_KEYS } from '../data/style-card-store.js';
 
 const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
 const STATE_TS = readFileSync(new URL('../ui/features/continuation/state.ts', import.meta.url), 'utf8');
-const VIEW_TS = readFileSync(new URL('../ui/features/continuation/view.ts', import.meta.url), 'utf8');
-const BIND_TS = readFileSync(new URL('../ui/features/continuation/bind.ts', import.meta.url), 'utf8');
+// F11：旧的 continuation/view.ts、bind.ts 已删 —— 面板改 React（ui/features/drawer/StylePanel.tsx + DrawerIsland.tsx）
+const STYLE_PANEL_TSX = readFileSync(new URL('../ui/features/drawer/StylePanel.tsx', import.meta.url), 'utf8');
+const DRAWER_TSX = readFileSync(new URL('../ui/features/drawer/DrawerIsland.tsx', import.meta.url), 'utf8');
+const DRAWER_STORE_TS = readFileSync(new URL('../ui/features/drawer/drawer-store.ts', import.meta.url), 'utf8');
 const STORE_TS = readFileSync(new URL('../data/style-card-store.ts', import.meta.url), 'utf8');
 const USECASE_CONT = readFileSync(new URL('../../../../packages/usecase/src/continuation.ts', import.meta.url), 'utf8');
 const SHIM_TS = readFileSync(new URL('../shell/continuation.ts', import.meta.url), 'utf8');
@@ -300,21 +300,25 @@ describe('E3 静态接线（不靠行号，读源码文本）', () => {
   });
 
   it('文风卡面板复用 #drawer 壳：data-mode="style" + 复用 cand 层', () => {
-    expect(code).toContain("drawer.dataset.mode = 'style'");
-    expect(code).toContain("removeAttribute('data-mode')");
-    // 复用 cand 层（不新增 LAYER_PRIORITY 键）
-    expect(code).toContain("pushLayer('cand', function () { closeStylePanel(true); })");
-    expect(code).toContain("closeLayer('cand')");
+    // F11：mode 进快照（getDrawer().mode），岛侧落 data-mode="style"；cand 层改走 DialogHost（id/layer:'cand'，不新增 LAYER_PRIORITY 键）
+    expect(code).toContain("mode: 'style'");
+    expect(code).toContain("id: 'cand'");
+    expect(code).toContain("layer: 'cand'");
+    expect(code).toContain('var candHost = createReactDialogHost(layerStack);');
+    expect(DRAWER_TSX).toContain("data-mode={mode === 'style' ? 'style' : undefined}");
+    expect(code).not.toContain("pushLayer('cand'");
+    expect(code).not.toContain("closeLayer('cand')");
   });
 
   it('style 模式下方向键/Enter/Tab 交还浏览器（guard 加在 drawer open 判断上）', () => {
-    expect(code).toContain("if (drawer.classList.contains('open') && drawer.dataset.mode !== 'style') {");
+    // F11：drawer 是否开着看 drawerShown，模式看快照 getDrawer().mode
+    expect(code).toContain("if (drawerShown && getDrawer().mode !== 'style') {");
   });
 
   it('closeDrawer 对 style 分流（#drawerClose / scrim / renderEditor 都走得到 style 关闭）', () => {
     const i = code.indexOf('function closeDrawer(fromPop)');
     const body = code.slice(i, code.indexOf('\n  }', i));
-    expect(body).toContain("if (drawer.dataset.mode === 'style') { closeStylePanel(fromPop); return; }");
+    expect(body).toContain("if (getDrawer().mode === 'style') { closeStylePanel(fromPop); return; }");
   });
 
   it('applyCandidate 有 cont 分支；连写整批只 pushUndo() 一次、不 clear 撤销栈', () => {
@@ -333,12 +337,16 @@ describe('E3 静态接线（不靠行号，读源码文本）', () => {
   });
 
   it('renderCands 有 cont 分支；卡片带 data-source 与「本地草稿」徽标', () => {
-    expect(code).toContain("if (drawerState.kind === 'cont') { renderContCands(); return; }");
-    expect(code).toContain('function renderContCands()');
-    expect(code).toContain('b.dataset.source = src;');
-    expect(code).toContain('STYLE_COPY.localDraft');
-    expect(code).toContain('STYLE_COPY.planCardHead(i, paras)');
-    expect(code).toContain("body.className = 'cand-text plan-text'");
+    // F11：卡片 VM 归 candVMs()（app.js），排版归 DrawerIsland（React 文本节点）
+    const i = code.indexOf('function candVMs()');
+    expect(i).toBeGreaterThan(0);
+    const vms = code.slice(i, code.indexOf('\n  /** 推快照', i));
+    expect(vms).toContain("if (st.kind === 'cont')");
+    expect(vms).toContain('STYLE_COPY.planCardHead(i, paras)');
+    expect(code).toContain("source: isCont && st.cont ? (st.cont.source === 'model' ? 'model' : 'template') : ''");
+    expect(DRAWER_TSX).toContain('data-source={isCont ? source : undefined}');
+    expect(DRAWER_TSX).toContain('STYLE_COPY.localDraft');
+    expect(DRAWER_TSX).toContain("'cand-text' + (isCont ? ' plan-text' : '')");
   });
 
   it('抽屉关闭时取消 cont 请求（AbortController.abort）', () => {
@@ -361,11 +369,17 @@ describe('E3 静态接线（不靠行号，读源码文本）', () => {
   });
 
   it('bindStylePanel 只绑一次（启动时挂，带四个回调）', () => {
-    expect(code).toContain('bindStylePanel(stylePanel, {');
-    expect(code).toMatch(/onClose:\s*function \(\) \{ closeStylePanel\(\); \}/);
-    expect(code).toContain('onWriteFirst: function ()');
-    expect(code).toContain('onRetry: function ()');
-    expect(code).toContain('onSwitchLayer: function (layer)');
+    // F11：bindStylePanel 已删 —— 四个回调改由 mountDrawer 的 actions.style* 注入
+    expect(code).not.toContain('bindStylePanel(');
+    expect(code).toContain("mountDrawer(document.getElementById('reactDrawer'), {");
+    expect(code).toMatch(/styleClose:\s*function \(\) \{ closeStylePanel\(\); \}/);
+    expect(code).toContain('styleWriteFirst: function ()');
+    expect(code).toContain('styleRetry: function ()');
+    expect(code).toContain('styleSwitchLayer: function (layer)');
+    // 岛侧 StylePanel actions 四个也都在
+    for (const k of ['close: () => actions.styleClose()', 'writeFirst: () => actions.styleWriteFirst()', 'retry: () => actions.styleRetry()', 'switchLayer: (layer) => actions.styleSwitchLayer(layer)']) {
+      expect(DRAWER_TSX).toContain(k);
+    }
   });
 
   it('state.ts 零 DOM：剥掉注释与字符串后不含 document / window', () => {
@@ -375,17 +389,24 @@ describe('E3 静态接线（不靠行号，读源码文本）', () => {
   });
 
   it('view.ts / bind.ts 都不用 innerHTML（用户文本一律 textContent）', () => {
-    expect(VIEW_TS).not.toContain('innerHTML');
-    expect(BIND_TS).not.toContain('innerHTML');
+    // F11：view.ts / bind.ts → StylePanel.tsx / DrawerIsland.tsx（React 文本节点，无 innerHTML / dangerouslySetInnerHTML）
+    for (const src of [STYLE_PANEL_TSX, DRAWER_TSX, DRAWER_STORE_TS]) {
+      expect(src).not.toContain('innerHTML');
+      expect(src).not.toContain('dangerouslySetInnerHTML');
+      expect(src).not.toContain('insertAdjacentHTML');
+      expect(src).not.toContain('document.write');
+    }
   });
 
   it('view.ts 只建元素不拼 HTML：只走 createElement + textContent，三种 HTML 注入面都没有', () => {
-    for (const bad of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write']) {
-      expect(VIEW_TS, `view.ts 不该出现 ${bad}`).not.toContain(bad);
+    // F11：面板改 React —— 不再手建 DOM，文本一律 JSX 文本节点（{title} / {c.text} / STYLE_COPY.*）
+    for (const bad of ['innerHTML', 'outerHTML', 'insertAdjacentHTML', 'document.write', 'dangerouslySetInnerHTML']) {
+      expect(STYLE_PANEL_TSX, `StylePanel 不该出现 ${bad}`).not.toContain(bad);
     }
-    expect(VIEW_TS).toContain("document.createElement(tag)");
-    expect(VIEW_TS).toContain('node.textContent = text');
-    expect(VIEW_TS).toContain("host.textContent = ''");
+    expect(STYLE_PANEL_TSX).toContain('{STYLE_COPY.emptyTitle}');
+    expect(STYLE_PANEL_TSX).toContain('{STYLE_COPY.cardLine(card.paraCount, card.choiceCount)}');
+    expect(DRAWER_TSX).toContain('{c.text}');
+    expect(DRAWER_TSX).toContain('<span id="drawerTitle">{title}</span>');
   });
 
   it('usecase 的 continuation.ts 有四个用例；shell/continuation.ts 是 shim', () => {
@@ -416,12 +437,16 @@ describe('E3 静态接线（不靠行号，读源码文本）', () => {
   });
 
   it('index.html 新增 #stylePanel（现有节点一个不删）', () => {
+    // F11：抽屉/文风卡面板静态块已删，改由 DrawerIsland 渲染到 #reactDrawer（挂载点在 </main> 内、workbench 栅格内）
     const html = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
-    expect(html).toContain('id="stylePanel"');
-    expect(html).toContain('class="style-panel"');
-    // 现网抽屉那几块还在
+    expect(html).toContain('id="reactDrawer"');
+    expect(html).not.toContain('id="stylePanel"');
+    for (const id of ['drawerTitle', 'drawerContext', 'candList', 'drawerApplyBtn', 'drawerGrabber', 'drawerClose', 'drawerScrim']) {
+      expect(html, `#${id} 静态块应已删`).not.toContain(`id="${id}"`);
+    }
+    // 岛渲染的 DOM 契约 id 都在
     for (const id of ['drawerTitle', 'drawerContext', 'candList', 'drawerApplyBtn', 'drawerGrabber', 'drawerClose']) {
-      expect(html).toContain(`id="${id}"`);
+      expect(DRAWER_TSX).toContain(`id="${id}"`);
     }
   });
 });
@@ -550,371 +575,5 @@ describe('style-card-store · 本地 StyleCardRepo', () => {
     expect(s).not.toMatch(/\bdocument\b/);
     expect(s).not.toMatch(/\bwindow\b/);
     expect(s).toContain('globalThis');
-  });
-});
-
-
-/* ============================ view.ts / bind.ts（stub document 的极简 DOM） ============================ */
-
-/** 极简 Element：view.ts 用到的字段与 API 全在这里（不引 jsdom，node 环境直接跑）。 */
-interface MiniEl {
-  tagName: string;
-  className: string;
-  hidden: boolean;
-  type: string;
-  textContent: string;
-  dataset: Record<string, string>;
-  attrs: Record<string, string>;
-  style: Record<string, string>;
-  children: MiniEl[];
-  parentElement: MiniEl | null;
-  classList: { add(c: string): void; remove(c: string): void; contains(c: string): boolean };
-  setAttribute(k: string, v: string): void;
-  getAttribute(k: string): string | null;
-  appendChild(c: MiniEl): MiniEl;
-  addEventListener(t: string, fn: (e: unknown) => void): void;
-  removeEventListener(t: string, fn: (e: unknown) => void): void;
-  /** 测试用：模拟点击（沿 parentElement 冒泡到监听器）。 */
-  click(): void;
-  contains(node: MiniEl | null): boolean;
-  closest(sel: string): MiniEl | null;
-  querySelector(sel: string): MiniEl | null;
-  /** 测试用：按条件收集整棵子树。 */
-  all(pred: (e: MiniEl) => boolean): MiniEl[];
-  /** 本元素的监听表（click 冒泡时按祖先逐个取）。 */
-  __listeners: Map<string, Array<(e: unknown) => void>>;
-}
-
-function miniEl(tag: string): MiniEl {
-  const attrs: Record<string, string> = {};
-  const listeners = new Map<string, Array<(e: unknown) => void>>();
-  let text = '';
-  const el: MiniEl = {
-    tagName: tag.toUpperCase(),
-    className: '',
-    hidden: false,
-    type: '',
-    get textContent(): string {
-      return text;
-    },
-    set textContent(v: string) {
-      // 真 DOM 的语义：写 textContent 会把子节点全丢掉（view.ts 的「整块重建」靠这个）
-      text = String(v ?? '');
-      el.children.length = 0;
-    },
-    dataset: {},
-    attrs,
-    style: {},
-    children: [],
-    parentElement: null,
-    classList: {
-      add: (c) => {
-        const parts = el.className.split(/\s+/).filter(Boolean);
-        if (!parts.includes(c)) parts.push(c);
-        el.className = parts.join(' ');
-      },
-      remove: (c) => {
-        el.className = el.className.split(/\s+/).filter((x) => x && x !== c).join(' ');
-      },
-      contains: (c) => el.className.split(/\s+/).filter(Boolean).includes(c),
-    },
-    setAttribute: (k, v) => {
-      attrs[k] = String(v);
-    },
-    // 真 DOM 里 dataset.x 就是属性 data-x；这里让 getAttribute 也认 dataset（view.ts 用 dataset 写、bind.ts 用 getAttribute 读）
-    getAttribute: (k) => {
-      if (k in attrs) return attrs[k] as string;
-      if (k.startsWith('data-')) {
-        const key = k.slice(5).replace(/-([a-z])/g, (_x, c: string) => c.toUpperCase());
-        if (key in el.dataset) return el.dataset[key] as string;
-      }
-      return null;
-    },
-    appendChild: (c) => {
-      c.parentElement = el;
-      el.children.push(c);
-      return c;
-    },
-    addEventListener: (t, fn) => {
-      const list = listeners.get(t) ?? [];
-      list.push(fn);
-      listeners.set(t, list);
-    },
-    removeEventListener: (t, fn) => {
-      const list = listeners.get(t);
-      if (!list) return;
-      const i = list.indexOf(fn);
-      if (i >= 0) list.splice(i, 1);
-    },
-    click() {
-      let cur: MiniEl | null = el;
-      while (cur) {
-        for (const fn of cur.__listeners.get('click') ?? []) fn({ target: el, currentTarget: cur });
-        cur = cur.parentElement;
-      }
-    },
-    contains: (node) => {
-      if (!node) return false;
-      let cur: MiniEl | null = node;
-      while (cur) {
-        if (cur === el) return true;
-        cur = cur.parentElement;
-      }
-      return false;
-    },
-    closest(sel) {
-      const parts = sel.split(',').map((x) => x.trim()).filter(Boolean);
-      let cur: MiniEl | null = el;
-      while (cur) {
-        for (const part of parts) {
-          if (matches(cur, part)) return cur;
-        }
-        cur = cur.parentElement;
-      }
-      return null;
-    },
-    querySelector(sel) {
-      const hit = el.all((e) => matches(e, sel));
-      return hit[0] ?? null;
-    },
-    __listeners: listeners,
-    all(pred) {
-      const out: MiniEl[] = [];
-      const walk = (n: MiniEl): void => {
-        for (const c of n.children) {
-          if (pred(c)) out.push(c);
-          walk(c);
-        }
-      };
-      walk(el);
-      return out;
-    },
-  };
-  return el;
-}
-
-/** 只支持 `.cls` / `[data-x]` / `[data-x="v"]` 三种选择器（bind.ts 与测试够用）。 */
-function matches(e: MiniEl, sel: string): boolean {
-  if (sel.startsWith('.')) return e.className.split(/\s+/).includes(sel.slice(1));
-  const m = sel.match(/^\[([\w-]+)(?:="([^"]*)")?\]$/);
-  if (!m) return false;
-  const name = m[1] as string;
-  const want = m[2];
-  const val = name.startsWith('data-')
-    ? (e.dataset[name.slice(5).replace(/-([a-z])/g, (_x, c: string) => c.toUpperCase())] ?? e.attrs[name] ?? null)
-    : (e.attrs[name] ?? null);
-  if (val === null) return false;
-  return want === undefined ? true : val === want;
-}
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-function stubDoc(): void {
-  vi.stubGlobal('document', {
-    createElement: (tag: string) => miniEl(tag),
-    createTextNode: (t: string) => {
-      const n = miniEl('#text');
-      n.textContent = t;
-      return n;
-    },
-  });
-}
-
-const asHost = (e: MiniEl): HTMLElement => e as unknown as HTMLElement;
-
-describe('view.ts · renderStylePanel（只读面板，空态无任何输入控件）', () => {
-  it('空态：标题 / 正文 / 进度条（role=progressbar aria-valuenow）/ 两个出口按钮，且**没有** input/textarea', () => {
-    stubDoc();
-    const host = miniEl('div');
-    const zero = buildStyleCard([], []);
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), zero));
-    const texts = host.all(() => true).map((e) => e.textContent).join('|');
-    expect(texts).toContain('还没有你的文风卡');
-    expect(texts).toContain('攒到 8 次');
-    expect(texts).toContain('已攒 0 / 8');
-    const meter = host.all((e) => e.getAttribute('role') === 'progressbar')[0];
-    expect(meter).toBeTruthy();
-    expect(meter?.getAttribute('aria-valuemin')).toBe('0');
-    expect(meter?.getAttribute('aria-valuemax')).toBe('8');
-    expect(meter?.getAttribute('aria-valuenow')).toBe('0');
-    expect(host.all((e) => e.dataset.styleAct === 'write').length).toBe(1);
-    expect(host.all((e) => e.dataset.styleAct === 'guide').length).toBe(1);
-    // 空态**没有任何输入控件**（这是红线，不是风格问题）
-    const inputs = host.all((e) => e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT');
-    expect(inputs).toEqual([]);
-  });
-
-  it('空态的「了解规则卡是什么」按钮带 aria-expanded=false，3 行说明初始 hidden', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), buildStyleCard([], [])));
-    const guideBtn = host.all((e) => e.dataset.styleAct === 'guide')[0];
-    expect(guideBtn?.getAttribute('aria-expanded')).toBe('false');
-    const guide = host.all((e) => e.className.includes('style-guide'))[0];
-    expect(guide?.hidden).toBe(true);
-    expect(guide?.children).toHaveLength(3);
-  });
-
-  it('loading 态：一行「正在读你的文风卡…」，不摆空表单也不摆卡', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }));
-    const texts = host.all(() => true).map((e) => e.textContent).join('|');
-    expect(texts).toContain('正在读你的文风卡');
-    expect(texts).not.toContain('还没有你的文风卡');
-    expect(host.all((e) => e.getAttribute('role') === 'progressbar')).toEqual([]);
-  });
-
-  it('error 态：给错误文案 + 重试按钮（retry），不给空态那套', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), stylePanelFailed(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 })));
-    const texts = host.all(() => true).map((e) => e.textContent).join('|');
-    expect(texts).toContain(STYLE_COPY.errorText);
-    expect(host.all((e) => e.dataset.styleAct === 'retry').length).toBe(1);
-    expect(texts).not.toContain('还没有你的文风卡');
-  });
-
-  it('只读卡：cardLine / 读感 4 行 / 规则行（符号+文案），**没有开关与编辑入口**', () => {
-    stubDoc();
-    const host = miniEl('div');
-    const card = readyCard();
-    expect(card.ready).toBe(true);
-    const withRules: StyleCard = {
-      ...card,
-      rules: [{ id: 'r1', kind: 'ban', text: '别写「仿佛」。', enabled: true }],
-    };
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), withRules));
-    const texts = host.all(() => true).map((e) => e.textContent).join('|');
-    expect(texts).toContain(STYLE_COPY.cardLine(withRules.paraCount, withRules.choiceCount));
-    expect(texts).toContain(STYLE_COPY.readOnlyNote);
-    expect(texts).toContain('⊘');
-    expect(texts).toContain('别写「仿佛」。');
-    // 只读：没有 checkbox / input / 开关按钮 / 任何可编辑控件
-    expect(host.all((e) => e.tagName === 'INPUT' || e.tagName === 'CHECKBOX')).toEqual([]);
-    expect(host.all((e) => e.getAttribute('role') === 'switch')).toEqual([]);
-    // 规则的 enabled 只作为 data-enabled 展示，不产生交互控件
-    expect(host.all((e) => e.dataset.enabled === 'true').length).toBe(1);
-  });
-
-  it('顶部：标题「换个写法」+ 两个 tab（role=tab, aria-selected）+ 关闭按钮', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), readyCard()));
-    const texts = host.all(() => true).map((e) => e.textContent);
-    expect(texts).toContain('换个写法');
-    const tabs = host.all((e) => e.getAttribute('role') === 'tab');
-    expect(tabs).toHaveLength(2);
-    expect(tabs.map((t) => t.dataset.styleLayer)).toEqual(['tune', 'mine']);
-    expect(tabs.map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'true']);
-    expect(tabs.map((t) => t.dataset.active)).toEqual(['false', 'true']);
-    expect(host.all((e) => e.dataset.styleAct === 'close').length).toBe(1);
-    // 所有按钮都是 type=button（不许在面板里「提交表单」）
-    for (const b of host.all((e) => e.tagName === 'BUTTON')) expect(b.type).toBe('button');
-  });
-
-  it('tab 的选中态不用 --ai 紫（W11）：只挂 is-active + data-active，颜色交给 CSS 的 --brand 系', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), readyCard()));
-    const mine = host.all((e) => e.dataset.styleLayer === 'mine')[0];
-    expect(mine?.dataset.active).toBe('true');
-    expect(mine?.classList.contains('is-active')).toBe(true);
-    // view.ts 本身不写任何颜色（颜色只在 shell.css 里，且用 var(--brand*)）
-    const styleCss = readFileSync(new URL('../shell/shell.css', import.meta.url), 'utf8');
-    const seg = styleCss.slice(styleCss.indexOf('features/continuation（E3）'));
-    expect(seg).toContain('.style-tab[data-active=\'true\'] { background: var(--brand-soft); color: var(--brand);');
-    expect(seg).not.toContain('var(--ai-soft); font-weight');
-    // W11 整条：E3 段（文风卡面板 + 续写方案卡）不许出现 --ai / --ai-soft（唯一例外「生效小 ✦」）。
-    // 这里没有 ✦ 用色，所以整段零 --ai 才算对。
-    expect(seg).not.toMatch(/var\(--ai(\)|-soft\))/);
-  });
-
-  it('layer=tune 本期只占位：一行说明，不渲染空态那套', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }, { layer: 'tune' }));
-    const texts = host.all(() => true).map((e) => e.textContent).join('|');
-    expect(texts).toContain(STYLE_COPY.tuneNote);
-    expect(texts).not.toContain('还没有你的文风卡');
-  });
-
-  it('重渲染是整块重建（旧内容不残留）：空态 → 有卡后旧文案消失', () => {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), buildStyleCard([], [])));
-    expect(host.all(() => true).map((e) => e.textContent).join('|')).toContain('还没有你的文风卡');
-    renderStylePanel(asHost(host), stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), readyCard()));
-    expect(host.all(() => true).map((e) => e.textContent).join('|')).not.toContain('还没有你的文风卡');
-  });
-});
-
-describe('bind.ts · bindStylePanel（一个 click 监听 + 返回解绑）', () => {
-  function mount(state = stylePanelWithCard(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 }), buildStyleCard([], []))) {
-    stubDoc();
-    const host = miniEl('div');
-    renderStylePanel(asHost(host), state);
-    return host;
-  }
-
-  it('点 [data-style-act="close"] → onClose 一次；返回的解绑函数能让它不再触发', () => {
-    const host = mount();
-    let closes = 0;
-    const off = bindStylePanel(asHost(host), { onClose: () => (closes += 1) });
-    host.all((e) => e.dataset.styleAct === 'close')[0]!.click();
-    expect(closes).toBe(1);
-    off();
-    host.all((e) => e.dataset.styleAct === 'close')[0]!.click();
-    expect(closes).toBe(1);
-  });
-
-  it('空态主按钮「先去写」→ onWriteFirst；次按钮 guide 只展开/收起 3 行（不动回调）', () => {
-    const host = mount();
-    let writes = 0;
-    bindStylePanel(asHost(host), { onWriteFirst: () => (writes += 1) });
-    host.all((e) => e.dataset.styleAct === 'write')[0]!.click();
-    expect(writes).toBe(1);
-    const guideBtn = host.all((e) => e.dataset.styleAct === 'guide')[0]!;
-    const guide = host.all((e) => e.className.includes('style-guide'))[0]!;
-    expect(guide.hidden).toBe(true);
-    guideBtn.click();
-    expect(guide.hidden).toBe(false);
-    expect(guideBtn.getAttribute('aria-expanded')).toBe('true');
-    guideBtn.click();
-    expect(guide.hidden).toBe(true);
-    expect(guideBtn.getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('error 态的 retry → onRetry；两个 tab → onSwitchLayer(layer)', () => {
-    const host = mount(stylePanelFailed(openStylePanelState({ docId: 'd', paraId: 'p', at: 0 })));
-    let retries = 0;
-    const layers: string[] = [];
-    bindStylePanel(asHost(host), { onRetry: () => (retries += 1), onSwitchLayer: (l) => layers.push(l) });
-    host.all((e) => e.dataset.styleAct === 'retry')[0]!.click();
-    expect(retries).toBe(1);
-    host.all((e) => e.dataset.styleLayer === 'tune')[0]!.click();
-    host.all((e) => e.dataset.styleLayer === 'mine')[0]!.click();
-    expect(layers).toEqual(['tune', 'mine']);
-  });
-
-  it('点面板空白处（没有 data-style-* 的节点）什么都不触发', () => {
-    const host = mount();
-    let any = 0;
-    bindStylePanel(asHost(host), {
-      onClose: () => (any += 1),
-      onWriteFirst: () => (any += 1),
-      onRetry: () => (any += 1),
-      onSwitchLayer: () => (any += 1),
-    });
-    host.click();
-    expect(any).toBe(0);
-  });
-
-  it('host 为 null 时安全（返回 no-op 解绑）', () => {
-    const off = bindStylePanel(null as unknown as HTMLElement, {});
-    expect(typeof off).toBe('function');
-    expect(() => off()).not.toThrow();
   });
 });

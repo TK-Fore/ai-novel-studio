@@ -339,8 +339,12 @@ describe('app.js · ▾ 菜单（F6 已迁 Base UI Menu：ui/features/xmore/XMor
   });
 
   it('选区工具条（prio 20）只在从隐藏变可见时登记，hideToolbar 里摘', () => {
-    expect(code).toContain("if (!layerStack.isOpen('sel')) layerStack.pushGuard('sel'");
-    expect(code).toContain("function hideToolbar() { selToolbar.hidden = true; layerStack.close('sel'); }");
+    // F10：选区工具条迁 kit/Popover（EditorIsland）—— sel 不再手写 pushGuard，改 MenuHost 守卫层 layer:'sel'；
+    // 行为面（开 → 推 sel 层 / Esc 单层关）见 e6-f10-editor.test.tsx。
+    expect(code).toContain("id: 'sel'");
+    expect(code).toContain("layer: 'sel'");
+    expect(code).toContain('if (!selDlg.isOpen()) selDlg.open();');
+    expect(code).toContain('function hideToolbar() { selDlg.close(); }');
     expect(LAYER_PRIORITY.sel).toBe(20);
   });
 });

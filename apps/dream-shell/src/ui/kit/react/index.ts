@@ -1,7 +1,7 @@
 /**
  * kit/react barrel：feature 的唯一组件入口（相对路径 import，不造 @/ 别名）。
  *
- * 19 件 = 9 原语薄封装 + 1 预设（Sheet）+ 2 Host + 7 自建展示件。
+ * 20 件 = 9 原语薄封装 + 1 预设（Sheet）+ 2 Host + 8 自建展示件（F8 起含 TipButton）。
  * primitives.ts 不在 barrel 里 re-export —— Base UI 命名空间不外溢给 feature。
  * kit.css 由这里带入（组件样式归 kit/kit.css；shell.css 顶部 tokens @import 不动）。
  */
@@ -44,3 +44,4 @@ export { Field, type FieldProps } from './Field';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { Meter, type MeterProps } from './Meter';
 export { Kbd, type KbdProps } from './Kbd';
+export { TipButton, TipSpan, useHoverCapable, tipId, type TipButtonProps, type TipSpanProps } from './TipButton';

@@ -24,27 +24,21 @@
 
 
 <header class="topbar">
-  <button type="button" class="icon-btn side-toggle" id="sideToggle" aria-label="收起章节列表" aria-expanded="true" title="收起章节列表（让正文区更大）">☰</button>
+  <!-- F8：顶栏侧栏收起按钮归 ChromeIsland（portal 回本占位；tooltip 走 kit/TipButton） -->
+<span class="rd-slot" id="slotSideToggle"></span>
   <button type="button" class="icon-btn m-menu" id="mMenuBtn" aria-label="打开章节列表">☰</button>
   <div class="brand">
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.4 14.6A8.6 8.6 0 1 1 9.4 3.6a7 7 0 0 0 11 11Z" fill="currentColor"/></svg>
     <b>AI 小说工坊</b>
     <span class="sub">创作台</span>
-    <span class="proto-chip" title="v0.1 初版">v0.1</span>
+    <!-- F9：proto-chip 归 ShelfIsland（#10 tooltip 触发器，portal 回本占位） -->
+    <span class="rd-slot" id="slotProtoChip"></span>
   </div>
-  <button type="button" class="shelf-btn" id="btnShelf" title="返回书架（看全部作品）" aria-label="书架">
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="9.5" y="4" width="5" height="16" rx="1"/><path d="M16.5 5.2l4 1-3.2 12.6-4-1z"/></svg>
-    <span class="lbl">书架</span>
-  </button>
+  <!-- F9：顶栏「书架」按钮归 ShelfIsland（#10 TipButton，portal 回本占位） -->
+  <span class="rd-slot" id="slotBtnShelf"></span>
   <div class="book-slot">
-    <button type="button" class="book-pick" id="btnBookPick" aria-haspopup="listbox" aria-expanded="false" title="切换作品（也可直接去书架）">
-      <span class="nm" id="bookPickName">未命名作品</span>
-      <span class="caret" aria-hidden="true">▾</span>
-    </button>
-    <div class="picker" id="pickerMenu" hidden>
-      <div class="picker-list" id="pickerList" role="listbox" aria-label="作品列表"></div>
-      <div class="picker-foot"><button type="button" id="pickerMore">书架…（看全部作品）</button></div>
-    </div>
+    <!-- F11：作品切换按钮 #btnBookPick 归 ShelfIsland（#10 TipButton，portal 回本占位；原生 title 已删） -->
+    <span class="rd-slot" id="slotBookPick"></span>
   </div>
   <button type="button" class="m-title" id="mTitle" aria-label="当前章节，点击改标题">第 1 章 雨夜</button>
   <div class="top-right">
@@ -63,61 +57,38 @@
 <section class="shelf-layer" id="shelfLayer" aria-label="书架" aria-hidden="true">
   <div class="shelf-header">
     <div class="shelf-header-inner">
-      <div class="shelf-heading">我的作品<strong id="shelfCount">共 0 本</strong></div>
+      <div class="shelf-heading">我的作品<span class="rd-slot" id="slotShelfCount"></span></div>
       <div class="shelf-toolbar">
-        <div class="seg" id="shelfViewSeg" role="group" aria-label="书架视图">
-          <button type="button" data-view="grid" aria-pressed="true">卡片</button>
-          <button type="button" data-view="list" aria-pressed="false">列表</button>
-        </div>
+        <!-- F8：书架视图分段归 ChromeIsland（ToggleGroup，portal 回本占位） -->
+        <span class="rd-slot" id="slotShelfViewSeg"></span>
         <select class="shelf-sort" id="shelfSort" aria-label="排序方式">
           <option value="updated">最近编辑</option>
           <option value="name">书名</option>
           <option value="words">字数</option>
         </select>
-        <button type="button" class="shelf-trash" id="btnShelfTrash" aria-haspopup="dialog" title="回收站：已删除的作品可恢复">
-          <svg viewBox="0 0 24 24" aria-hidden="true" class="ic-t"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/></svg>
-          回收站<span class="trash-badge" id="shelfTrashCount">0</span>
-        </button>
+        <!-- F9：回收站按钮归 ShelfIsland（#10 TipButton，portal 回本占位） -->
+        <span class="rd-slot" id="slotBtnShelfTrash"></span>
         <button type="button" class="shelf-new" id="btnNewBook">＋ 新建作品</button>
       </div>
     </div>
   </div>
   <div class="shelf-body">
-    <div class="shelf-inner">
-      <div class="shelf-empty" id="shelfEmpty" hidden>
-        <div class="shelf-empty-art" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
-        <h2>书架还空着</h2>
-        <p>写下第一本作品的第一章。所有内容都存在本机，随时回来续写。</p>
-        <div class="shelf-empty-acts">
-          <button type="button" class="shelf-new" id="btnNewBookEmpty">新建第一本作品</button>
-        </div>
-      </div>
-      <div class="shelf-grid" id="shelfGrid"></div>
-      <div class="shelf-list" id="shelfList" hidden></div>
-    </div>
+    <!-- F9：书架主体（#17 EmptyState / #1 卡片与列表 / #11 cardMenu+picker 菜单）由 ui/features/shelf/ShelfIsland.tsx 渲染进本挂载点
+         （.rd-slot 是 display:contents，子树就是 .shelf-inner 的直接内容） -->
+    <div class="shelf-inner"><div id="reactShelf" class="rd-slot"></div></div>
   </div>
   <footer class="statusbar shelf-statusbar" aria-label="书架状态条">
     <div class="sb-group">
-      <span class="sb-item" id="sbShelfStats">0 本 · 0 章 · 0 字</span>
-      <span class="sb-item sb-saved" title="所有作品自动保存在本机"><i class="sb-dot"></i>已自动保存</span>
+      <span class="rd-slot" id="slotShelfStats"></span>
+      <span class="rd-slot" id="slotShelfSaved"></span>
     </div>
     <div class="sb-group">
-      <span class="sb-item" id="sbShelfTrashMeta">回收站 0 本</span>
-      <button type="button" class="sb-item" id="sbVersion" title="检查新版本">
-        <i class="ver-dot" id="verDot"></i><span id="verText">v0.2.0</span>
-      </button>
-      <button type="button" class="sb-item" id="sbUpdate" title="检查更新">
-        <span id="sbUpdateText">检查更新</span>
-      </button>
+      <span class="rd-slot" id="slotShelfTrashMeta"></span>
+      <span class="rd-slot" id="slotSbVersion"></span>
+      <span class="rd-slot" id="slotSbUpdate"></span>
     </div>
   </footer>
 </section>
-
-<div class="card-menu" id="cardMenu" hidden role="menu" aria-label="作品操作">
-  <button type="button" data-act="rename" role="menuitem">✎ 重命名</button>
-  <button type="button" data-act="pin" role="menuitem" id="cardMenuPin">☆ 固定置顶</button>
-  <button type="button" data-act="delete" class="is-danger" role="menuitem">✕ 删除</button>
-</div>
 
 <main class="workbench" id="workbench">
   <aside class="sidebar" aria-label="作品文件树">
@@ -151,80 +122,44 @@
     </div>
   </section>
 
-  <aside class="drawer" id="drawer" aria-label="候选抽屉" aria-hidden="true">
-    <div class="drawer-grabber" id="drawerGrabber" aria-hidden="true"><span></span></div>
-    <div class="drawer-head">
-      <div class="drawer-title"><span class="star">✦</span><span id="drawerTitle">改写 · 4 个写法</span></div>
-      <button type="button" class="icon-btn" id="drawerClose" aria-label="收起候选">×</button>
-    </div>
-    <div class="drawer-context" id="drawerContext">带入：—</div>
-    <div class="cand-list" id="candList"></div>
-    <div class="drawer-foot">↑ ↓ 换高亮 · <kbd>↵</kbd> 采纳 · <kbd>Esc</kbd> 收起 · 点卡片也能采纳</div>
-    <div class="drawer-apply" id="drawerApply">
-      <button type="button" class="btn drawer-apply-btn" id="drawerApplyBtn">采纳这一版</button>
-    </div>
-    <!-- 文风卡面板（E3）：与候选抽屉共用 #drawer 壳，靠 data-mode='style' 切换可见块 -->
-    <div class="style-panel" id="stylePanel" hidden></div>
-  </aside>
-  <div class="drawer-scrim" id="drawerScrim"></div>
+  <!-- F11：候选抽屉 / 文风卡面板归 DrawerIsland（#reactDrawer display:contents —— 桌面 ≥1240 的 <aside> 直接做栅格第三列，
+       <1240 走 HostedDialog(layer:'cand') 的 Portal/Popup）—— 这里不再有静态抽屉节点 -->
+  <div id="reactDrawer"></div>
 </main>
 
 <!-- ============ 底部状态条（VSCode 式） ============ -->
 <footer class="statusbar" id="statusBar" aria-label="状态条">
   <div class="sb-group">
-    <span class="sb-item sb-doc" id="sbDoc">第 1 章 雨夜</span>
+    <!-- F10：sbDoc / sbAi / sbModel 归 EditorIsland（portal 回本占位，kit/TipSpan + kit/TipButton） -->
+    <span class="rd-slot" id="slotSbDoc"></span>
     <span class="sb-item" id="stats">0 段 · 0 字</span>
-    <span class="sb-item sb-saved" title="作品与设置自动保存在本机浏览器（localStorage），不联网、不上传"><i class="sb-dot"></i>已自动保存</span>
+    <!-- F9：编辑器状态条 sb-saved / sbExport / sb-proto 归 ShelfIsland（portal 回本占位） -->
+    <span class="rd-slot" id="slotStatSaved"></span>
   </div>
   <div class="sb-group sb-group-right">
-    <span class="sb-item sb-ai" id="sbAi">✦ 暂无 AI 写入</span>
-    <button type="button" class="sb-item sb-model" id="sbModel" title="当前模型（点击打开设置）">离线模板</button>
+    <span class="rd-slot" id="slotSbAi"></span>
+    <span class="rd-slot" id="slotSbModel"></span>
     <span class="sb-fs" role="group" aria-label="正文字号">
+
       <!-- F2：字号的三个控件由 React 岛 portal 进来（.rd-slot 是 display:contents 占位） -->
       <span class="rd-slot" id="slotFsDec"></span>
       <span class="rd-slot" id="slotFsVal"></span>
       <span class="rd-slot" id="slotFsInc"></span>
     </span>
-    <button type="button" class="sb-item" id="sbExport" title="导出格式与排版设置（⌘E）">TXT · 缩进 · 空行</button>
+    <span class="rd-slot" id="slotSbExport"></span>
     <span class="rd-slot" id="slotSbTheme"></span>
-    <span class="sb-item sb-proto" title="v0.1 初版">v0.1</span>
+    <span class="rd-slot" id="slotSbProto"></span>
   </div>
 </footer>
 
 <div class="scrim" id="scrim"></div>
 
 <button type="button" class="para-fab" id="paraFab" hidden aria-label="续写这一段"><span>✦</span></button>
-<div class="m-dock" id="mDock" hidden data-state="idle" role="group" aria-label="续写">
-  <button type="button" class="m-dock-idle" id="dockGhost">✦ 续写这一段</button>
-  <div class="m-dock-ready" id="dockReady">
-    <button type="button" class="m-dock-act m-primary" data-dgb="accept">✓ 采纳</button>
-    <button type="button" class="m-dock-act" data-dgb="cycle">↻ 换一版</button>
-    <button type="button" class="m-dock-act" data-dgb="dismiss">✕ 忽略</button>
-  </div>
-  <button type="button" class="m-dock-kb" id="dockKb" aria-label="收起键盘">⌨</button>
-</div>
-
-<div class="sel-toolbar" id="selToolbar" hidden role="toolbar" aria-label="选中内容的操作">
-  <button type="button" class="sel-act" data-act="改写">改写</button>
-  <button type="button" class="sel-act" data-act="扩写">扩写</button>
-  <button type="button" class="sel-act" data-act="精简">精简</button>
-  <button type="button" class="sel-act" data-act="续写">续写</button>
-  <span class="sel-sep" aria-hidden="true"></span>
-  <button type="button" class="sel-close" id="selClose" aria-label="取消选中">×</button>
-</div>
-
-<!-- 段尾主动续写入口（不自动触发）；同一胶囊内右侧 ▾ = 更多续写选项（仅桌面、仅段尾） -->
-<span class="ghost-pill" id="ghostPill" hidden>
-  <button type="button" class="gp-main" id="ghostPillMain" title="让 AI 接着这一段写下去（⌘↵）">
-    <span class="gp-ico" aria-hidden="true">✦</span><span class="gp-txt" id="ghostPillTxt">续写</span>
-  </button>
-  <button type="button" class="gp-more" id="ghostPillMore" aria-haspopup="menu" aria-expanded="false" aria-label="更多续写选项">▾</button>
-</span>
-<div class="ghost-bar" id="ghostBar" hidden role="group" aria-label="补全操作">
-  <button type="button" class="gb-btn gb-primary" data-gb="accept">采纳 <kbd>Tab</kbd></button>
-  <button type="button" class="gb-btn" data-gb="cycle">换一版 <kbd>⇧Tab</kbd></button>
-  <button type="button" class="gb-btn" data-gb="dismiss">忽略 <kbd>Esc</kbd></button>
-</div>
+<!-- F7 手机 dock（#7）：由 ui/features/mobile/MobileDock.tsx 经 mountMobileDock 渲染进 #reactDock -->
+<div id="reactDock"></div>
+<!-- F10 编辑器核心挂载点（#4 选区工具条 Popover / #5 ghost pill+bar / #10 状态条 tooltip）：
+     由 ui/features/editor/EditorIsland.tsx 经 mountEditor 渲染（选区工具条 portal 到 body，状态条 portal 回 .rd-slot） -->
+<div id="reactEditor" hidden></div>
 
 <!-- ============ 梦境（= 抉择模式） ============ -->
 <section class="dream-layer" id="dreamLayer" hidden data-tab="steps" aria-label="梦境（抉择模式）">
@@ -235,54 +170,9 @@
     <span class="esc"><kbd>Esc</kbd> 退出梦境 · <kbd>⌘↵</kbd> 确定合并</span>
     <button type="button" class="btn-ghost" id="dreamExit">退出梦境</button>
   </header>
-  <nav class="dream-tabs" id="dreamTabs" role="tablist" aria-label="梦境视图">
-    <button type="button" role="tab" data-dtab="steps" aria-selected="true">步骤</button>
-    <button type="button" role="tab" data-dtab="staged" aria-selected="false">暂存稿<span id="dreamTabStaged"></span></button>
-    <button type="button" role="tab" data-dtab="origin" aria-selected="false">原文</button>
-  </nav>
-  <div class="dream-grid" id="dreamGrid">
-    <section class="origin-pane" aria-label="原文只读">
-      <div class="pane-head">
-        <h3>原文</h3>
-        <span class="grow"></span>
-        <span class="pane-count" id="originCount"></span>
-        <button type="button" class="mini-btn origin-toggle" id="originToggle" aria-controls="dreamGrid" aria-expanded="true" title="收起原文">收起</button>
-      </div>
-      <div class="origin-body" id="originBody"></div>
-    </section>
-
-    <aside class="staged-pane" aria-label="暂存稿">
-      <div class="pane-head">
-        <button type="button" class="mini-btn origin-reopen" id="originReopen" hidden title="展开原文">‹ 原文</button>
-        <h3>暂存稿</h3>
-        <span class="grow"></span>
-        <div class="seg" id="stagedDiffSeg" role="group" aria-label="全文或 diff">
-          <button type="button" data-view="full" aria-pressed="true">全文</button>
-          <button type="button" data-view="diff" aria-pressed="false">diff</button>
-        </div>
-      </div>
-      <div class="pane-head" style="border-bottom:1px solid var(--line-soft); padding-top:8px; padding-bottom:8px;">
-        <span class="pane-count" id="stagedCount">全文 · 3 段</span>
-        <span class="grow"></span>
-        <span class="pane-count" id="stagedDelta">+0 字</span>
-      </div>
-      <div class="staged-body" id="stagedBody"></div>
-    </aside>
-
-    <aside class="dream-pane" aria-label="梦境步骤">
-      <div class="pane-head">
-        <h3>✦ 梦境</h3>
-        <span class="grow"></span>
-        <span class="pane-count" id="dreamStepMeta">第 1 步</span>
-      </div>
-      <div class="dream-body" id="dreamBody"></div>
-      <div class="dream-bar">
-        <span class="meta" id="dreamBarMeta">0 步 · 暂存稿 +0 字</span>
-        <button type="button" class="btn-ghost" id="dreamDiscard">丢弃</button>
-        <button type="button" class="btn" id="dreamMerge" disabled>确定合并 <kbd>⌘↵</kbd></button>
-      </div>
-    </aside>
-  </div>
+  <!-- F8：梦境壳层（#dreamTabs → kit/Tabs；三栏 Tabs.Panel；#stagedDiffSeg → kit/ToggleGroup；#10 originToggle/originReopen → kit/TipButton）
+       由 ui/features/dream/DreamIsland.tsx 渲染进本挂载点（Tabs.Root/.rd-slot 与原 nav/div#dreamGrid 同层，display:contents） -->
+  <div id="reactDream" class="rd-slot"></div>
   <div class="dream-mbar" id="dreamMBar">
     <span class="meta" id="dreamMBMeta">0 步 · 暂存稿 +0 字</span>
     <button type="button" class="btn-ghost" id="dreamMDiscard">丢弃</button>
@@ -294,81 +184,19 @@
      （弹层 portal 到 body，这里只是隐藏挂载点；旧 #exportModal 的 DOM 结构与类名在 .tsx 里逐字复刻） -->
 <div id="reactExport" hidden></div>
 
-<!-- ============ 设置弹窗 ============ -->
-<div class="modal" id="settingsModal" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-  <div class="modal-backdrop" data-close="settings"></div>
-  <div class="modal-panel">
-    <header class="modal-head">
-      <h2 id="settingsTitle">设置</h2>
-      <span class="grow"></span>
-      <button type="button" class="icon-btn" data-close="settings" aria-label="关闭设置">×</button>
-    </header>
-    <div class="modal-body">
-      <section class="set-section" aria-labelledby="msCurrentTitle">
-        <h3 id="msCurrentTitle">当前模型</h3>
-        <div class="ms-field">
-          <label class="ms-label" for="msPicker">模型</label>
-          <select id="msPicker" class="ms-input"></select>
-        </div>
-        <div class="ms-field" id="msManualField" hidden>
-          <label class="ms-label" for="msModelId">模型 ID</label>
-          <input id="msModelId" class="ms-input" list="msModelList" placeholder="模型 ID（可从目录选，也可直接输入）" autocomplete="off" spellcheck="false" />
-          <datalist id="msModelList"></datalist>
-          <p class="ms-hint">目录外的模型 ID 也可以直接输入并发送；上方「模型」下拉已列出全部提供商的所有模型。</p>
-        </div>
-        <p class="ms-status" id="msStatus" role="status">当前生效：离线模板（非 AI 生成）</p>
-      </section>
-      <section class="set-section" aria-labelledby="msProvidersTitle">
-        <div class="ms-sec-head">
-          <h3 id="msProvidersTitle">模型提供商</h3>
-          <span class="ms-count" id="msProviderCount">0 个</span>
-        </div>
-        <ul class="ms-provider-list" id="msProviderList"></ul>
-        <p class="ms-err" id="msVaultNotice" role="alert" hidden></p>
-        <button type="button" class="ms-add" id="msAddProvider">＋ 添加自定义模型提供商</button>
-        <div class="ms-form-wrap" id="msFormWrap" hidden></div>
-      </section>
-      <section class="set-section">
-        <h3>主题</h3>
-        <!-- F2：主题卡由 React 岛（ToggleGroup）portal 进来；.rd-slot 是 display:contents 占位 -->
-        <span class="rd-slot" id="slotThemeGrid"></span>
-      </section>
-      <section class="set-section">
-        <h3>导出排版</h3>
-        <!-- F2：设置的 3 个导出排版开关由 React 岛（SwitchRow ×3，.ui-switch）portal 进来 -->
-        <div class="opts"><span class="rd-slot" id="slotSettingsOpts"></span></div>
-      </section>
-      <section class="set-section">
-        <div class="ms-sec-head">
-          <h3>错误日志</h3>
-          <span class="ms-count" id="logCount">0 条</span>
-        </div>
-        <p class="ms-hint">请求模型、保存稿件等出错时会自动记录（对已知密钥形态自动脱敏，非穷举；可能含请求地址与堆栈）；仅存本机、保留最近 100 条 / 7 天，可随时清空。</p>
-        <button type="button" class="ms-add" id="btnOpenLog">查看日志</button>
-      </section>
-      <section class="set-section">
-        <h3>关于</h3>
-        <p class="set-about">写稿时一段一行：行尾折行只是软折行，仍属同一段；只有 <kbd>Enter</kbd> 才开新段。<br>梦境（= 抉择模式）里的选项只写进暂存稿，点「确定合并」才会动中栏正文。</p>
-      </section>
-    </div>
-  </div>
-</div>
+<!-- F12 设置弹层挂载点：整块由 ui/features/settings/SettingsModal.tsx 经 kit/HostedDialog + Dialog.Portal 渲染
+     （#settingsModal 旧静态节点已删；主题卡 / 导出排版开关也由该React树内联渲染，不再走 .rd-slot） -->
+<div id="reactSettingsModal" hidden></div>
 
 <!-- F4 回收站弹层挂载点：整块由 ui/features/trash/TrashIsland.tsx 经 kit/HostedDialog + Dialog.Portal 渲染 -->
 <div id="reactTrash" hidden></div>
 
 <!-- F4 错误日志弹层挂载点：整块由 ui/features/log/LogIsland.tsx 经 kit/HostedDialog + Dialog.Portal 渲染
-     （#logCount 与 #btnOpenLog 在设置面板里，不属于弹层，仍在上面 #settingsModal 内） -->
+     （#logCount 与 #btnOpenLog 在设置面板里，不属于弹层，由 SettingsModal.tsx 渲染） -->
 <div id="reactLog" hidden></div>
 
-<div class="action-sheet" id="actionSheet" hidden role="dialog" aria-modal="true" aria-label="操作">
-  <div class="action-scrim" id="actionScrim"></div>
-  <div class="action-panel">
-    <div class="action-title" id="actionTitle"></div>
-    <div class="action-list" id="actionList"></div>
-    <button type="button" class="action-cancel" id="actionCancel">取消</button>
-  </div>
-</div>
+<!-- F7 底部操作 sheet（#3）挂载点：kit/Sheet（HostedDialog layer:'sheet'）由 ui/features/sheet/SheetIsland.tsx 渲染 -->
+<div id="reactSheet" hidden></div>
 
 <div class="toast" id="toast" hidden role="status" aria-live="polite"><span id="toastMsg"></span><button type="button" id="toastAct" hidden></button></div>
 <!-- F1 全局反馈层挂载点：toast 的 React 岛（kit/react）；app.js 启动时 mountFeedback 一次 -->
@@ -377,6 +205,8 @@
 <div id="reactSettings" hidden></div>
 <!-- F5 对话框（#12）挂载点：4 个 AlertDialog（输入/确认/书架回收站/软件更新）由 ui/features/alerts/AlertsIsland.tsx 渲染 -->
 <div id="reactAlerts" hidden></div>
+<!-- F8 壳层控件挂载点（#10 sideToggle / #13 #shelfViewSeg）：由 ui/features/chrome/ChromeIsland.tsx portal 回 #slotSideToggle / #slotShelfViewSeg -->
+<div id="reactChrome" hidden></div>
 <!-- F6 ▾ 菜单（#6）挂载点：Base UI Menu（连写 2/3 段、换个写法…）由 ui/features/xmore/XMoreIsland.tsx 渲染 -->
 <div id="reactXMore" hidden></div>
 <!-- 续写就绪播报（读屏专用；只在 ghost ready 时写一句，见 app.js announceGhost） -->

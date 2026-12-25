@@ -2,7 +2,7 @@
  * E2 硬验收 2：Esc 唯一权威 = `layerStack.closeTop()`。
  *
  * 打表：
- *  - prio 表 11 个值精确等于 M4（现网 2706 行那条 if 链的实况），一个都不许漂；
+ *  - prio 表精确等于 M4（现网 2706 行那条 if 链的实况 + F9 两个书架侧菜单守卫层），一个都不许漂；
  *  - closeTop 按 prio 关（不是 LIFO）；同 prio 后开的先关；
  *  - pushHistory 会 pushState + 只在「最后一个历史层」被关时 history.back()；
  *  - 自己 back 引起的 popstate 被 skipPop 吃掉；
@@ -24,9 +24,11 @@ import { blankComments } from './e2-source.js';
 const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
 
 describe('LAYER_PRIORITY · M4 契约表（改这里 = 改 Esc 行为，必须同步测试）', () => {
-  it('11 个层的 prio 精确等于规格值', () => {
+  it('13 个层的 prio 精确等于规格值（F9：+ cardMenu 105 / picker 104）', () => {
     expect(LAYER_PRIORITY).toEqual({
       xmore: 110,
+      cardMenu: 105,
+      picker: 104,
       sheet: 100,
       trash: 90,
       log: 80,
@@ -82,7 +84,7 @@ describe('closeTop · 按 prio 关（不是 LIFO）', () => {
     expect(order).toEqual(['settings', 'ghost', 'dream']);
   });
 
-  it('全 11 层都在栈里 → closeTop 的顺序 = prio 降序', () => {
+  it('全 13 层都在栈里 → closeTop 的顺序 = prio 降序', () => {
     const s = createLayerStack({ history: null });
     const order: string[] = [];
     const names = Object.keys(LAYER_PRIORITY) as Array<keyof typeof LAYER_PRIORITY>;
@@ -388,7 +390,7 @@ describe('app.js 接线（静态断言）', () => {
     expect((bare.match(/layerStack\.closeTop\(\)/g) ?? []).length).toBe(1);
   });
 
-  it('全局 keydown 的 Esc 分支只剩 closeTop() 一句（11 个条件都不在了）', () => {
+  it('全局 keydown 的 Esc 分支只剩 closeTop() 一句（11 个旧条件都不在了）', () => {
     const i = code.indexOf("if (e.key === 'Escape') {");
     expect(i).toBeGreaterThan(0);
     // 取全局那处（含 closeTop 的那一段）
@@ -424,19 +426,33 @@ describe('app.js 接线（静态断言）', () => {
     expect(bare).not.toMatch(/\bfloatRaf\b/);
   });
 
-  it('各层登记/注销成对出现（5 个手写历史层 + 3 个守卫层；trash/log 已与 export 一样走 DialogHost）', () => {
-    for (const name of ['cand', 'side', 'sheet', 'dream', 'settings']) {
+  it('各层登记/注销成对出现（手写历史层 + 守卫层；sheet/settings 与 trash/log/export/cand 一样走 DialogHost）', () => {
+    for (const name of ['side', 'dream']) {
       expect(code, `pushLayer(${name})`).toContain(`pushLayer('${name}'`);
       expect(code, `closeLayer(${name})`).toContain(`closeLayer('${name}')`);
     }
-    for (const name of ['sel', 'ghost']) {
-      expect(code, `pushGuard(${name})`).toContain(`pushGuard('${name}'`);
-    }
+    // F12：settings 不再手写 pushLayer/closeLayer —— 走 DialogHost（createReactDialogHost(layerStack) + layer:'settings'）
+    expect(code).toContain("id: 'settings'");
+    expect(code).toContain("layer: 'settings'");
+    expect(code).toContain('var settingsHost = createReactDialogHost(layerStack);');
+    expect(code).not.toContain("pushLayer('settings'");
+    expect(code).not.toContain("closeLayer('settings')");
+    // F11：cand 不再手写 pushLayer/closeLayer —— 走 DialogHost（createReactDialogHost(layerStack) + layer:'cand'）
+    expect(code).toContain("id: 'cand'");
+    expect(code).toContain("layer: 'cand'");
+    expect(code).toContain('var candHost = createReactDialogHost(layerStack);');
+    expect(code).not.toContain("pushLayer('cand'");
+    expect(code).not.toContain("closeLayer('cand')");
+    // F10：sel 走 MenuHost 守卫层（createReactMenuHost(layerStack) + layer:'sel'）；ghost 仍手写 pushGuard/close
+    expect(code).toContain('pushGuard(\'ghost\'');
     expect(code).toContain("layerStack.close('ghost')");
-    expect(code).toContain("layerStack.close('sel')");
+    expect(code).toContain("layer: 'sel'");
     // F6：xmore 不再手写 pushGuard/close —— 走 MenuHost 守卫层（createReactMenuHost(layerStack) + layer:'xmore'）
     expect(code).toContain('createReactMenuHost(layerStack)');
     expect(code).toContain("layer: 'xmore'");
+    // F7：sheet 不再手写 pushLayer/close —— 走 DialogHost（createReactDialogHost(layerStack) + layer:'sheet'）
+    expect(code).toContain("layer: 'sheet'");
+    expect(code).not.toContain("pushLayer('sheet'");
     // 每个 pushGuard 的层名都在 LAYER_PRIORITY 表里（不然 prio 会查成 0）
     for (const name of ['sel', 'xmore', 'ghost']) {
       expect(Object.keys(LAYER_PRIORITY)).toContain(name);

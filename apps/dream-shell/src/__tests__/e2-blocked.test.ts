@@ -281,7 +281,8 @@ describe('app.js 接线（静态断言）', () => {
     expect(iPane).toBeGreaterThan(iConn);
     // 早退语句里 blocked 排第一个条件（|| 左边）
     expect(/if \(blocked \|\| !ghost\.el\.isConnected\)/.test(pill)).toBe(true);
-    expect(/if \(blocked\) \{ ghostPill\.hidden = true;/.test(pill)).toBe(true);
+    // F10：ghost pill 迁 EditorIsland（快照驱动），早退分支改 hidePill()（未加 blocked || 的优先条件不变）
+    expect(/if \(blocked\) \{ hidePill\(\);/.test(pill)).toBe(true);
   });
 
   it('updateMobileBar 里 blocked 也在 isInPane 之前', () => {
@@ -294,28 +295,21 @@ describe('app.js 接线（静态断言）', () => {
     expect(stripped).toContain('function syncBodyScrollLock');
   });
 
-  it('showSheet / hideSheet 都补了 updateGhostPill()（actionSheet 是 8 项之一，开合要重算）', () => {
-    // 用 blankComments（只剥注释、保留字符串）看字面量；两个函数相邻，按函数名切段即是各自函数体。
+  it('F7：sheet 迁 DialogHost（layer: sheet），showSheet 开合后仍重算 updateGhostPill（actionSheet 是 8 项之一）', () => {
+    // 行为面（开 → 推 sheet 层 / Esc 单层关 / 条目 pick 后 70ms 回调）见 e6-f7-mobile.test.tsx；
+    // 这里只钉接线：sheet 不再 pushLayer/closeLayer，改走 sheetDlg + actionSheet 真源换 sheetDlg.isOpen()。
     const code = blankComments(APP_JS);
-    const showIdx = code.indexOf('function showSheet');
-    const hideIdx = code.indexOf('function hideSheet');
-    const afterIdx = code.indexOf('function openDocActions');
-    expect(showIdx).toBeGreaterThan(0);
-    expect(hideIdx).toBeGreaterThan(showIdx);
-    expect(afterIdx).toBeGreaterThan(hideIdx);
-    const showBody = code.slice(showIdx, hideIdx);
-    const hideBody = code.slice(hideIdx, afterIdx);
-
-    expect(showBody.match(/updateGhostPill\(\);/g) ?? []).toHaveLength(1);
-    expect(hideBody.match(/updateGhostPill\(\);/g) ?? []).toHaveLength(1);
-    // 顺序：先改 hidden、再重算（与 openLog/closeLog 的写法一致）
-    expect(showBody.indexOf('actionSheet.hidden = false;')).toBeGreaterThan(0);
-    expect(showBody.indexOf('updateGhostPill();')).toBeGreaterThan(
-      showBody.indexOf('actionSheet.hidden = false;'),
-    );
-    expect(hideBody.indexOf('actionSheet.hidden = true;')).toBeGreaterThan(0);
-    expect(hideBody.indexOf('updateGhostPill();')).toBeGreaterThan(
-      hideBody.indexOf('actionSheet.hidden = true;'),
-    );
+    expect(code).toContain("id: 'sheet'");
+    expect(code).toContain("layer: 'sheet'");
+    expect(code).toContain('sheetDlg.open()');
+    expect(code).toContain('sheetDlg.closeFromLayer()');
+    expect(code).not.toContain("pushLayer('sheet'");
+    expect(code).not.toContain("closeLayer('sheet')");
+    expect(code).toContain('actionSheet: { hidden: !sheetDlg.isOpen() },');
+    // showSheet 里 setSheet 之后仍调 updateGhostPill；hideSheet 经 sheetDlg 的 onOpenChange 重算
+    const i = code.indexOf('function showSheet');
+    const body = code.slice(i, code.indexOf('function openDocActions', i));
+    expect(body).toContain('updateGhostPill();');
+    expect(body.indexOf('sheetDlg.open()')).toBeLessThan(body.indexOf('updateGhostPill();'));
   });
 });

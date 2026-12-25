@@ -24,7 +24,8 @@
     "build:dream": "vite build --config apps/dream-shell/vite.config.ts",
     "build:electron": "node scripts/build-electron.mjs",
     "dev:electron": "node scripts/build-electron.mjs && electron electron/dist/main.cjs",
-    "lint": "eslint apps/dream-shell/src/ui"
+    "lint": "eslint apps/dream-shell/src/ui",
+    "map:facts": "node scripts/gen-code-map-facts.mjs"
   },
   "dependencies": {
     "@base-ui/react": "1.10.0",

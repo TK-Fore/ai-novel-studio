@@ -17,111 +17,28 @@
  */
 
 import { createPortal } from 'react-dom';
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { SwitchRow, Toggle, ToggleGroup, TOOLTIP_DELAY_MS, Tooltip } from '../../kit/react';
+import { SwitchRow, TipButton, Toggle, ToggleGroup, TOOLTIP_DELAY_MS, Tooltip } from '../../kit/react';
 import { getTheme, setTheme, subscribeTheme, THEME_LIST, THEME_SWATCH, themeInfo, toggleTheme } from './theme-store';
 import { currentFs, FS_STEP, getFsSnapshot, resetFs, setFs, subscribeFs } from './font-size';
 import { getOptsSnapshot, parseOptsSnapshot, setExportOpt, subscribeOpts, type ExportOptKey } from './opts-bridge';
 
-/** portal 落点 id（index.html 里的占位节点；app.js 不再碰这些节点）。 */
+/** portal 落点 id（index.html 里的占位节点；app.js 不再碰这些节点）。
+ * F12：#slotThemeGrid / #slotSettingsOpts 已随设置面板迁进 SettingsModal.tsx 内联渲染，不再 portal。 */
 export const SLOT_IDS = {
   themeBtn: 'slotThemeBtn',
   sbTheme: 'slotSbTheme',
   fsDec: 'slotFsDec',
   fsVal: 'slotFsVal',
   fsInc: 'slotFsInc',
-  themeGrid: 'slotThemeGrid',
-  settingsOpts: 'slotSettingsOpts',
 } as const;
 
 function slot(id: string): HTMLElement | null {
   return typeof document === 'undefined' ? null : document.getElementById(id);
 }
 
-/** `hover:hover` 门控：手机（无 hover）不渲染 tooltip（原语 hover 只认 mouse，见 kit/Tooltip 注释）。 */
-function useHoverCapable(): boolean {
-  const read = (): boolean =>
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(hover: hover)').matches
-      : true;
-  const [ok, setOk] = useState(read);
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const mql = window.matchMedia('(hover: hover)');
-    const on = (): void => setOk(mql.matches);
-    mql.addEventListener?.('change', on);
-    return () => mql.removeEventListener?.('change', on);
-  }, []);
-  return ok;
-}
-
-interface TipButtonProps {
-  id: string;
-  className: string;
-  /** 给则写 aria-label；不给则无障碍名来自按钮文字（如 sbTheme 的「石墨靛」，与旧实现一致）。 */
-  ariaLabel?: string;
-  tip: string;
-  disabled?: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}
-
-/** tooltip 内容节点的 id：触发器 aria-describedby 指向它（旧原生 title 的描述语义，换成显式 ARIA 关联）。 */
-function tipId(id: string): string {
-  return `${id}-tip`;
-}
-
-/**
- * 一个标准 Tooltip 触发器：Root > Trigger(真按钮) + Portal > Positioner > Popup。
- * 触发器本体就是那个按钮（id/class/aria-label/disabled 全照原样），不额外包壳。
- * `hover:hover` 不成立时退化成裸按钮（不挂 Tooltip —— 手机不出现）。
- *
- * ⚠ 两处原语不给、由本组件补的等价物（实测 Base UI 1.10.0）：
- *  1) `Tooltip.Trigger` 的 `disabled` prop **只关 tooltip 交互、不给 button 加 disabled 属性**
- *     （TooltipTrigger.mjs 里 `disabled` 只进 `useHoverTriggerInteraction`/`data-*`）→
- *     要经 `render` prop 把真 `<button disabled>` 传下去，否则字号上下限按钮还能点（能力回退）。
- *  2) 原语 Tooltip 不给 trigger 写 `aria-describedby`、popup 也不带 `role="tooltip"`/id
- *     （Base UI 口径：tooltip 只作视觉补充，无障碍名走 trigger 的 aria-label）→
- *     我们补上 `aria-describedby={tipId(id)}` + popup `id={tipId(id)} role="tooltip"`，
- *     把旧原生 `title` 的描述语义保住（title 删了不能连描述也没了）。
- */
-function TipButton({ id, className, ariaLabel, tip, disabled, onClick, children }: TipButtonProps) {
-  const hoverCapable = useHoverCapable();
-  const [open, setOpen] = useState(false);
-  if (!hoverCapable) {
-    return (
-      <button type="button" id={id} className={className} aria-label={ariaLabel} disabled={disabled} onClick={onClick}>
-        {children}
-      </button>
-    );
-  }
-  /* 注：render 传的就是那个真 <button>（原语默认元素也是 button，这里只是把 disabled 落到 DOM 上），
-   * 不额外包壳 —— id/class/aria-label/aria-describedby 都在真按钮上。
-   * aria-describedby 只在 popup 真的在 DOM 里时才挂（不悬空引用；popup 关闭即卸载）。 */
-  return (
-    <Tooltip.Root onOpenChange={setOpen}>
-      <Tooltip.Trigger
-        id={id}
-        className={className}
-        aria-label={ariaLabel}
-        aria-describedby={open ? tipId(id) : undefined}
-        onClick={onClick}
-        closeOnClick
-        render={<button type="button" disabled={disabled} />}
-      >
-        {children}
-      </Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner side="top" sideOffset={6}>
-          <Tooltip.Popup id={tipId(id)} role="tooltip">
-            {tip}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
-}
+/* F8：TipButton / useHoverCapable / tipId 已提为 kit/TipButton（梦境界/壳层共用，口径一字未改）。 */
 
 /** 顶栏 ☀ / ☾：文字、aria-label、tooltip 文案都由当前主题派生（旧 app.js:2920–2923 逐字）。 */
 function ThemeBtnSlot() {
@@ -218,12 +135,12 @@ function FsSlots() {
   );
 }
 
-/** 设置 → 主题：ToggleGroup 互斥单选（aria-pressed 由原语代管，不再手写）。 */
-function ThemeGridSlot() {
-  const target = slot(SLOT_IDS.themeGrid);
+/** 设置 → 主题：ToggleGroup 互斥单选（aria-pressed 由原语代管，不再手写）。
+ * inline：F12 起设置面板本体在 SettingsDialog 里（无 .rd-slot 占位）→ 直接原地渲染。 */
+function ThemeGridSlot({ inline = false }: { inline?: boolean }) {
+  const target = inline ? null : slot('slotThemeGrid');
   const theme = useSyncExternalStore(subscribeTheme, getTheme);
-  if (!target) return null;
-  return createPortal(
+  const grid = (
     <ToggleGroup
       id="themeGrid"
       className="theme-grid"
@@ -245,9 +162,10 @@ function ThemeGridSlot() {
           <span className="tc-desc">{t.desc}</span>
         </Toggle>
       ))}
-    </ToggleGroup>,
-    target,
+    </ToggleGroup>
   );
+  if (target) return createPortal(grid, target);
+  return inline ? grid : null;
 }
 
 const OPT_ROWS: ReadonlyArray<{ key: ExportOptKey; title: string; desc: string }> = [
@@ -260,13 +178,13 @@ const OPT_ROWS: ReadonlyArray<{ key: ExportOptKey; title: string; desc: string }
   { key: 'skipEmpty', title: '忽略空段', desc: '连按 Enter 留下的空段导出时跳过；关掉则写成空行' },
 ];
 
-/** 设置 → 导出排版：3 个 SwitchRow（`.ui-switch`，只开关本体可点；无障碍名走 aria-label 原样）。 */
-function SettingsOptsSlot() {
-  const target = slot(SLOT_IDS.settingsOpts);
+/** 设置 → 导出排版：3 个 SwitchRow（`.ui-switch`，只开关本体可点；无障碍名走 aria-label 原样）。
+ * inline：F12 起设置面板本体在 SettingsDialog 里（无 .rd-slot 占位）→ 直接原地渲染。 */
+function SettingsOptsSlot({ inline = false }: { inline?: boolean }) {
+  const target = inline ? null : slot('slotSettingsOpts');
   const snap = useSyncExternalStore(subscribeOpts, getOptsSnapshot);
   const opts = parseOptsSnapshot(snap);
-  if (!target) return null;
-  return createPortal(
+  const rows = (
     <>
       {OPT_ROWS.map((row) => (
         <SwitchRow
@@ -278,9 +196,10 @@ function SettingsOptsSlot() {
           onCheckedChange={(v) => setExportOpt(row.key, v)}
         />
       ))}
-    </>,
-    target,
+    </>
   );
+  if (target) return createPortal(rows, target);
+  return inline ? rows : null;
 }
 
 export function SettingsIsland() {
@@ -293,6 +212,14 @@ export function SettingsIsland() {
       <SettingsOptsSlot />
     </Tooltip.Provider>
   );
+}
+
+/** F12：设置面板（SettingsDialog）内联渲染主题卡与导出排版开关（无 .rd-slot 占位时原地渲染）。 */
+export function ThemeGridInline() {
+  return <ThemeGridSlot inline />;
+}
+export function SettingsOptsInline() {
+  return <SettingsOptsSlot inline />;
 }
 
 /** app.js 启动时调一次；容器缺失退化 no-op。 */

@@ -71,6 +71,8 @@ export function blockedFor(s: BlockedSources): boolean {
  */
 export interface LayerLike {
   hidden?: boolean;
+  /** F11：layerStack 快照路径的「开着」标志（app.js 传 `{ open: drawerShown }`）。 */
+  open?: boolean;
   classList?: { contains(c: string): boolean } | null;
 }
 
@@ -80,7 +82,7 @@ export interface DomBlockerSet {
   settingsModal?: LayerLike | null;
   trashModal?: LayerLike | null;
   logModal?: LayerLike | null;
-  /** 章节抽屉 / 候选抽屉：用 `classList.contains('open')` 判。 */
+  /** 章节抽屉 / 候选抽屉：classList.contains('open') 或 open === true 任一算开（F11 起 app.js 传 `{open: drawerShown}`）。 */
   drawer?: LayerLike | null;
   /** 底部 action sheet：用 `hidden` 判。 */
   actionSheet?: LayerLike | null;
@@ -93,9 +95,14 @@ function isShown(el: LayerLike | null | undefined): boolean {
   return !!el && el.hidden === false;
 }
 
-/** 用 `.open` 类判「开着」的层（抽屉 / 侧栏）。 */
+/** 用 `.open` 类判「开着」的层（侧栏 / 旧抽屉）。 */
 function hasOpenClass(el: LayerLike | null | undefined): boolean {
   return !!el && !!el.classList && el.classList.contains('open');
+}
+
+/** 抽屉：`.open` 类（旧 DOM 路径）或 `open === true`（F11 起 layerStack 快照路径）都算开。 */
+function isDrawerOpen(el: LayerLike | null | undefined): boolean {
+  return hasOpenClass(el) || (!!el && el.open === true);
 }
 
 /**
@@ -122,7 +129,7 @@ export function blockersFromDom(els: DomBlockerSet): BlockedSources {
     settingsModal: isShown(els.settingsModal),
     trashModal: isShown(els.trashModal),
     logModal: isShown(els.logModal),
-    drawer: hasOpenClass(els.drawer),
+    drawer: isDrawerOpen(els.drawer),
     actionSheet: isShown(els.actionSheet),
     sidebar: hasOpenClass(els.sidebar),
     missing,
