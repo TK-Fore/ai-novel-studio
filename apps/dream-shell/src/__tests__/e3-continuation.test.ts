@@ -26,10 +26,10 @@ import {
   styleTabs,
 } from '../ui/features/continuation/state.js';
 import { buildStyleCard, type StyleCard, type StyleSample } from '@novel/usecase';
-import { blankComments } from './e2-source.js';
+import { blankComments, shellSources } from './e2-source.js';
 import { createLocalStyleCardRepo, STYLE_STORAGE_KEYS } from '../data/style-card-store.js';
 
-const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+const APP_JS = shellSources();
 const STATE_TS = readFileSync(new URL('../ui/features/continuation/state.ts', import.meta.url), 'utf8');
 // F11：旧的 continuation/view.ts、bind.ts 已删 —— 面板改 React（ui/features/drawer/StylePanel.tsx + DrawerIsland.tsx）
 const STYLE_PANEL_TSX = readFileSync(new URL('../ui/features/drawer/StylePanel.tsx', import.meta.url), 'utf8');

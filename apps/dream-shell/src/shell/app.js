@@ -86,6 +86,13 @@ import { mountDrawer } from '../ui/features/drawer/DrawerIsland.tsx';
 import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
 import { P1, P2, P3, Q1, Q2, candidatesFor, ghostCandidates, DREAM_STEPS_D1, genericSteps } from './seed-data.ts';
 import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from './dream-logic.ts';
+import { createDocCore } from './core/doc-core.ts';
+import { createEditorCommands } from './commands/editor.ts';
+import { createDrawerCommands } from './commands/continuation-drawer.ts';
+import { createGhostCommands } from './commands/ghost.ts';
+import { createDreamCommands } from './commands/dream.ts';
+import { createChaptersCommands } from './commands/chapters.ts';
+import { createCtx } from './core/ctx.ts';
 
 (function () {
   'use strict';
@@ -128,6 +135,9 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   };
   // 撤销栈：实现（上限 30 / 上限裁剪 / 空栈安全）在 ui/services/undo.ts，这里只留对象引用
   var undoStack = createUndoStack();
+  // Phase 0 地基：docs / activeId 的唯一写入口（无头核心，零 DOM；state 仍是同一份真源，多书镜像引用不破）
+  var docCore = createDocCore({ state: state, undoStack: undoStack });
+  var ctx = createCtx({ doc: docCore, env: { isMobile: isMobile, now: Date.now } });
 
   /* ================= 多书 / 书架状态 =================
    * state.docs / state.activeId / state.trash 仍是「当前书」的镜像，
@@ -180,13 +190,13 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
           Object.prototype.toString.call(d.paras) === '[object Array]';
       });
       if (okDocs.length) {
-        state.docs = okDocs.map(function (d) {
+        var loadedDocs = okDocs.map(function (d) {
           return { id: d.id, title: d.title, paras: d.paras.filter(function (p) {
             return p && typeof p.text === 'string';
           }).map(function (p) { return { id: String(p.id || uid('p')), text: p.text, ai: !!p.ai }; }) };
         });
-        var hasActive = state.docs.some(function (d) { return d.id === savedWs.activeId; });
-        state.activeId = hasActive ? savedWs.activeId : state.docs[0].id;
+        var hasActive = loadedDocs.some(function (d) { return d.id === savedWs.activeId; });
+        ctx.doc.replaceDocs(loadedDocs, hasActive ? savedWs.activeId : loadedDocs[0].id);
         if (savedWs.exportOpts) {
           ['indent', 'blank', 'skipEmpty'].forEach(function (k) {
             if (typeof savedWs.exportOpts[k] === 'boolean') state.exportOpts[k] = savedWs.exportOpts[k];
@@ -203,7 +213,7 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   healDocumentIds(state.docs.concat(state.trash), idSeq);
   // 兜底：若存档章节 id 曾被 heal 重分配（如空串 id），先前算出的 activeId 可能悬空 → 回到第一章。
   if (state.docs.length && !state.docs.some(function (d) { return d.id === state.activeId; })) {
-    state.activeId = state.docs[0].id;
+    ctx.doc.setActiveDoc(state.docs[0].id);
   }
   var lastSavedSnap = '';
   function persistNow() {
@@ -252,7 +262,8 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   // F7：#mDock 静态节点换 React 岛（features/mobile/MobileDock，挂 #reactDock）；#actionSheet 同理（features/sheet/SheetIsland，挂 #reactSheet）。
   var paraFab = $('#paraFab'), dockHost = $('#reactDock');
   // F8：#dreamTabs / #dreamGrid 已换梦境岛（features/dream/DreamIsland，挂 #reactDream）—— 这些节点由岛渲染，不再在这里捕获。
-  var dreamBack = $('#dreamBack'), dreamMBar = $('#dreamMBar'), dreamMBMeta = $('#dreamMBMeta'), dreamMMerge = $('#dreamMMerge'), dreamMDiscard = $('#dreamMDiscard');
+  // F8：梦境块 Phase 2 已拆到 commands/dream.ts（#dreamBack/#dreamMBar/#dreamMBMeta/#dreamMMerge/#dreamMDiscard 归那里捕获）；这里只留 #dreamLayer 供滚动锁与 ⌘Z 守卫用。
+  var dreamLayer = $('#dreamLayer');
 
   var mqXS = window.matchMedia('(max-width: 767px)');
   function isMobile() { return mqXS.matches; }
@@ -282,1508 +293,132 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   function closeLayer(name) { return layerStack.close(name); }
   window.addEventListener('popstate', function () { layerStack.handlePopState(); });
 
-  /* ================= 编辑器 ================= */
-  function paraText(el) {
-    var c = el.cloneNode(true);
-    $$('.ghost', c).forEach(function (n) { n.remove(); });
-    return (c.textContent || '').replace(/\u00a0/g, '').replace(/\s+$/, '');
-  }
+  /* ================= 命令模块装配（Phase 1：editor / drawer / ghost 已拆到 shell/commands/） =================
+   * 原 app.js 290–1650 三大块（编辑器 / 抽屉+文风卡 / ghost）原样搬进 commands/<域>.ts；
+   * 跨模块调用只经 ctx.commands.<域>.<fn>()。savedSel / lastAccept 是跨域可变状态，经 host 读写口；
+   * 晚声明句柄（dreamLayer / exportDlg / settingsDlg / trashDlg / logDlg / sheetDlg）经 late getter 在调用时取值。
+   * 下面一组本地委托供 app.js 旧调用点与静态断言的字面保持原样（实现仍在命令模块内）。 */
+  var savedSel = null, lastAccept = null;
+  var host = {
+    getSavedSel: function () { return savedSel; },
+    setSavedSel: function (v) { savedSel = v; },
+    getLastAccept: function () { return lastAccept; },
+    setLastAccept: function (v) { lastAccept = v; },
+  };
+  var late = {
+    get dreamLayer() { return dreamLayer; },
+    get exportDlg() { return exportDlg; },
+    get settingsDlg() { return settingsDlg; },
+    get trashDlg() { return trashDlg; },
+    get logDlg() { return logDlg; },
+    get sheetDlg() { return ctx.commands.chapters ? ctx.commands.chapters.sheetDlg : undefined; },
+  };
+  var commandsDeps = {
+    activeDoc: activeDoc,
+    docById: docById,
+    isMobile: isMobile,
+    now: Date.now,
+    textLen: textLen,
+    uid: uid,
+    currentBookId: function () { return currentBookId; },
+    docTitle: docTitle,
+    prose: prose,
+    exportOpts: function () { return state.exportOpts; },
+    statsEl: statsEl,
+    docListEl: docListEl,
+    mTitle: mTitle,
+    editorPane: editorPane,
+    paraFab: paraFab,
+    dockHost: dockHost,
+    sidebar: sidebar,
+    workbench: workbench,
+    vp: vp,
+    undoStack: undoStack,
+    styleRepo: styleRepo,
+    styleCardStore: function () { return null; },
+    bindTap: bindTap,
+    state: state,
+    sideScrim: sideScrim,
+    syncTrashStore: syncTrashStore,
+    restoreTrash: restoreTrash,
+    syncBodyScrollLock: syncBodyScrollLock,
+    pushLayer: pushLayer,
+    closeLayer: closeLayer,
+    showSheet: function (opts) { return ctx.commands.chapters.showSheet(opts); },
+    host: host,
+    late: late,
+  };
+  var editorCommands = createEditorCommands(ctx, commandsDeps);
+  var drawerCommands = createDrawerCommands(ctx, commandsDeps);
+  var ghostCommands = createGhostCommands(ctx, commandsDeps);
+  var dreamCommands = createDreamCommands(ctx, commandsDeps);
+  ctx.commands.editor = editorCommands;
+  ctx.commands.drawer = drawerCommands;
+  ctx.commands.ghost = ghostCommands;
+  ctx.commands.dream = dreamCommands;
+  ctx.commands.chapters = createChaptersCommands(ctx, commandsDeps);
 
-  function buildPara(p) {
-    var el = document.createElement('p');
-    el.className = 'para' + (p.ai ? ' is-ai' : '');
-    el.dataset.id = p.id;
-    el.textContent = p.text || '';
-    return el;
-  }
+  var updateGhostPill = function () { return ctx.commands.ghost.updateGhostPill(); };
+  var removeGhost = function () { return ctx.commands.ghost.removeGhost(); };
+  var scheduleFloatingUpdate = function () { return ctx.commands.ghost.scheduleFloatingUpdate(); };
+  var closeXMore = function (refocus) { return ctx.commands.ghost.closeXMore(refocus); };
+  var caretPara = function () { return ctx.commands.ghost.caretPara(); };
+  var caretOffsetIn = function (el) { return ctx.commands.ghost.caretOffsetIn(el); };
+  var startGhostFlow = function (el, at) { return ctx.commands.ghost.startGhostFlow(el, at); };
+  var acceptGhost = function () { return ctx.commands.ghost.acceptGhost(); };
+  var onGhostMain = function () { return ctx.commands.ghost.onGhostMain(); };
+  var onGhostMoreDown = function () { return ctx.commands.ghost.onGhostMoreDown(); };
+  var onGhostMoreClick = function () { return ctx.commands.ghost.onGhostMoreClick(); };
+  var onGhostBar = function (act) { return ctx.commands.ghost.onGhostBar(act); };
+  var syncActiveFromDom = function () { return ctx.commands.editor.syncActiveFromDom(); };
+  var renderEditor = function () { return ctx.commands.editor.renderEditor(); };
+  var autoGrowTitle = function () { return ctx.commands.editor.autoGrowTitle(); };
+  var updateStatusBar = function () { return ctx.commands.editor.updateStatusBar(); };
+  var updateModelIndicator = function () { return ctx.commands.editor.updateModelIndicator(); };
+  var hideToolbar = function () { return ctx.commands.editor.hideToolbar(); };
+  var updateToolbar = function () { return ctx.commands.editor.updateToolbar(); };
+  var clearSelection = function () { return ctx.commands.editor.clearSelection(); };
+  var doSelAct = function (act) { return ctx.commands.editor.doSelAct(act); };
+  var paraText = function (el) { return ctx.commands.editor.paraText(el); };
+  var placeCaretEnd = function (el) { return ctx.commands.editor.placeCaretEnd(el); };
+  var undo = function () { return ctx.commands.editor.undo(); };
+  var shortErr = function (err) { return ctx.commands.drawer.shortErr(err); };
+  var openDrawer = function (action) { return ctx.commands.drawer.openDrawer(action); };
+  var closeDrawer = function (fromPop) { return ctx.commands.drawer.closeDrawer(fromPop); };
+  var applyCandidate = function () { return ctx.commands.drawer.applyCandidate(); };
+  var pickCand = function (i) { return ctx.commands.drawer.pickCand(i); };
+  var moveCand = function (d) { return ctx.commands.drawer.moveCand(d); };
+  var openStylePanel = function (el, at, opts) { return ctx.commands.drawer.openStylePanel(el, at, opts); };
+  var closeStylePanel = function (fromPop) { return ctx.commands.drawer.closeStylePanel(fromPop); };
+  var pushStyle = function () { return ctx.commands.drawer.pushStyle(); };
+  var loadStyleCard = function () { return ctx.commands.drawer.loadStyleCard(); };
+  var startContFlow = function (el, n) { return ctx.commands.drawer.startContFlow(el, n); };
 
-  function renderEditor() {
-    var doc = activeDoc();
-    if (!doc) return;
-    if (!doc.paras.length) doc.paras.push({ id: uid('p'), text: '', ai: false });
-    docTitle.value = doc.title;
-    autoGrowTitle();
-    prose.innerHTML = '';
-    doc.paras.forEach(function (p) { prose.appendChild(buildPara(p)); });
-    syncStats();
-    hideToolbar();
-    closeDrawer();
-    removeGhost();
-    lastAccept = null;
-  }
+  // Phase 2：梦境状态机在 commands/dream.ts；这组委托供 app.js 旧调用点与 mountDream actions 使用。
+  var openDream = function () { return ctx.commands.dream.openDream(); };
+  var closeDream = function (fromPop) { return ctx.commands.dream.closeDream(fromPop); };
+  var mergeDream = function () { return ctx.commands.dream.mergeDream(); };
+  var discardDream = function () { return ctx.commands.dream.discardDream(); };
+  var renderStaged = function () { return ctx.commands.dream.renderStaged(); };
 
-  function autoGrowTitle() {
-    if (!docTitle || docTitle.tagName !== 'TEXTAREA') return;
-    docTitle.style.height = 'auto';
-    docTitle.style.height = Math.max(34, docTitle.scrollHeight) + 'px';
-  }
+  // Phase 3：章节 + 手机壳层在 commands/chapters.ts；这组委托供 app.js 旧调用点使用。
+  var openSide = function () { return ctx.commands.chapters.openSide(); };
+  var closeSide = function (fromPop) { return ctx.commands.chapters.closeSide(fromPop); };
+  var showSheet = function (opts) { return ctx.commands.chapters.showSheet(opts); };
+  var hideSheet = function (fromPop) { return ctx.commands.chapters.hideSheet(fromPop); };
+  var pickSheetItem = function (index) { return ctx.commands.chapters.pickSheetItem(index); };
+  var openDocActions = function (id) { return ctx.commands.chapters.openDocActions(id); };
+  var renderDocList = function () { return ctx.commands.chapters.renderDocList(); };
+  var switchDoc = function (id) { return ctx.commands.chapters.switchDoc(id); };
+  var deleteDoc = function (id) { return ctx.commands.chapters.deleteDoc(id); };
 
-  function syncActiveFromDom() {
-    var doc = activeDoc();
-    if (!doc) return;
-    // 把散落的裸文本节点收进段落
-    Array.prototype.slice.call(prose.childNodes).forEach(function (n) {
-      if (n.nodeType === 3 && n.textContent.trim()) {
-        var p = document.createElement('p'); p.className = 'para';
-        prose.insertBefore(p, n); p.appendChild(n);
-      }
-    });
-    var els = Array.prototype.slice.call(prose.children);
-    if (!els.length) {
-      els = [buildPara({ id: uid('p'), text: '', ai: false })];
-      prose.appendChild(els[0]);
-    }
-    doc.paras = els.map(function (el) {
-      el.classList.add('para');
-      if (!el.dataset.id) el.dataset.id = uid('p');
-      return { id: el.dataset.id, text: paraText(el), ai: el.classList.contains('is-ai') };
-    });
-  }
+  /* 章节文件树 + 手机壳层（openSide/closeSide/showSheet/hideSheet/pickSheetItem/openDocActions/renderDocList/switchDoc/deleteDoc）Phase 3 已拆到 commands/chapters.ts。 */
 
-  function syncStats() {
-    var doc = activeDoc();
-    if (!doc) return;
-    var ps = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
-    var chars = 0;
-    ps.forEach(function (p) { chars += textLen(p.text); });
-    statsEl.textContent = ps.length + ' 段 · ' + chars + ' 字';
-    var item = docListEl.querySelector('[data-doc-id="' + doc.id + '"] .doc-count');
-    if (item) item.textContent = ps.length + ' 段';
-    updateStatusBar();
-  }
-  function updateStatusBar() {
-    var doc = activeDoc(); if (!doc) return;
-    var ps = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
-    var chars = 0, aiN = 0, aiChars = 0;
-    ps.forEach(function (p) { var n = textLen(p.text); chars += n; if (p.ai) { aiN++; aiChars += n; } });
-    // F10：sbDoc / sbAi 归 EditorIsland（TipSpan，tooltip 走 kit/Tooltip，原生 title 已删）
-    setEditor({ docTitle: doc.title || '未命名' });
-    if (mTitle) mTitle.textContent = doc.title || '未命名';
-    var pct = chars ? Math.round(aiChars / chars * 100) : 0;
-    setEditor({
-      aiText: aiN ? ('✦ AI ' + aiN + ' 段 · ' + pct + '%') : '✦ 暂无 AI 写入',
-      aiOn: aiN > 0,
-      aiTip: aiN ? ('AI 写入 ' + aiN + ' 段 / 共 ' + ps.length + ' 段，占 ' + pct + '% 字数') : '正文里还没有 AI 写入的内容',
-    });
-    var o = state.exportOpts;
-    // F9：sbExport 文案推快照（岛渲染，portal 回 #slotSbExport）；公式逐字保留。
-    setShelf({ exportText: (getFormat() === 'md' ? 'Markdown' : 'TXT') + ' · ' + (o.indent ? '缩进' : '无缩进') + ' · ' + (o.blank ? '空行' : '无空行') + (o.skipEmpty ? '' : ' · 留空段') });
-    // sbTheme（状态条主题名）F2 已迁 React（features/settings SettingsIsland 的 SbThemeSlot）：
-    // 文案与提示都由 store 派生，这里不再写它（旧实现是 textContent + 动态提示属性两行）。
-  }
-  function updateModelIndicator() {
-    // F10：sbModel 归 EditorIsland（TipButton，点击 → actions.openSettings）
-    var s = getModelSummary();
-    setEditor({
-      modelText: s.text,
-      modelTone: s.tone === 'live' ? 'live' : s.tone === 'warn' ? 'warn' : '',
-      modelTip: s.detail + '（点击打开设置）',
-    });
-  }
-
-  function pushUndo() {
-    var doc = activeDoc();
-    if (!doc) return;
-    // 深拷贝仍在调用方（undo 快照的形状必须与存档一致）；上限 30 与裁剪在 services/undo
-    undoStack.push({ docId: doc.id, title: doc.title, paras: JSON.parse(JSON.stringify(doc.paras)) });
-  }
-  function undo() {
-    // 「找不到 doc 就丢弃这条、不再继续弹」的规则在 undoOnce 里（只有一份）
-    var ok = undoOnce(undoStack, docById, function (snap, doc) {
-      doc.title = snap.title;
-      doc.paras = snap.paras;
-      // 快照可能属于别的章：把 activeId 拨回它（与旧行为一致）
-      if (state.activeId !== snap.docId) state.activeId = snap.docId;
-    });
-    if (!ok) return;
-    renderDocList();
-    renderEditor();
-    toast('已撤销');
-  }
-
-  function placeCaretEnd(el) {
-    var sel = window.getSelection(); if (!sel) return;
-    var r = document.createRange();
-    var last = el.lastChild;
-    if (last && last.nodeType === 3) r.setStart(last, last.textContent.length);
-    else r.selectNodeContents(el);
-    r.collapse(false);
-    sel.removeAllRanges(); sel.addRange(r);
-  }
-
-  function paraOf(node) {
-    var el = node && node.nodeType === 3 ? node.parentElement : node;
-    return el && el.closest ? el.closest('.para') : null;
-  }
-
-  /* ---- 选区工具条 ---- */
-  var savedSel = null;
-  function boundaryPara(node, offset, isEnd) {
-    if (!node) return null;
-    if (node.nodeType === 1 && node.classList && node.classList.contains('para')) {
-      // 三击/整段选中时，Chrome 会把结束点落在下一段元素的 (para, 0)：归回上一段
-      if (isEnd && offset === 0) {
-        var prev = node.previousElementSibling;
-        if (prev && prev.classList && prev.classList.contains('para')) return prev;
-      }
-      // 起点落在某段元素末尾：归到下一段
-      if (!isEnd && offset >= node.childNodes.length) {
-        var next = node.nextElementSibling;
-        if (next && next.classList && next.classList.contains('para')) return next;
-      }
-      return node;
-    }
-    var p = paraOf(node);
-    if (p) return p;
-    // 选区边界在 #prose 这类容器上（如选中最后一段到末尾）
-    if (node.childNodes && node.childNodes.length) {
-      var idx = isEnd ? offset - 1 : offset;
-      idx = Math.max(0, Math.min(node.childNodes.length - 1, idx));
-      var child = node.childNodes[idx];
-      if (child) { var cp = paraOf(child); if (cp) return cp; }
-    }
-    return null;
-  }
-  function offsetsInPara(para, range) {
-    var full = paraText(para);
-    var base = document.createRange();
-    base.selectNodeContents(para);
-    var cs = base.cloneRange();
-    try { cs.setEnd(range.startContainer, range.startOffset); } catch (e) {}
-    var ce = base.cloneRange();
-    try { ce.setEnd(range.endContainer, range.endOffset); } catch (e) {}
-    var from = Math.max(0, Math.min(full.length, cs.toString().length));
-    var to = Math.max(0, Math.min(full.length, ce.toString().length));
-    if (to < from) to = from;
-    return { from: from, to: to };
-  }
-  function selectionInsideProse() {
-    var sel = window.getSelection();
-    if (!sel || !sel.rangeCount || sel.isCollapsed) return null;
-    var r = sel.getRangeAt(0);
-    var sp = boundaryPara(r.startContainer, r.startOffset, false);
-    var ep = boundaryPara(r.endContainer, r.endOffset, true);
-    if (!sp || !ep || sp !== ep || !sp.isConnected) return null;
-    var off = offsetsInPara(sp, r);
-    if (off.to <= off.from) return null;
-    return { range: r, para: sp, from: off.from, to: off.to };
-  }
-  /* F10：选区工具条迁 kit/Popover（EditorIsland，挂 #reactEditor）。
-   * 开合真源 = selHost/selDlg（layer:'sel' 守卫层 prio 20，不占历史）；Esc 唯一权威仍是 layerStack.closeTop()；
-   * 从层级关闭（Esc/返回）→ onOpenChange(false,'layer') → 清选区（旧 pushGuard 回调的等价物）。
-   * 定位交 Popover.Positioner（锚点 = 选区 range 的视口矩形）；这里只推快照。 */
-  var selHost = createReactMenuHost(layerStack);
-  var selDlg = selHost.register({
-    id: 'sel',
-    layer: 'sel',
-    onOpenChange: function (open, from) {
-      if (!open && from === 'layer') clearSelection();
-    },
-  });
-  function updateToolbar() {
-    var s = selectionInsideProse();
-    if (!s) { savedSel = null; hideToolbar(); return; }
-    var text = paraText(s.para).slice(s.from, s.to);
-    if (!text.trim()) { savedSel = null; hideToolbar(); return; }
-    savedSel = { para: s.para, from: s.from, to: s.to, text: text, range: s.range.cloneRange() };
-    var rect = s.range.getBoundingClientRect();
-    setEditor({ selL: rect.left, selT: rect.top, selR: rect.right, selB: rect.bottom });
-    if (!selDlg.isOpen()) selDlg.open();
-  }
-  function hideToolbar() { selDlg.close(); }
-
-  var selTimer = null;
-  document.addEventListener('selectionchange', function () {
-    if (isMobile()) {
-      if (selTimer) clearTimeout(selTimer);
-      selTimer = setTimeout(function () {
-        selTimer = null;
-        if (!candDlg.isOpen()) updateToolbar();
-        updateGhostPill();
-      }, 220);
-      return;
-    }
-    if (!candDlg.isOpen()) updateToolbar();
-    updateGhostPill();
-  });
-  prose.addEventListener('mouseup', function () { setTimeout(updateToolbar, 0); });
-  prose.addEventListener('keyup', function (e) {
-    if (e.shiftKey || (e.key && e.key.indexOf('Arrow') === 0)) setTimeout(updateToolbar, 0);
-  });
-  function doSelAct(act) {
-    if (act === 'close') { clearSelection(); hideToolbar(); return; }
-    if (!savedSel) return;
-    if (isMobile()) { try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) {} }
-    openDrawer(act);
-  }
-  function clearSelection() {
-    var sel = window.getSelection();
-    if (sel) sel.removeAllRanges();
-    savedSel = null;
-  }
-
-  /* ---- 候选抽屉（F11：#2 双态 —— 桌面 ≥1240 纯 <aside> 栅格第三列；<1240 HostedDialog layer:'cand'；岛见 ui/features/drawer/）----
-     「续写」不走抽屉：选区工具条的「续写」在 openDrawer 最前面分流到 startGhostFlow（at=选区.to，只增不改）。 */
-  // kind: null（改写族）/ 'cont'（连写 2/3 段）；cont 只对连写有效，改写族各字段一字不变
-  var drawerState = { action: null, cands: [], idx: 0, sel: null, touched: false, loading: false, live: false, adapter: null, kind: null, cont: null, candParas: [] };
-  var drawerSeq = 0;
-  var drawerShown = false;                 // 抽屉/文风卡面板 UI 是否展开（Esc 关层回调时栈已摘，不能拿 candDlg.isOpen() 当据）
-  var drawerO = { title: '', ctx: { lead: '', doc: '', tail: '' } }; // 标题 / 带入行（推快照）
-
-  /* 开合真源 = candHost/candDlg（createReactDialogHost → layer:'cand'，prio 50，占一条历史）；
-   * Esc 唯一权威仍是 layerStack.closeTop()（岛侧 escClosable={false} 不吞）→ onOpenChange(false,'layer') → closeDrawer(true)；
-   * closeDrawer 对 style 模式分流 closeStylePanel(true)（与旧 pushLayer('cand', …) 回调等价）。 */
-  var candHost = createReactDialogHost(layerStack);
-  var candDlg = candHost.register({
-    id: 'cand',
-    layer: 'cand',
-    onOpenChange: function (open, from) {
-      if (!open && from === 'layer') closeDrawer(true);
-    },
-  });
-
-  function shortErr(err) {
-    var m = err && err.message ? String(err.message) : String(err);
-    return m.length > 72 ? m.slice(0, 72) + '…' : m;
-  }
-  function candidateRequest(action, selText, paraFull, n) {
-    var sys = '你是中文小说写作助手。只输出候选正文，不要解释，不要输出多余内容。';
-    // 只用「改」组动作（改写/扩写/精简）——「续写」已分流到 startGhostFlow，不再经过抽屉。
-    var ask = '请对下面这段小说做「' + action + '」，给出 ' + n + ' 个不同版本。每个版本单独一行，以「1. 」「2. 」开头，行内不要换行。\n\n原句：\n' + selText + '\n\n所在段落：\n' + paraFull;
-    return {
-      messages: [{ role: 'system', content: sys }, { role: 'user', content: ask }],
-      temperature: 0.9,
-      maxTokens: 700
-    };
-  }
-  function parseCandidates(text, max) {
-    var lines = String(text || '').replace(/\r/g, '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean);
-    var out = [];
-    lines.forEach(function (l) {
-      var m = l.match(/^(?:[-*•]\s*)?(?:\d+\s*[.、)）]\s*|版本\s*\d+\s*[:：]\s*)?(.*)$/);
-      var v = (m ? m[1] : l).trim();
-      v = v.replace(/^[「『“"'《]+/, '').replace(/[」』”"'》]+$/, '').trim();
-      if (v && out.indexOf(v) < 0) out.push(v);
-    });
-    return out.slice(0, max);
-  }
-  function showDrawerShell() {
-    drawerShown = true;
-    workbench.classList.add('drawer-open');
-    if (!candDlg.isOpen()) candDlg.open();
-    hideToolbar();
-  }
-  function ctxSel(sel) {
-    var doc = activeDoc();
-    return { lead: '带入：', doc: (doc && doc.title) || '未命名', tail: ' · 选区 ' + textLen(sel.text) + ' 字' };
-  }
-  /** 候选卡 VM（改写族带字数差；连写族带 planner 卡头）。 */
-  function candVMs() {
-    var st = drawerState;
-    if (st.loading || !st.cands.length) return [];
-    if (st.kind === 'cont') {
-      return st.cands.map(function (text, i) {
-        var paras = st.candParas[i] || [text];
-        return { idx: i, active: i === st.idx, text: text, label: STYLE_COPY.planCardHead(i, paras) };
-      });
-    }
-    var baseLen = st.sel ? textLen(st.sel.text) : 0;
-    return st.cands.map(function (c, i) {
-      var d = textLen(c) - baseLen;
-      return { idx: i, active: i === st.idx, text: c, delta: (d >= 0 ? '+' : '') + d + ' 字' };
-    });
-  }
-  /** 推快照（title / ctx / loading / cands 全由 app.js 决定；岛只排版）。 */
-  function pushDrawer() {
-    var st = drawerState;
-    var loading = !!st.loading;
-    var isCont = st.kind === 'cont';
-    setDrawer({
-      mode: 'cand',
-      title: drawerO.title,
-      ctx: drawerO.ctx,
-      loading: loading,
-      loadingText: loading ? (isCont ? STYLE_COPY.planLoading : ('正在调用 ' + (getModelSummary().text || '模型') + '，请稍候…')) : '',
-      isCont: isCont,
-      source: isCont && st.cont ? (st.cont.source === 'model' ? 'model' : 'template') : '',
-      cands: candVMs(),
-      style: null,
-    });
-  }
-  function renderCands() { pushDrawer(); }
-
-  function openDrawer(action) {
-    if (!savedSel) return;
-    // 「续写」= 接组（只增不改），不进抽屉：以选区尾为 at 就地起 ghost（先抓 savedSel，再清选区）。
-    if (action === '续写') {
-      var sel0 = savedSel, at0 = sel0.to;
-      clearSelection();
-      hideToolbar();
-      startGhostFlow(sel0.para, at0);
-      return;
-    }
-    removeGhost();
-    var sel = savedSel;
-    var paraFull = paraText(sel.para);
-    var adapter = getActiveAdapter();
-    var seq = ++drawerSeq;
-    drawerO.ctx = ctxSel(sel);
-    if (adapter) {
-      var want = 4;
-      drawerState = { action: action, cands: [], idx: 0, sel: sel, touched: false, loading: true, live: true, adapter: adapter, kind: null, cont: null, candParas: [] };
-      drawerO.title = action + ' · 正在生成…';
-      renderCands();
-      showDrawerShell();
-      adapter.generate(candidateRequest(action, sel.text, paraFull, want))
-        .then(function (text) {
-          if (seq !== drawerSeq || !drawerState.live) return;
-          var cands = parseCandidates(text, want);
-          if (!cands.length) throw new Error('模型返回为空');
-          drawerState.loading = false;
-          drawerState.cands = cands;
-          drawerState.idx = 0;
-          if (isMobile() && cands.length === 1) { applyCandidate(); return; }
-          drawerO.title = action + ' · ' + cands.length + ' 个写法';
-          renderCands();
-        })
-        .catch(function (err) {
-          if (seq !== drawerSeq || !drawerState.live) return;
-          if (err && err.name === 'AbortError') return;
-          recordError('model.generate', err, 'drawer:' + action);
-          toast('模型调用失败，已退回离线模板：' + shortErr(err));
-          var cands = candidatesFor(action, sel.text, paraFull);
-          drawerState.loading = false;
-          drawerState.cands = cands;
-          drawerState.idx = 0;
-          if (isMobile() && cands.length === 1) { applyCandidate(); return; }
-          drawerO.title = action + ' · ' + cands.length + ' 个写法';
-          renderCands();
-        });
-      return;
-    }
-    var cands = candidatesFor(action, sel.text, paraFull);
-    drawerState = { action: action, cands: cands, idx: 0, sel: sel, touched: false, loading: false, live: false, adapter: null, kind: null, cont: null, candParas: [] };
-    if (isMobile() && cands.length === 1) { applyCandidate(); return; }
-    drawerO.title = action + ' · ' + cands.length + ' 个写法';
-    renderCands();
-    showDrawerShell();
-  }
-  /** 卡片点击回注：手机「先选（idx/touched），再点同一张采纳」；桌面直接采纳。 */
-  function pickCand(i) {
-    if (isMobile()) {
-      if (drawerState.idx === i && drawerState.touched) { applyCandidate(); return; }
-      drawerState.idx = i;
-      drawerState.touched = true;
-      pushDrawer();
-      return;
-    }
-    drawerState.idx = i;
-    applyCandidate();
-  }
-  function moveCand(d) {
-    var n = drawerState.cands.length; if (!n) return;
-    drawerState.idx = (drawerState.idx + d + n) % n;
-    pushDrawer();
-    var active = document.querySelector('#candList [data-active="true"]');
-    if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
-  }
-  function closeDrawer(fromPop) {
-    // 文风卡面板也住在这个壳里：它有自己的关闭路径（摘 cand 层、清 mode）
-    if (getDrawer().mode === 'style') { closeStylePanel(fromPop); return; }
-    if (drawerState.adapter) {
-      try { drawerState.adapter.cancel(); } catch (e) {}
-      drawerState.adapter = null;
-    }
-    if (drawerState.cont && drawerState.cont.ctrl) {
-      try { drawerState.cont.ctrl.abort(); } catch (e) {}
-      drawerState.cont.ctrl = null;
-    }
-    drawerSeq += 1;
-    drawerState.live = false;
-    drawerState.loading = false;
-    // 关一次就把「连写」上下文清干净：抽屉关着时 applyCandidate()（如手机采纳条误触）不得再插一遍
-    drawerState.kind = null;
-    drawerState.cont = null;
-    drawerState.candParas = [];
-    if (!drawerShown) return;
-    drawerShown = false;
-    workbench.classList.remove('drawer-open');
-    drawerState.touched = false;
-    setDrawer({ mode: 'cand', title: '', ctx: { lead: '', doc: '', tail: '' }, loading: false, loadingText: '', isCont: false, source: '', cands: [], style: null });
-    if (!fromPop) candDlg.close();
-    setTimeout(updateToolbar, 0);
-  }
-  function applyCandidate() {
-    var st = drawerState;
-    if (st.kind === 'cont') { applyContPlan(); return; }
-    if (!st.sel || !st.cands.length) return;
-    var el = st.sel.para;
-    if (!el.isConnected) { closeDrawer(); return; }
-    pushUndo();
-    var base = paraText(el);
-    var next = base.slice(0, st.sel.from) + st.cands[st.idx] + base.slice(st.sel.to);
-    el.textContent = next;
-    el.classList.add('is-ai');
-    el.classList.add('cycling');
-    setTimeout(function () { el.classList.remove('cycling'); }, 520);
-    lastAccept = null;
-    closeDrawer();
-    clearSelection();
-    hideToolbar();
-    placeCaretEnd(el);
-    if (isMobile()) {
-      el.classList.add('just-applied');
-      setTimeout(function () { el.classList.remove('just-applied'); }, 1200);
-      try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-    }
-    syncActiveFromDom();
-    syncStats();
-    toast('已写入 · 替换了选区', '撤销', undo);
-  }
-
-  /* ---- AI 续写（主动触发：段尾「✦ 续写」/ ⌘↵ / 选区工具条「续写」） ----
-   * 模型（D2/D3）：写入点统一为 at（段内字符偏移），只增不改；
-   * 单实例；来源分 model / template（模板必须灰 + 「本地草稿」）；超时链 8s 改文案 / 20s 自动停。 */
-  var ghost = null, lastAccept = null;
-  // F10：#ghostPill / #ghostPillMain / #ghostPillTxt / #ghostPillMore / #ghostBar 归 EditorIsland（快照驱动）
-  var ghostLive = $('#ghostLive');
-  var xmorePillDown = false;
-  function pillVisible() { return !getEditor().ghostHidden; }
-  function pillMoreEl() { return document.getElementById('ghostPillMore'); }
-  function hidePill() { setEditor({ ghostHidden: true }); }
-  var GHOST_SLOW_MS = 8000, GHOST_STOP_MS = 20000;
-  var pillAnchor = null;   // 当前 pill 挂着的段落（供 ▾ 菜单取锚点）
-
-  /* ---- ▾ 更多续写选项（F6：Base UI Menu + MenuHost 守卫层 layer:'xmore'，岛见 ui/features/xmore/XMoreIsland.tsx）----
-   * 开合真源 = xmoreHost.store（HostedMenu 受控）。Esc：escClosable={false} 否决原语关闭且不吞事件 →
-   * document 的 layerStack.closeTop() 唯一权威 → closeFromLayer → 本回调 reason='layer'（回焦 ▾）；
-   * 点外 / 点条目 / 滚动 / 更新：原语或这里关（reason='api'，不回焦）。
-   * 锚定/定位/↑↓ 循环/初始焦点/点外关 全交 Base UI（menu 自带，不锁滚动：modal={false}）。 */
-  var xmoreHost = createReactMenuHost(layerStack);
-  var xmoreMenu = xmoreHost.register({
-    id: 'xmore',
-    layer: 'xmore',
-    onOpenChange: function (open, from) {
-      // 形参名避开 'onOpenChange: function (open, reason)' —— e2-kit 静态断言用该串定位 dialogs 段
-      setEditor({ ghostExpanded: !!open });
-      if (!open && from === 'layer') {
-        var m = pillMoreEl();
-        if (m && m.isConnected && pillVisible()) { try { m.focus(); } catch (e) {} }
-      }
-    },
-  });
-  function closeXMore(refocus) {
-    if (!xmoreMenu.isOpen()) return;
-    xmoreMenu.close();
-    if (refocus) {
-      var m = pillMoreEl();
-      if (m && m.isConnected && pillVisible()) { try { m.focus(); } catch (e) {} }
-    }
-  }
-  /* ---- ▾「连写 2/3 段」（E3）----
-   * 三段式：prepareContinuation（锚点 / 上下文）→ 候选抽屉（kind='cont'）→
-   * requestContinuation（有模型走模型，无模型/失败回退本地草稿）→ 点一张方案就整批接上：
-   * 原段一字不动、后面插 n 段带 ✦ 的新段、整批只 push 一次 undo。 */
-  function startContFlow(anchorEl, n) {
-    if (!anchorEl || !anchorEl.isConnected) return;
-    var doc = activeDoc();
-    if (!doc) return;
-    var want = n === 3 ? 3 : 2;
-    var paraId = anchorEl.dataset.id || '';
-    var at = paraText(anchorEl).length;
-    var index1 = Array.prototype.indexOf.call(prose.children, anchorEl) + 1;
-    hideToolbar();
-    prepareContinuation(
-      { docId: doc.id, paraId: paraId, at: at, n: want },
-      {
-        getDoc: function (id) {
-          var d = docById(id);
-          // 只交只读快照：state 里的对象是活的，用例层不许改它
-          return d ? { id: d.id, title: d.title, paras: d.paras.map(function (pp) { return { id: pp.id, text: pp.text, ai: !!pp.ai }; }) } : null;
-        },
-      }
-    ).then(function (prep) {
-      if (!prep || !prep.ok) {
-        if (prep && (prep.code === 'need-first-line' || prep.code === 'no-context')) toast('先写一句开头，续写才接得上');
-        else if (prep && prep.code === 'at-start') toast('光标在句首：把光标放进句子里或段尾');
-        else toast('这一段变了，续写已取消');
-        return;
-      }
-      openContDrawer(doc, anchorEl, paraId, prep, index1);
-    }).catch(function (err) {
-      recordError('model.generate', err, 'continuation:prepare');
-      toast('这一段变了，续写已取消');
-    });
-  }
-
-  /** 进候选抽屉（kind='cont'）：壳复用现有 .drawer + cand 层，改写族分支一个字不动。 */
-  function openContDrawer(doc, anchorEl, paraId, prep, index1) {
-    if (drawerShown) closeDrawer();
-    removeGhost();
-    lastAccept = null;
-    hideToolbar();
-    var ad = getActiveAdapter();
-    var modelPort = ad ? {
-      kind: ad.kind === 'mock' ? 'mock' : 'byok',
-      name: ad.name || '',
-      generate: function (req, opts) { return ad.generate(req, opts); },
-      cancel: function () { try { ad.cancel(); } catch (e) {} },
-    } : null;
-    var cont = {
-      anchorEl: anchorEl, docId: doc.id, paraId: paraId, at: prep.at, n: prep.n,
-      context: prep.context, source: modelPort ? 'model' : 'template',
-      hasModel: !!modelPort, ctrl: null,
-    };
-    var seq = ++drawerSeq;
-    drawerState = {
-      action: '续写', cands: [], idx: 0, sel: null, touched: false, loading: true, live: true,
-      adapter: null, kind: 'cont', cont: cont, candParas: [],
-    };
-    drawerO.ctx = { lead: STYLE_COPY.planContext(doc.title || '未命名', index1), doc: '', tail: '' };
-    drawerO.title = STYLE_COPY.planTitle(prep.n);
-    renderCands();
-    showDrawerShell();
-    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    cont.ctrl = ctrl;
-    var same = function () { return seq === drawerSeq && drawerState.kind === 'cont' && drawerState.cont === cont; };
-    requestContinuation(
-      { context: prep.context, n: prep.n },
-      { model: modelPort, signal: ctrl ? ctrl.signal : undefined }
-    ).then(function (res) {
-      if (!same()) return;
-      var first = (res && res.paras && res.paras.length) ? res.paras.slice(0, prep.n) : [''];
-      var all = [first];
-      // 本地草稿只回一个方案 → 用模板池补齐到 2 个方案（每方案 n 段，来源仍是 template）
-      if (!res || res.source !== 'model') {
-        var pool = ghostMultiCandidates(prep.context, prep.n);
-        for (var i = 0; i < pool.length && all.length < 2; i++) {
-          var cand = (pool[i] || []).slice(0, prep.n);
-          if (!cand.length) continue;
-          if (cand.join('\n') === first.join('\n')) continue;
-          all.push(cand);
-        }
-      }
-      cont.source = res && res.source === 'model' ? 'model' : 'template';
-      drawerState.loading = false;
-      drawerState.candParas = all;
-      drawerState.cands = all.map(function (ps) { return ps.join('\n\n'); });
-      drawerState.idx = 0;
-      if (isMobile() && all.length === 1) { applyCandidate(); return; }
-      drawerO.title = STYLE_COPY.planTitle(prep.n) + ' · ' + all.length + ' 个方案';
-      renderCands();
-    }).catch(function (err) {
-      if (!same()) return;
-      if (err && err.name === 'AbortError') return;
-      recordError('model.generate', err, 'continuation');
-      toast('模型没回话，先用本地草稿垫着（不是模型写的）');
-      var tpl = ghostMultiCandidates(prep.context, prep.n).map(function (ps) { return (ps || []).slice(0, prep.n); })
-        .filter(function (ps) { return ps.length > 0; });
-      cont.source = 'template';
-      drawerState.loading = false;
-      drawerState.candParas = tpl;
-      drawerState.cands = tpl.map(function (ps) { return ps.join('\n\n'); });
-      drawerState.idx = 0;
-      if (isMobile() && tpl.length === 1) { applyCandidate(); return; }
-      drawerO.title = STYLE_COPY.planTitle(prep.n);
-      renderCands();
-    });
-  }
-
-  /** 连写方案的采纳：原段一字不动 + 后面插 n 段 ✦ 段 + 一次 undo（与改写族分支完全分开）。 */
-  function applyContPlan() {
-    var c = drawerState.cont;
-    if (!c) return;
-    var el = c.anchorEl;
-    if (!el || !el.isConnected) { closeDrawer(); return; }
-    var paras = (drawerState.candParas[drawerState.idx] || []).slice();
-    if (!paras.length) paras = splitPlan({ text: drawerState.cands[drawerState.idx] || '' }, c.n);
-    if (!paras.length) { closeDrawer(); return; }
-    pushUndo();   // 整批插入算一步（只 push 一次，绝不 undoStack.clear()）
-    var ref = el, lastP = null;
-    paras.forEach(function (t) {
-      var np = document.createElement('p');
-      np.className = 'para is-ai cycling';
-      np.dataset.id = uid('p');
-      np.textContent = t;
-      ref.after(np);
-      ref = np;
-      lastP = np;
-      setTimeout(function () { np.classList.remove('cycling'); }, 520);
-    });
-    lastAccept = null;
-    closeDrawer();
-    clearSelection();
-    hideToolbar();
-    placeCaretEnd(lastP || el);
-    if (isMobile()) {
-      try { (lastP || el).scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {}
-    }
-    syncActiveFromDom();
-    syncStats();
-    toast(STYLE_COPY.acceptToast(paras.length), '撤销', undo);
-    noteChoice('accept', c.docId, c.paraId, c.at);
-  }
-
-  /* ---- ▾「换个写法…」= 文风卡面板（E3；本期只读）----
-   * 复用 #drawer 壳 + cand 层（LAYER_PRIORITY 的 11 键一个不加）；开面板时先把 ghost 清干净。
-   * F11：渲染归 DrawerIsland 的 <StylePanel>（#18 进度条走 kit/Meter）；这里只留状态机 + 读卡 + 快照推送。 */
-  var stylePanelState = null;      // 面板开着 = 非 null；关面板置 null（旧的读卡结果据此丢弃）
-  var stylePanelAnchorEl = null;   // 「先去写」要把光标放回的段
-
-  function pushStyle() {
-    if (!stylePanelState) return;
-    setDrawer({ mode: 'style', style: stylePanelState });
-  }
-
-  function openStylePanel(anchorEl, at, opts) {
-    if (!anchorEl || !anchorEl.isConnected) return;
-    var doc = activeDoc();
-    if (!doc) return;
-    if (drawerShown) closeDrawer();
-    removeGhost();
-    lastAccept = null;
-    hideToolbar();
-    var atNum = at == null ? paraText(anchorEl).length : at;
-    stylePanelState = openStylePanelState(
-      { docId: doc.id, paraId: anchorEl.dataset.id || '', at: atNum },
-      { layer: (opts && opts.layer) || 'mine' }
-    );
-    stylePanelAnchorEl = anchorEl;
-    drawerShown = true;
-    workbench.classList.add('drawer-open');
-    if (!candDlg.isOpen()) candDlg.open();
-    pushStyle();
-    loadStyleCard();
-  }
-
-  /** 读卡：结果只写回「发起时那一份 state」（面板已关 / 已重开 → 丢弃，别写新状态）。 */
-  function loadStyleCard() {
-    var st = stylePanelState;
-    if (!st) return;
-    styleRepo.getCard().then(function (r) {
-      if (stylePanelState !== st) return;
-      stylePanelState = (r && r.ok) ? stylePanelWithCard(st, r.card) : stylePanelFailed(st);
-      pushStyle();
-    }).catch(function (err) {
-      if (stylePanelState !== st) return;
-      recordError('style.card', err, 'styleRepo.getCard');
-      stylePanelState = stylePanelFailed(st);
-      pushStyle();
-    });
-  }
-
-  function closeStylePanel(fromPop) {
-    if (stylePanelState === null) return;
-    stylePanelState = null;
-    stylePanelAnchorEl = null;
-    drawerShown = false;
-    workbench.classList.remove('drawer-open');
-    setDrawer({ mode: 'cand', title: '', ctx: { lead: '', doc: '', tail: '' }, loading: false, loadingText: '', isCont: false, source: '', cands: [], style: null });
-    if (!fromPop) candDlg.close();
-    setTimeout(updateToolbar, 0);
-  }
-
-  /** 记账（E3）：派生 id 的事件写进文风卡仓；fire-and-forget，失败不打扰交互。 */
-  function noteChoice(kind, docId, paraId, at) {
-    recordChoice(
-      { kind: kind, workId: currentBookId || 'local', anchorRef: { docId: docId || '', paraId: paraId || '', at: Math.max(0, Math.floor(Number(at) || 0)) } },
-      { styleCard: styleRepo }
-    ).catch(function () {});
-  }
-  function noteGhostChoice(kind, el, at) {
-    var doc = activeDoc();
-    if (!doc || !el) return;
-    noteChoice(kind, doc.id, el.dataset.id || '', at);
-  }
-
-  function openXMore() {
-    if (getEditor().ghostHidden) return;
-    xmoreMenu.open();   // 进 layerStack 守卫层（layer:'xmore'，prio 110）；定位/初始焦点由 Base UI Menu 原语给
-  }
-
-  function removeGhost() {
-    if (ghost) {
-      clearGhostWatch(ghost);
-      if (ghost.adapter) { try { ghost.adapter.cancel(); } catch (e) {} }
-      if (ghost.timer) clearTimeout(ghost.timer);
-      if (ghost.streamTimer) clearInterval(ghost.streamTimer);
-      if (ghost.span && ghost.span.parentNode) ghost.span.parentNode.removeChild(ghost.span);
-      ghost = null;
-    }
-    setEditor({ ghostBarHidden: true });
-    prose.removeAttribute('aria-busy');
-    // Esc 栈里的 ghost 层（prio 30）：ghost 没了就摘掉（幂等：栈已经摘过就是空操作）
-    layerStack.close('ghost');
-    updateGhostPill();
-  }
-
-  /** ghost 出现时登记守卫层（Esc 排序 prio 30，无历史记录）。重复登记先摘旧的，保持单例。 */
-  function armGhostGuard() {
-    layerStack.close('ghost');
-    layerStack.pushGuard('ghost', function () { cancelGhost(); });
-  }
-
-  /** 超时链：8s 改文案（慢），20s 自动停 + toast。回调先校验身份（同一 flow + reqId）。 */
-  function armGhostWatch(flow, reqId) {
-    clearGhostWatch(flow);
-    flow.slowTimer = setTimeout(function () {
-      flow.slowTimer = null;
-      if (ghost !== flow || flow.reqId !== reqId) return;
-      flow.slow = true;
-      updateGhostPill();
-    }, GHOST_SLOW_MS);
-    flow.stopTimer = setTimeout(function () {
-      flow.stopTimer = null;
-      if (ghost !== flow || flow.reqId !== reqId) return;
-      removeGhost();
-      toast('等了 20 秒还没写完，已停下 · 再按 ⌘↵ 重试');
-    }, GHOST_STOP_MS);
-  }
-  function clearGhostWatch(flow) {
-    if (!flow) return;
-    if (flow.slowTimer) { clearTimeout(flow.slowTimer); flow.slowTimer = null; }
-    if (flow.stopTimer) { clearTimeout(flow.stopTimer); flow.stopTimer = null; }
-  }
-
-  /** 读屏公告（sr-only 的 aria-live 区域）：只在 ready 时播一句。 */
-  function announceGhost(text) {
-    if (ghostLive) ghostLive.textContent = text;
-  }
-
-  /** 在段落文本的第 at 个字符处插入 span（跳过已有 .ghost 内部节点）；找不到落点就追加到段尾。 */
-  function insertGhostSpanAt(el, at, span) {
-    var remaining = Math.max(0, Math.floor(Number(at) || 0));
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
-    var node;
-    while ((node = walker.nextNode())) {
-      if (node.parentElement && node.parentElement.closest('.ghost')) continue;
-      var len = node.textContent.length;
-      var parent = node.parentNode;
-      if (remaining === 0) { parent.insertBefore(span, node); return; }
-      if (remaining < len) { var after = node.splitText(remaining); parent.insertBefore(span, after); return; }
-      if (remaining === len) { parent.insertBefore(span, node.nextSibling); return; }
-      remaining -= len;
-    }
-    el.appendChild(span);
-  }
-
-  /** 把光标放到段落文本的第 offset 个字符处（跳过 .ghost 内部）；找不到退回段尾。 */
-  function placeCaretAtOffset(el, offset) {
-    if (!el || !el.isConnected) return;
-    var sel = window.getSelection(); if (!sel) return;
-    var remaining = Math.max(0, Math.floor(Number(offset) || 0));
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
-    var node, r = document.createRange(), placed = false;
-    while ((node = walker.nextNode())) {
-      if (node.parentElement && node.parentElement.closest('.ghost')) continue;
-      var len = node.textContent.length;
-      if (remaining <= len) { r.setStart(node, remaining); placed = true; break; }
-      remaining -= len;
-    }
-    if (!placed) { placeCaretEnd(el); return; }
-    r.collapse(true);
-    sel.removeAllRanges(); sel.addRange(r);
-  }
-
-  /** 当前光标在段落文本中的字符偏移（折叠选区才有效）；不在段内返回 null。 */
-  function caretOffsetIn(el) {
-    var sel = window.getSelection();
-    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
-    var r = sel.getRangeAt(0);
-    if (r.startContainer !== el && !el.contains(r.startContainer)) return null;
-    var scEl = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
-    if (scEl && scEl.closest && scEl.closest('.ghost')) return null;
-    var base = document.createRange();
-    base.selectNodeContents(el);
-    var pre = base.cloneRange();
-    try { pre.setEnd(r.startContainer, r.startOffset); } catch (e) { return null; }
-    var frag = pre.cloneContents();
-    $$('.ghost', frag).forEach(function (n) { n.remove(); });
-    var n = (frag.textContent || '').length;
-    return Math.max(0, Math.min(paraText(el).length, n));
-  }
-
-  /** 锚点段之前的段落文本（近 → 远，最多 4 段），用于上下文补足。 */
-  function prevParaTexts(el) {
-    var out = [];
-    var p = el ? el.previousElementSibling : null;
-    while (p && out.length < 4) {
-      if (p.classList && p.classList.contains('para')) {
-        var t = paraText(p).trim();
-        if (t) out.push(t);
-      }
-      p = p.previousElementSibling;
-    }
-    return out;
-  }
-
-  /** 滚动/缩放后重算 fixed 浮标（pill / bar / fab）：rAF 合并同一帧内的多次触发。
-   *  下拉菜单/面板贴在 fixed 元素上，滚动即失位 → 直接关掉（简单可靠）。
-   *  rAF 合并逻辑在 ui/services/anchor.ts（createRafScheduler），这里只留这一处调度器实例。 */
-  var floatSched = createRafScheduler(function () { updateGhostPill(); });
-  function scheduleFloatingUpdate() {
-    if (xmoreMenu.isOpen()) closeXMore(false);
-    floatSched.schedule();
-  }
-
-  function endRectOf(el) {
-    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null, false);
-    var last = null, n;
-    while ((n = walker.nextNode())) { if (n.textContent.length) last = n; }
-    var er = el.getBoundingClientRect();
-    if (!last) return { left: er.left + 36, right: er.left + 36, top: er.top, bottom: er.bottom, height: Math.max(er.height, 30) };
-    var r = document.createRange();
-    r.setStart(last, Math.max(0, last.textContent.length - 1));
-    r.setEnd(last, last.textContent.length);
-    var rect = r.getBoundingClientRect();
-    if (!rect || (!rect.width && !rect.height)) return { left: er.left + 36, right: er.left + 36, top: er.top, bottom: er.bottom, height: Math.max(er.height, 30) };
-    return rect;
-  }
-
-  /* F10：ghost pill / bar 的 fixed 定位已交 EditorIsland 的 useLayoutEffect（placeAfter 对账，纯函数仍在 services/anchor.ts）。 */
-
-  /**
-   * 当前是否被浮层挡住（blockedFor 的唯一调用点）。
-   * 8 项布尔由 blockersFromDom 从 DOM 摊出来；元素缺失 ⇒ missing ⇒ blocked（保旧 fail-safe）。
-   * 两处调用点（updateMobileBar / updateGhostPill）都走这里，**不许**再各写一份条件。
-   */
-  function currentBlocked() {
-    return blockedFor(blockersFromDom({
-      dreamLayer: dreamLayer,
-      exportModal: { hidden: !exportDlg.isOpen() },
-      settingsModal: { hidden: !settingsDlg.isOpen() },
-      trashModal: { hidden: !trashDlg.isOpen() },
-      logModal: { hidden: !logDlg.isOpen() },
-      // F11：候选抽屉/文风卡面板开合真源 = candDlg（layer:'cand'），DOM 的 .open 不再参与判定
-      drawer: { open: drawerShown },
-      // F7：#actionSheet 节点删 → sheet 开合真源是 DialogHost handle（layer:'sheet'），与 export/trash/log 同口径
-      actionSheet: { hidden: !sheetDlg.isOpen() },
-      sidebar: sidebar,
-    }));
-  }
-
-  var fabTarget = null, fabMute = { el: null, until: 0 };
-  function updateMobileBar() {
-    if (!dockHost) return;
-    setEditor({ ghostHidden: true, ghostBarHidden: true });
-    if (!isMobile()) {
-      paraFab.hidden = true;
-      setDock({ hidden: true, state: 'idle', slow: false });
-      document.documentElement.style.setProperty('--dockh', '0px');
-      return;
-    }
-    // 遮挡判定唯一真源：ui/services/overlays.ts blockedFor(s)，8 项一份（详见该文件头）
-    // 顺序：blocked → 锚点 isConnected → 视口（C10）；此处先取 blocked，字段读取全在 blockersFromDom 里
-    var blocked = currentBlocked();
-    var paneR = editorPane.getBoundingClientRect();
-    var fabPara = null, pendingFab = false;
-    if (!blocked) {
-      if (ghost && ghost.state !== 'ready' && ghost.el && ghost.el.isConnected) { fabPara = ghost.el; pendingFab = true; }
-      else if (!ghost && document.activeElement === prose) {
-        var sn = window.getSelection();
-        var hasSel = sn && sn.rangeCount && !sn.isCollapsed;
-        if (!hasSel) {
-          var cp = caretPara();
-          if (cp && cp.isConnected && paraText(cp).trim().length >= 2 && !selDlg.isOpen()) {
-            if (!(fabMute.el === cp && Date.now() < fabMute.until)) fabPara = cp;
-          }
-        }
-      }
-    }
-    fabTarget = fabPara;
-    if (fabPara) {
-      var pr = fabPara.getBoundingClientRect();
-      if (!isInPane(pr, paneR)) { paraFab.hidden = true; }
-      else {
-        var fr = endRectOf(fabPara), size = 44, left, top;
-        if (fr.right + 8 + size <= paneR.right - 4) { left = fr.right + 8; top = fr.top + fr.height / 2 - size / 2; }
-        else { left = paneR.right - size - 8; top = fr.bottom + 6; }
-        if (top + size > paneR.bottom - 6) top = Math.max(paneR.top + 6, paneR.bottom - size - 6);
-        if (top < paneR.top + 6) top = paneR.top + 6;
-        if (left + size > paneR.right - 4) left = paneR.right - size - 4;
-        if (left < paneR.left + 4) left = paneR.left + 4;
-        paraFab.style.left = Math.round(left) + 'px';
-        paraFab.style.top = Math.round(top) + 'px';
-        paraFab.classList.toggle('is-pending', pendingFab);
-        paraFab.setAttribute('aria-label', pendingFab ? '点击取消这次续写' : '续写这一段');
-        paraFab.textContent = pendingFab ? '…' : '✦';
-        paraFab.hidden = false;
-      }
-    } else if (paraFab) { paraFab.hidden = true; }
-
-    var showDock = false, state = 'idle';
-    if (!blocked && !selDlg.isOpen()) {
-      if (ghost) { showDock = true; state = ghost.state === 'ready' ? 'ready' : 'pending'; }
-      else if (document.activeElement === prose && vp.kb > 120) { showDock = true; state = 'idle'; }
-    }
-    if (showDock) {
-      // F7：#mDock 由 MobileDock 岛渲染，这里只推快照（hidden / state / slow）；--dockh 仍在 app.js
-      setDock({ hidden: false, state: state, slow: !!(ghost && ghost.slow) });
-    } else {
-      setDock({ hidden: true, state: 'idle', slow: false });
-    }
-    document.documentElement.style.setProperty('--dockh', showDock ? '48px' : '0px');
-  }
-
-  function updateGhostPill() {
-    if (isMobile()) { updateMobileBar(); return; }
-    // F7：桌面路径收起 dock = 推快照（原 mDock.hidden 是读回 DOM 判的，现在真源就是 dock-store）
-    if (getDock().hidden === false) { setDock({ hidden: true, state: 'idle', slow: false }); document.documentElement.style.setProperty('--dockh', '0px'); }
-    if (paraFab && !paraFab.hidden) paraFab.hidden = true;
-    // 与 updateMobileBar 同一个真源（blockedFor；8 项一份，桌面/手机逐项相等）——
-    // 原来这里少判 sidebar.open 与 actionSheet，是「双真源漂移」的实况，已收。
-    var blocked = currentBlocked();
-    var paneR = editorPane.getBoundingClientRect();
-    if (ghost && ghost.state === 'ready') {
-      hidePill();
-      closeXMore(false);
-      pillAnchor = null;
-      // 早退顺序不许调：blocked → 锚点 isConnected → 视口（C10）
-      if (blocked || !ghost.el.isConnected) { setEditor({ ghostBarHidden: true }); return; }
-      var gr = endRectOf(ghost.el);
-      if (!isInPane(gr, paneR)) { setEditor({ ghostBarHidden: true }); return; }
-      setEditor({ ghostBarHidden: false, ghostBarL: gr.left, ghostBarT: gr.top, ghostBarR: gr.right, ghostBarB: gr.bottom });
-      return;
-    }
-    setEditor({ ghostBarHidden: true });
-    if (blocked) { hidePill(); closeXMore(false); pillAnchor = null; return; }
-    var anchor = null, pending = !!ghost;
-    if (pending) anchor = ghost.el;
-    else if (xmoreMenu.isOpen() && pillAnchor && pillAnchor.isConnected) {
-      // ▾ 菜单打开时焦点已离开正文（进了菜单），此时沿用打开前的锚点，别把 pill 收掉
-      anchor = pillAnchor;
-    } else {
-      if (document.activeElement !== prose) { hidePill(); closeXMore(false); pillAnchor = null; return; }
-      var selNow = window.getSelection();
-      if (selNow && selNow.rangeCount && !selNow.isCollapsed) { hidePill(); closeXMore(false); pillAnchor = null; return; }
-      anchor = caretPara();
-    }
-    if (!anchor || !anchor.isConnected) { hidePill(); closeXMore(false); pillAnchor = null; return; }
-    if (!pending && paraText(anchor).trim().length < 2) { hidePill(); closeXMore(false); pillAnchor = null; return; }
-    var rect = endRectOf(anchor);
-    if (!isInPane(rect, paneR)) { hidePill(); closeXMore(false); pillAnchor = null; return; }
-    // ▾ 只在「非 pending 且光标在段尾」时出现；段中续写只给主按钮（连写 n 段只在段尾成立）
-    var atEnd = pending ? true : (function () {
-      var off = caretOffsetIn(anchor);
-      return off == null || off >= paraText(anchor).length;
-    })();
-    var showMore = !pending && atEnd && paraText(anchor).trim().length >= 2;
-    if (!showMore) closeXMore(false);
-    pillAnchor = anchor;
-    setEditor({
-      ghostPending: pending,
-      ghostSlow: !!(ghost && ghost.slow),
-      ghostShowMore: showMore,
-      ghostTip: pending ? '点击取消这次续写' : '让 AI 接着这一段写下去（⌘↵）',
-      ghostText: pending ? (ghost && ghost.slow ? '还在写…（点一下取消）' : '正在续写…') : '续写',
-      ghostHidden: false,
-      ghostL: rect.left, ghostT: rect.top, ghostR: rect.right, ghostB: rect.bottom,
-    });
-  }
-
-  function placeCaretBeforeGhost(el) {
-    var sel = window.getSelection(); if (!sel) return;
-    var r = document.createRange();
-    var g = el.querySelector('.ghost');
-    if (g) r.setStartBefore(g); else { r.selectNodeContents(el); r.collapse(false); }
-    r.collapse(true);
-    sel.removeAllRanges(); sel.addRange(r);
-  }
-  function maybePlaceCaret(el) {
-    if (document.activeElement !== prose) return;
-    var sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return;
-    var r = sel.getRangeAt(0);
-    if (r.startContainer !== el && !el.contains(r.startContainer)) return;
-    placeCaretBeforeGhost(el);
-  }
-
-  /**
-   * 续写统一入口：解析 at 锚点（resolveAnchor）→ 有模型走 live，否则走本地草稿（template）。
-   * at 为 null/undefined 视作段尾；段首（at=0 非空段）与无上文空段直接给指引文案、不发起。
-   */
-  function startGhostFlow(el, at) {
-    if (!el || !el.isConnected) return;
-    var base = paraText(el);
-    var anc = resolveAnchor({ before: base, at: at, prevTexts: prevParaTexts(el) });
-    if (!anc.ok) {
-      if (anc.code === 'need-first-line' || anc.code === 'no-context') toast('先写一句开头，续写才接得上');
-      else toast('光标在句首：把光标放进句子里或段尾');
-      return;
-    }
-    removeGhost();
-    lastAccept = null;
-    hideToolbar();
-    prose.setAttribute('aria-busy', 'true');
-    var adapter = getActiveAdapter();
-    if (adapter) { startGhostFlowLive(el, base, anc.at, anc.context, adapter); return; }
-    startGhostFlowScripted(el, base, anc.at, anc.context, 'template');
-  }
-
-  /* 真实模型：流式续写；失败自动退回本地草稿（灰 + 本地草稿标）并在 toast 里给出「重试」。 */
-  function startGhostFlowLive(el, base, at, context, adapter) {
-    var reqId = uid('g');
-    var flow = {
-      el: el, at: at, before: base, state: 'pending', candidates: [], idx: 0,
-      span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null,
-      slowTimer: null, stopTimer: null, adapter: adapter, live: true, reqId: reqId,
-      source: 'model', slow: false,
-    };
-    ghost = flow;
-    armGhostGuard();
-    var span = document.createElement('span');
-    span.className = 'ghost is-streaming'; span.contentEditable = 'false'; span.dataset.source = 'model';
-    var t = document.createElement('span'); t.className = 'ghost-text';
-    var badge = document.createElement('span'); badge.className = 'ghost-badge'; badge.hidden = true;
-    span.appendChild(t); span.appendChild(badge);
-    insertGhostSpanAt(el, at, span);
-    flow.span = span; flow.textEl = t; flow.badgeEl = badge; flow.state = 'streaming';
-    maybePlaceCaret(el);
-    updateGhostPill();
-    armGhostWatch(flow, reqId);
-    var full = '';
-    adapter.generate(buildContinuationRequest(context), {
-      onToken: function (delta) {
-        if (ghost !== flow || flow.reqId !== reqId) return;
-        full += delta;
-        t.textContent = full.replace(/\s*\n+\s*/g, ' ').slice(0, 360);
-      }
-    }).then(function (text) {
-      if (ghost !== flow || flow.reqId !== reqId) return;
-      if (!el.isConnected || paraText(el) !== base) {
-        removeGhost();
-        toast('这一段变了，续写已取消');
-        return;
-      }
-      var out = stripRepeatedPrefix(cleanContinuation(text || full), base, at);
-      if (!out) throw new Error('模型返回为空');
-      flow.candidates = [out];
-      flow.idx = 0;
-      flow.textEl.textContent = out;
-      flow.state = 'ready';
-      flow.span.classList.remove('is-streaming');
-      flow.badgeEl.hidden = true;
-      clearGhostWatch(flow);
-      prose.removeAttribute('aria-busy');
-      maybePlaceCaret(el);
-      updateGhostPill();
-      announceGhost('AI 续写好了，按 Tab 采纳');
-    }).catch(function (err) {
-      if (ghost !== flow || flow.reqId !== reqId) return;
-      removeGhost();
-      if (err && err.name === 'AbortError') return;
-      recordError('model.generate', err, 'ghost');
-      toast('模型没回话，先用本地草稿垫着（不是模型写的）', '重试', function () { startGhostFlow(el, at); });
-      startGhostFlowScripted(el, base, at, context, 'template');
-    });
-  }
-
-  /**
-   * 本地草稿（无模型 / 模型失败兜底）：source 决定灰字 + 「本地草稿」标。
-   * 所有异步回调都先校验 `ghost === flow`（旧 flow 的定时器不得写进新状态）。
-   */
-  function startGhostFlowScripted(el, base, at, context, source) {
-    var src = source || 'template';
-    var reqId = uid('g');
-    var cands = ghostCandidates(base);
-    var flow = {
-      el: el, at: at, before: base, state: 'pending', candidates: cands, idx: 0,
-      span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null,
-      slowTimer: null, stopTimer: null, adapter: null, live: false, reqId: reqId,
-      source: src, slow: false,
-    };
-    ghost = flow;
-    armGhostGuard();
-    // 从模型失败路径回退进来时，removeGhost() 已清掉 aria-busy，这里重新挂上（pending/streaming 期间 true）
-    prose.setAttribute('aria-busy', 'true');
-    updateGhostPill();
-    armGhostWatch(flow, reqId);
-    flow.timer = setTimeout(function () {
-      if (ghost !== flow) return;
-      flow.timer = null;
-      if (!el.isConnected || paraText(el) !== base) {
-        removeGhost();
-        toast('这一段变了，续写已取消');
-        return;
-      }
-      var span = document.createElement('span');
-      span.className = 'ghost is-streaming' + (src === 'template' ? ' is-tpl' : '');
-      span.contentEditable = 'false';
-      span.dataset.source = src;
-      var t = document.createElement('span'); t.className = 'ghost-text';
-      var badge = document.createElement('span'); badge.className = 'ghost-badge';
-      badge.textContent = ghostBadgeText(src, 0, cands.length);
-      badge.hidden = true;
-      span.appendChild(t); span.appendChild(badge);
-      insertGhostSpanAt(el, at, span);
-      flow.span = span; flow.textEl = t; flow.badgeEl = badge; flow.state = 'streaming';
-      maybePlaceCaret(el);
-      updateGhostPill();
-      var full = cands[0] || '', i = 0;
-      flow.streamTimer = setInterval(function () {
-        if (ghost !== flow) { clearInterval(flow.streamTimer); flow.streamTimer = null; return; }
-        i = Math.min(full.length, i + 2);
-        t.textContent = full.slice(0, i);
-        maybePlaceCaret(el);
-        if (i >= full.length) {
-          clearInterval(flow.streamTimer); flow.streamTimer = null;
-          flow.state = 'ready';
-          span.classList.remove('is-streaming');
-          badge.hidden = false;
-          clearGhostWatch(flow);
-          prose.removeAttribute('aria-busy');
-          maybePlaceCaret(el);
-          updateGhostPill();
-          announceGhost(src === 'template' ? '本地草稿续写好了，按 Tab 采纳' : 'AI 续写好了，按 Tab 采纳');
-        }
-      }, 34);
-    }, 900 + Math.random() * 700);
-  }
-
-  function cancelGhost() {
-    if (!ghost) return;
-    if (ghost.state === 'ready') { dismissGhost(); return; }
-    removeGhost();
-  }
-
-  function cycleGhost(dir) {
-    if (!ghost || ghost.state !== 'ready') return;
-    if (ghost.live) {
-      // 「换一版」= 同一锚点重开（旧 ghost 先移除，不允许新旧并存）
-      var gel = ghost.el, ga = ghost.at;
-      removeGhost();
-      startGhostFlow(gel, ga);
-      return;
-    }
-    var n = ghost.candidates.length;
-    ghost.idx = (ghost.idx + (dir || 1) + n) % n;
-    ghost.textEl.textContent = ghost.candidates[ghost.idx];
-    ghost.badgeEl.textContent = ghostBadgeText(ghost.source, ghost.idx, n);
-    placeCaretBeforeGhost(ghost.el);
-    updateGhostPill();
-    noteGhostChoice('cycle', ghost.el, ghost.at);
-  }
-  function dismissGhost() {
-    if (!ghost) return;
-    var el = ghost.el, at = ghost.at;
-    var wasReady = ghost.state === 'ready';
-    if (isMobile()) { fabMute.el = el; fabMute.until = Date.now() + 3000; }
-    removeGhost();
-    if (wasReady && el.isConnected) placeCaretAtOffset(el, at);
-    if (wasReady) noteGhostChoice('dismiss', el, at);
-  }
-  function acceptGhost() {
-    if (!ghost || ghost.state !== 'ready') return;
-    var g = ghost;
-    var el = g.el, cand = g.candidates[g.idx], at = g.at, before = g.before;
-    if (!el.isConnected) { removeGhost(); return; }
-    syncActiveFromDom();
-    pushUndo();
-    removeGhost();
-    // 只增不改：before.slice(0, at) + 候选 + before.slice(at)
-    el.textContent = applyContinuation(before, at, cand);
-    el.classList.add('is-ai', 'cycling');
-    setTimeout(function () { el.classList.remove('cycling'); }, 520);
-    placeCaretAtOffset(el, at + cand.length);
-    lastAccept = null;
-    syncActiveFromDom();
-    syncStats();
-    hideToolbar();
-    toast('已接上 · 标为 ✦ AI 写入 · 再按 ⌘↵ 接着写', '撤销', undo);
-    noteGhostChoice('accept', el, at);
-  }
-
-  function caretPara() {
-    var sel = window.getSelection();
-    if (!sel || !sel.rangeCount || !sel.isCollapsed) return null;
-    return paraOf(sel.getRangeAt(0).startContainer);
-  }
-
-  /* ---- 编辑器事件 ---- */
-  prose.addEventListener('keydown', function (e) {
-    if (candDlg.isOpen()) return;
-    if (e.key === 'Tab') {
-      // Tab 只在 ghost ready 时有语义：采纳 / 换一版。无 ghost 完全放行（交还浏览器原生）。
-      if (!ghost) return;
-      e.preventDefault();
-      if (ghost.state === 'ready') { if (e.shiftKey) cycleGhost(-1); else acceptGhost(); }
-      return;
-    }
-    if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.isComposing && e.keyCode !== 229) {
-      e.preventDefault();
-      removeGhost();
-      lastAccept = null;
-      var sel = window.getSelection();
-      if (!sel || !sel.rangeCount) return;
-      var r = sel.getRangeAt(0);
-      var para = paraOf(r.startContainer);
-      if (!para) return;
-      r.deleteContents();
-      var tail = document.createRange();
-      tail.setStart(r.startContainer, r.startOffset);
-      tail.setEnd(para, para.childNodes.length);
-      var frag = tail.extractContents();
-      var np = document.createElement('p');
-      np.className = 'para';
-      np.dataset.id = uid('p');
-      np.appendChild(frag);
-      para.after(np);
-      placeCaretEnd(np);
-      if (!paraText(np)) np.textContent = '';
-      syncActiveFromDom();
-      syncStats();
-      hideToolbar();
-      return;
-    }
-    if (e.key === 'Escape') {
-      if (ghost) { e.preventDefault(); e.stopPropagation(); cancelGhost(); return; }
-      if (lastAccept) { lastAccept = null; }
-    }
-  });
-
-  prose.addEventListener('input', function () {
-    // 在锚点段里打字/删字/Enter 拆段 → 静默取消（其它段输入不影响 ghost）
-    if (ghost && caretPara() === ghost.el) removeGhost();
-    lastAccept = null;
-    undoStack.clear();
-    syncActiveFromDom();
-    syncStats();
-    hideToolbar();
-    updateGhostPill();
-  });
-
-  prose.addEventListener('paste', function (e) {
-    e.preventDefault();
-    var txt = ((e.clipboardData || window.clipboardData).getData('text/plain') || '').replace(/\r/g, '');
-    var parts = txt.split(/\n+/).map(function (s) { return s.trim(); }).filter(Boolean);
-    if (!parts.length) return;
-    var sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return;
-    var range = sel.getRangeAt(0);
-    var para = paraOf(range.startContainer);
-    if (!para) return;
-    removeGhost();
-    range.deleteContents();
-    range.insertNode(document.createTextNode(parts[0]));
-    var cur = para;
-    for (var i = 1; i < parts.length; i++) {
-      var np = document.createElement('p');
-      np.className = 'para'; np.dataset.id = uid('p'); np.textContent = parts[i];
-      cur.after(np); cur = np;
-    }
-    placeCaretEnd(cur);
-    undoStack.clear();
-    syncActiveFromDom();
-    syncStats();
-  });
-
-  prose.addEventListener('blur', function () {
-    if (ghost && ghost.state !== 'pending') removeGhost();
-    updateGhostPill();
-  });
-
-  prose.addEventListener('click', function () { setTimeout(updateGhostPill, 0); });
-  prose.addEventListener('touchend', function () { setTimeout(updateGhostPill, 60); setTimeout(updateGhostPill, 320); });
-
-  /* 手机：段落 ✦ 浮标 + 键盘 dock */
-  bindTap(paraFab, function () {
-    if (ghost) { cancelGhost(); return; }
-    var el = (fabTarget && fabTarget.isConnected) ? fabTarget : caretPara();
-    if (!el || !el.isConnected) { toast('先点一下要续写的那一段'); return; }
-    startGhostFlow(el, paraText(el).length);
-  });
-  // F7：#mDock 换 MobileDock 岛（#reactDock）—— bindTap 挂容器，按 closest 路由到三块动作
-  //（手势壳原样保留：mousedown/touchstart preventDefault 防抢焦点，touchend 手动分发 + 700ms 去重）。
-  bindTap(dockHost, function (e) {
-    var t = e.target;
-    if (!t || !t.closest) return;
-    if (t.closest('#dockGhost')) {
-      if (ghost) { cancelGhost(); return; }
-      var el = caretPara();
-      if (!el) { toast('先点一下要续写的那一段'); return; }
-      var at = caretOffsetIn(el);
-      startGhostFlow(el, at == null ? paraText(el).length : at);
-      return;
-    }
-    if (t.closest('#dockKb')) { try { prose.blur(); } catch (err) {} return; }
-    var b = t.closest('[data-dgb]');
-    if (!b) return;
-    var act = b.getAttribute('data-dgb');
-    if (act === 'accept') acceptGhost();
-    else if (act === 'cycle') cycleGhost(1);
-    else dismissGhost();
-  });
-
-  /* 主动触发入口（F10：节点归 EditorIsland，事件经 actions 回注这三个处理函数）：
-   * 段尾 «✦ 续写»、▾ 菜单（xmorePillDown 记号处理「点 ▾ 关菜单」）、完成后的操作条三键。 */
-  function onGhostMain() {
-    if (xmoreMenu.isOpen()) { closeXMore(false); return; }
-    if (ghost) { cancelGhost(); return; }
-    var el = caretPara();
-    if (!el) { toast('先把光标放进一段正文里'); return; }
-    startGhostFlow(el, paraText(el).length);
-  }
-  function onGhostMoreDown() { xmorePillDown = xmoreMenu.isOpen(); }
-  function onGhostMoreClick() {
-    if (xmorePillDown) {
-      xmorePillDown = false;
-      xmoreMenu.close();
-      var m = pillMoreEl();
-      if (m && m.isConnected && pillVisible()) { try { m.focus(); } catch (e) {} }
-      return;
-    }
-    if (xmoreMenu.isOpen()) { closeXMore(true); return; }
-    openXMore();
-  }
-  function onGhostBar(act) {
-    if (act === 'accept') acceptGhost();
-    else if (act === 'cycle') cycleGhost(1);
-    else dismissGhost();
-  }
-
-  /* ================= 手机壳层：章节抽屉 / 底部 sheet ================= */
-  function openSide() {
-    if (sidebar.classList.contains('open')) return;
-    sidebar.classList.add('open');
-    sideScrim.classList.add('show');
-    updateGhostPill();
-    pushLayer('side', function () { closeSide(true); });
-  }
-  function closeSide(fromPop) {
-    if (!sidebar.classList.contains('open')) return;
-    sidebar.classList.remove('open');
-    sideScrim.classList.remove('show');
-    if (!fromPop) closeLayer('side');
-    updateGhostPill();
-  }
-  /* ---- 底部操作 sheet（F7：#3 迁 kit/Sheet + HostedDialog，岛见 ui/features/sheet/SheetIsland.tsx）----
-   * 开合真源 = sheetHost（createReactDialogHost(layerStack) → layer:'sheet'，prio 100）；
-   * 内容真源 = sheet-store（showSheet 推快照 → 岛渲染）。Esc 走 layerStack.closeTop()（escClosable=false
-   * → cancel + allowPropagation，document 唯一权威）；backdrop / 取消 走原语 Close → host.close。
-   * 点条目：actions.pick(index) 在这里「关 sheet → 70ms 后执行旧 onPick」（节拍不变）。
-   * updateGhostPill：sheet 是 blockedFor 8 项之一，开合后由 onOpenChange(api 时也可能) 重算。 */
-  var sheetHost = createReactDialogHost(layerStack);
-  var sheetDlg = sheetHost.register({
-    id: 'sheet',
-    layer: 'sheet',
-    // 形参名避开 'onOpenChange: function (open, reason)' —— e2-kit 静态断言用该串定位 export 那段
-    onOpenChange: function (open) {
-      void open;
-      updateGhostPill();
-    },
-  });
-  function showSheet(opts) {
-    setSheet({ title: opts.title || '', items: opts.items || [] });
-    sheetDlg.open(); // 已开 → 不重推栈、不重复通知；内容快照已替换（旧 already 分支等价）
-    // sheet 也是 blockedFor 的 8 项之一：开合都要重算，否则 pill 是否让位取决于「之后有没有别的重算」
-    updateGhostPill();
-  }
-  /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关，不再回摘。 */
-  function hideSheet(fromPop) {
-    if (!sheetDlg.isOpen()) return;
-    if (fromPop) { sheetDlg.closeFromLayer(); return; }
-    sheetDlg.close();
-  }
-  function pickSheetItem(index) {
-    var snap = getSheet();
-    var it = snap.items[index];
-    hideSheet();
-    if (it && it.onPick) setTimeout(function () { it.onPick(); }, 70);
-  }
-  function openDocActions(id) {
-    var d = docById(id); if (!d) return;
-    showSheet({
-      title: d.title || '无题',
-      items: [
-        { label: '重命名', sub: '改这一章的标题', onPick: function () {
-            closeSide();
-            switchDoc(id);
-            setTimeout(function () {
-              editorPane.scrollTo({ top: 0, behavior: 'smooth' });
-              docTitle.focus();
-              try { docTitle.select(); } catch (e) {}
-            }, 240);
-          } },
-        { label: '删除这一章', sub: '移入回收站，可随时恢复', danger: true, onPick: function () {
-            showSheet({
-              title: '把「' + (d.title || '无题') + '」移入回收站？',
-              items: [
-                { label: '取消', onPick: function () {} },
-                { label: '移入回收站', sub: '之后可在回收站里恢复', danger: true, onPick: function () {
-                    deleteDoc(id);
-                    closeSide();
-                  } }
-              ]
-            });
-          } }
-      ]
-    });
-  }
-
-  /* ================= 文件树 ================= */
-  function renderDocList() {
-    docListEl.innerHTML = '';
-    state.docs.forEach(function (d) {
-      var li = document.createElement('li');
-      li.className = 'doc-item';
-      li.dataset.docId = d.id;
-      li.setAttribute('aria-current', d.id === state.activeId ? 'true' : 'false');
-      var open = document.createElement('button');
-      open.type = 'button'; open.className = 'doc-open';
-      var g = document.createElement('span'); g.className = 'doc-glyph'; g.setAttribute('aria-hidden', 'true');
-      var label = document.createElement('span'); label.className = 'doc-label'; label.textContent = d.title || '无题';
-      var cnt = document.createElement('span'); cnt.className = 'doc-count';
-      cnt.textContent = d.paras.filter(function (p) { return p.text.trim() !== ''; }).length + ' 段';
-      open.appendChild(g); open.appendChild(label); open.appendChild(cnt);
-      open.addEventListener('click', function () { switchDoc(d.id); });
-      var del = document.createElement('button');
-      del.type = 'button'; del.className = 'doc-del'; del.setAttribute('aria-label', '删除 ' + d.title); del.textContent = '×';
-      del.addEventListener('click', function (e) { e.stopPropagation(); deleteDoc(d.id); });
-      var more = document.createElement('button');
-      more.type = 'button'; more.className = 'doc-more'; more.setAttribute('aria-label', '更多操作 ' + (d.title || ''));
-      more.textContent = '⋯';
-      more.addEventListener('click', function (e) { e.stopPropagation(); openDocActions(d.id); });
-      li.appendChild(open); li.appendChild(more); li.appendChild(del);
-      docListEl.appendChild(li);
-    });
-  }
-  function switchDoc(id) {
-    if (id === state.activeId) return;
-    if (dream) closeDream(); // 章节切换：取消在途梦境请求，避免旧结果写进新文档
-    syncActiveFromDom();
-    state.activeId = id;
-    undoStack.clear();
-    hideToolbar(); closeDrawer(); closeSide(); removeGhost(); lastAccept = null;
-    renderDocList();
-    renderEditor();
-  }
-  function deleteDoc(id) {
-    if (state.docs.length <= 1) { toast('至少得留一章'); return; }
-    var idx = state.docs.findIndex(function (d) { return d.id === id; });
-    if (idx < 0) return;
-    if (dream && state.activeId === id) closeDream(); // 别把梦境结果写进已删除的章节
-    syncActiveFromDom();
-    // 不真正丢弃：移入回收站（可恢复 / 可撤销），只有回收站里的「彻底删除」才永久删除
-    var moved = moveDocToTrash(state.docs, state.trash, id, Date.now());
-    if (!moved.entry) return;
-    state.docs = moved.docs;
-    state.trash = moved.trash;
-    if (state.activeId === id) {
-      state.activeId = state.docs[Math.max(0, idx - 1)].id;
-      undoStack.clear();
-      renderEditor();
-    }
-    renderDocList();
-    syncTrashStore();
-    var entryId = moved.entry.id;
-    toast('已移入回收站', '撤销', function () { restoreTrash(entryId); });
-  }
   $('#btnNewDoc').addEventListener('click', function () {
     syncActiveFromDom();
     var n = state.docs.length + 1;
     var d = { id: uid('d'), title: '第 ' + n + ' 章 无题', paras: [{ id: uid('p'), text: '', ai: false }] };
-    state.docs.push(d);
-    state.activeId = d.id;
+    ctx.doc.addDoc(d, true);
     undoStack.clear();
     renderDocList();
     renderEditor();
@@ -1793,7 +428,7 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   });
   docTitle.addEventListener('input', function () {
     var doc = activeDoc(); if (!doc) return;
-    doc.title = docTitle.value;
+    ctx.doc.setTitle(doc.id, docTitle.value);
     autoGrowTitle();
     var label = docListEl.querySelector('[data-doc-id="' + doc.id + '"] .doc-label');
     if (label) label.textContent = doc.title || '无题';
@@ -1809,15 +444,10 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   mountDream(document.getElementById('reactDream'), {
     actions: {
       setTab: function (tab) {
-        if (!dream) return;
-        dream.tab = tab;
-        setDream({ tab: tab });
-        renderStaged();
+        dreamCommands.setTab(tab);
       },
       setView: function (view) {
-        if (!dream) return;
-        dream.view = view;
-        renderStaged();
+        dreamCommands.setView(view);
       },
       setOriginCollapsed: function (collapsed) {
         applyOriginCollapsed(collapsed);
@@ -1841,402 +471,7 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
     },
   });
 
-  /* ================= 梦境（= 抉择模式） ================= */
-  var dream = null;
-  var dreamLayer = $('#dreamLayer');
-  var dreamBody = $('#dreamBody');
-  var stagedBody = $('#stagedBody');
-  var originBody = $('#originBody');
-  var dreamTitleEl = $('#dreamDocTitle');
-
-  /* ---- 梦境步骤：真实模型生成（只生成叙述 + 选项，不碰内核/世界事实）---- */
-
-  /** 一次模型调用 = 一步。返回 step；离线返回 null；过期/取消返回 undefined（调用方必须原样忽略）。 */
-  function generateDreamStep(seedTexts, idea, history) {
-    var adapter = getActiveAdapter();
-    if (!adapter || !dream) return Promise.resolve(null);
-    var seq = ++dream.genSeq;
-    dream.adapter = adapter;
-    var full = '';
-    return adapter.generate(dreamRequest(seedTexts, idea, history), {
-      onToken: function (delta) {
-        if (!dream || dream.genSeq !== seq) return;
-        full += String(delta || '');
-        var el = $('.step-narr.is-streaming', dreamBody);
-        if (el) el.textContent = dreamStreamPreview(full);
-      }
-    }).then(function (text) {
-      if (!dream || dream.genSeq !== seq) return undefined;
-      var step = parseDreamStep(String(text || full));
-      if (!step) throw new Error('模型返回的梦境步骤无法解析');
-      return step;
-    }).catch(function (err) {
-      if (!dream || dream.genSeq !== seq || (err && err.name === 'AbortError')) return undefined;
-      recordError('model.generate', err, 'dream');
-      toast('模型调用失败，已退回离线模板：' + shortErr(err));
-      return null;
-    });
-  }
-  function finishDreamStep(step) {
-    if (!dream) return;
-    dream.steps[dream.stepIdx] = step;
-    dream.busy = false;
-    dream.adapter = null;
-    renderDream();
-  }
-  /** 推进一步：live 模式现场生成，脚本模式保留 520ms 的节奏。 */
-  function dreamAdvance(idea) {
-    if (!dream) return;
-    if (dream.stepIdx >= dream.maxSteps) { dream.busy = false; renderDream(); return; }
-    dream.busy = true;
-    if (dream.aiMode === 'live') {
-      renderDream(); // thinking + 流式中转的 .step-narr + AI 来源标记
-      var seed = visibleBlocks().map(function (b) { return b.text; });
-      generateDreamStep(seed, idea || '', dream.history).then(function (step) {
-        if (!dream || step === undefined) return;
-        finishDreamStep(step || scriptStepAt(dream.docId, dream.stepIdx));
-      });
-      return;
-    }
-    renderDream();
-    var seq = dream.genSeq;
-    setTimeout(function () {
-      if (!dream || dream.genSeq !== seq) return;
-      finishDreamStep(scriptStepAt(dream.docId, dream.stepIdx));
-    }, 520);
-  }
-
-  function openDream() {
-    syncActiveFromDom();
-    var doc = activeDoc();
-    if (!doc) return;
-    var paras = doc.paras.filter(function (p) { return p.text.trim() !== ''; });
-    if (!paras.length) { toast('先写两句，再进梦境'); return; }
-    removeGhost(); closeDrawer(); clearSelection(); hideToolbar();
-    var adapter = getActiveAdapter();
-    var live = !!adapter;
-    // live：步骤留空，由模型现场生成；离线：沿用原来的脚本步骤（每步标注来源）
-    var steps = live ? [] : (doc.id === 'd1' ? DREAM_STEPS_D1 : genericSteps()).map(function (s) {
-      return Object.assign({}, s, { src: 'script' });
-    });
-    dream = {
-      docId: doc.id,
-      steps: steps,
-      stepIdx: 0,
-      history: [],
-      blocks: paras.map(function (p) { return { bid: uid('b'), srcId: p.id, text: p.text, kind: 'orig', ai: !!p.ai }; }),
-      view: 'full',
-      busy: false,
-      tab: 'steps',
-      aiMode: live ? 'live' : 'script',
-      genSeq: 0,
-      maxSteps: 8,
-      adapter: null
-    };
-    dreamTitleEl.textContent = '· ' + doc.title;
-    dreamLayer.dataset.tab = 'steps';
-    dreamLayer.hidden = false;
-    // F8：tab/view 推给梦境岛（#dreamLayer[data-tab] 由岛的 effect 写）；计数 / meta 由 render* 推
-    setDream({ tab: 'steps', view: 'full', stepMeta: '', stagedCount: 0, stagedDelta: 0, steps: 0, mergeDisabled: true });
-    document.documentElement.setAttribute('data-dream', '1');
-    syncBodyScrollLock();
-    renderStaged();
-    renderOrigin();
-    pushLayer('dream', function () { closeDream(true); });
-    updateGhostPill();
-    if (live) dreamAdvance(''); // 有真实模型：进场就现场生成第一步
-    else renderDream();          // 离线脚本：第一步立刻可见，保持原体验
-  }
-  function closeDream(fromPop) {
-    if (!dream) return;
-    // 让在途请求彻底失效：序号 +1 后迟到的 then/catch/onToken 全部直接返回，不弹 toast
-    dream.genSeq += 1;
-    if (dream.adapter) {
-      try { dream.adapter.cancel(); } catch (e) {}
-      dream.adapter = null;
-    }
-    dream = null;
-    dreamLayer.hidden = true;
-    document.documentElement.removeAttribute('data-dream');
-    syncBodyScrollLock();
-    if (!fromPop) closeLayer('dream');
-    updateGhostPill();
-  }
-  function discardDream() {
-    closeDream();
-    toast('已丢弃暂存稿 · 原文没变');
-  }
-
-  function effectHint(effects) {
-    return effects.map(function (e) {
-      if (e.type === 'add') return '追加 ' + e.texts.length + ' 段';
-      if (e.type === 'replace') return '改写 1 段';
-      if (e.type === 'replaceLast') return '改写末段';
-      if (e.type === 'remove') return '删除 1 段';
-      return '';
-    }).join(' · ');
-  }
-  function visibleBlocks() {
-    return dream.blocks.filter(function (b) { return b.kind !== 'removed'; });
-  }
-  function addedChars() {
-    var n = 0;
-    dream.blocks.forEach(function (b) { if (b.kind === 'added') n += textLen(b.text); });
-    return n;
-  }
-
-  function applyEffects(effects) {
-    effects.forEach(function (e) {
-      if (e.type === 'add') {
-        e.texts.forEach(function (t) {
-          dream.blocks.push({ bid: uid('b'), srcId: null, text: t, kind: 'added', ai: true });
-        });
-      } else if (e.type === 'replace') {
-        var i = dream.blocks.findIndex(function (b) { return b.kind === 'orig' && b.srcId === e.srcId; });
-        if (i >= 0) {
-          dream.blocks[i].kind = 'removed';
-          dream.blocks.splice(i + 1, 0, { bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
-        } else {
-          dream.blocks.push({ bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
-        }
-      } else if (e.type === 'replaceLast') {
-        var idx = -1;
-        for (var k = dream.blocks.length - 1; k >= 0; k--) { if (dream.blocks[k].kind === 'orig') { idx = k; break; } }
-        if (idx >= 0) {
-          dream.blocks[idx].kind = 'removed';
-          dream.blocks.splice(idx + 1, 0, { bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
-        } else {
-          dream.blocks.push({ bid: uid('b'), srcId: null, text: e.text, kind: 'added', ai: true });
-        }
-      } else if (e.type === 'remove') {
-        var j = dream.blocks.findIndex(function (b) { return b.kind === 'orig' && b.srcId === e.srcId; });
-        if (j >= 0) dream.blocks[j].kind = 'removed';
-      }
-    });
-  }
-
-  function renderStaged() {
-    if (!dream) return;
-    stagedBody.innerHTML = '';
-    dream.blocks.forEach(function (b) {
-      var row = document.createElement('div');
-      row.className = 'sb k-' + b.kind;
-      var mark = document.createElement('span'); mark.className = 'sb-mark';
-      mark.textContent = b.kind === 'added' ? '+' : (b.kind === 'removed' ? '−' : '');
-      var text = document.createElement('span'); text.className = 'sb-text'; text.textContent = b.text;
-      row.appendChild(mark); row.appendChild(text);
-      stagedBody.appendChild(row);
-    });
-    var vis = visibleBlocks();
-    var delta = addedChars();
-    var mergeDisabled = dream.history.length === 0 || dream.busy;
-    if (dreamMBMeta) dreamMBMeta.textContent = dream.history.length + ' 步 · 暂存稿 +' + delta + ' 字';
-    if (dreamMMerge) dreamMMerge.disabled = mergeDisabled;
-    // F8：#stagedDiffSeg 的 aria-pressed / staged-body.diff / 计数 / 两条 meta / 合并禁用态 / 暂存稿 tab 计数都归梦境岛（快照驱动）
-    setDream({
-      view: dream.view,
-      stagedCount: vis.length,
-      stagedDelta: delta,
-      steps: dream.history.length,
-      mergeDisabled: mergeDisabled
-    });
-  }
-
-  function renderOrigin() {
-    if (!dream) return;
-    var doc = docById(dream.docId);
-    originBody.innerHTML = '';
-    var ps = doc ? doc.paras.filter(function (p) { return p.text.trim() !== ''; }) : [];
-    ps.forEach(function (p) {
-      var el = document.createElement('p'); el.className = 'ob'; el.textContent = p.text;
-      originBody.appendChild(el);
-    });
-    setDream({ originCount: ps.length });
-  }
-
-  function renderDream() {
-    if (!dream) return;
-    dreamBody.innerHTML = '';
-
-    // 章节标题来自用户输入：chip 一律 createElement + textContent，不拼 innerHTML（防注入）。
-    var chipTitleText = (docById(dream.docId) || {}).title || '';
-    var chipOrigCount = dream.blocks.filter(function (b) { return b.kind === 'orig'; }).length;
-    var chip = document.createElement('div');
-    chip.className = 'intro-chip';
-    var chipStar = document.createElement('span');
-    chipStar.className = 'star';
-    chipStar.textContent = '✦';
-    var chipContent = document.createElement('span');
-    chipContent.appendChild(document.createTextNode('已带入：'));
-    var chipTitle = document.createElement('b');
-    chipTitle.textContent = chipTitleText;
-    chipContent.appendChild(chipTitle);
-    chipContent.appendChild(
-      document.createTextNode(' · ' + chipOrigCount + ' 段。想改就逐项勾选或直接往下推。'),
-    );
-    chip.appendChild(chipStar);
-    chip.appendChild(chipContent);
-    dreamBody.appendChild(chip);
-
-    if (dream.history.length) {
-      var rail = document.createElement('ul'); rail.className = 'rail';
-      dream.history.forEach(function (h, i) {
-        var li = document.createElement('li');
-        li.innerHTML = '第 ' + (i + 1) + ' 步 · <b></b>';
-        li.querySelector('b').textContent = h.title;
-        rail.appendChild(li);
-      });
-      dreamBody.appendChild(rail);
-    }
-
-    var total = dream.aiMode === 'live' ? dream.maxSteps : dream.steps.length;
-    setDream({ stepMeta: dream.stepIdx >= total ? '已完成' : '第 ' + (dream.stepIdx + 1) + ' 步 / 共 ' + total + ' 步' });
-
-    if (dream.busy) {
-      var th = document.createElement('div'); th.className = 'thinking';
-      th.textContent = dream.aiMode === 'live' ? '正在调用模型推演下一步…' : '正在推演下一步…';
-      dreamBody.appendChild(th);
-      if (dream.aiMode === 'live') {
-        // 先挂上 AI 来源标记与空叙述：onToken 会把流式片段写进这个 .step-narr
-        var liveTag = document.createElement('span'); liveTag.className = 'step-tag';
-        liveTag.textContent = '第 ' + (dream.stepIdx + 1) + ' 步 · AI 生成';
-        dreamBody.appendChild(liveTag);
-        var liveNarr = document.createElement('p');
-        liveNarr.className = 'step-narr is-streaming';
-        liveNarr.textContent = '';
-        dreamBody.appendChild(liveNarr);
-      }
-      dreamBody.scrollTop = dreamBody.scrollHeight;
-      renderStaged();
-      return;
-    }
-
-    if (dream.stepIdx >= total) {
-      var ex = document.createElement('div'); ex.className = 'exhausted';
-      ex.innerHTML = '<b>这段梦境先到这儿。</b><br>已经写下 ' + dream.history.length + ' 步。左边可以点 <b>diff</b> 看改了哪儿；满意就点「确定合并」，不满意可以「丢弃」。';
-      dreamBody.appendChild(ex);
-      renderStaged();
-      return;
-    }
-
-    var step = dream.steps[dream.stepIdx];
-    var tag = document.createElement('span'); tag.className = 'step-tag';
-    tag.textContent = '第 ' + (dream.stepIdx + 1) + ' 步 · 等你选' +
-      (step.src === 'ai' ? ' · AI 生成' : (step.src === 'script' ? ' · 离线模板' : ''));
-    dreamBody.appendChild(tag);
-
-    var narr = document.createElement('p'); narr.className = 'step-narr'; narr.textContent = step.narration;
-    dreamBody.appendChild(narr);
-
-    var list = document.createElement('div'); list.className = 'opt-list';
-    step.options.forEach(function (opt, i) {
-      var b = document.createElement('button'); b.type = 'button'; b.className = 'opt-card';
-      var title = document.createElement('span'); title.className = 'opt-title';
-      var key = document.createElement('span'); key.className = 'opt-key'; key.textContent = String.fromCharCode(65 + i);
-      title.appendChild(key); title.appendChild(document.createTextNode(opt.title));
-      var desc = document.createElement('span'); desc.className = 'opt-desc'; desc.textContent = opt.desc || '';
-      var hint = document.createElement('span'); hint.className = 'opt-hint';
-      hint.textContent = '选了之后：' + effectHint(opt.effects) + '（只写进暂存稿）';
-      b.appendChild(title); b.appendChild(desc); b.appendChild(hint);
-      b.addEventListener('click', function () { chooseOption(opt); });
-      list.appendChild(b);
-    });
-    dreamBody.appendChild(list);
-
-    if (isMobile()) {
-      var toggle = document.createElement('button');
-      toggle.type = 'button'; toggle.className = 'idea-toggle'; toggle.textContent = '＋ 说点别的';
-      var box = document.createElement('div'); box.className = 'idea-mobile'; box.hidden = true;
-      box.innerHTML = '<textarea id="ideaInput" placeholder="例如：让他发现钥匙上有一道新鲜的划痕…"></textarea>' +
-        '<button type="button" class="btn idea-send" id="ideaSend">发送</button>';
-      toggle.addEventListener('click', function () {
-        box.hidden = !box.hidden;
-        toggle.textContent = box.hidden ? '＋ 说点别的' : '－ 收起';
-        if (!box.hidden) { var t0 = $('#ideaInput', box); if (t0) t0.focus(); }
-      });
-      dreamBody.appendChild(toggle); dreamBody.appendChild(box);
-      var mt = $('#ideaInput', box), ms = $('#ideaSend', box);
-      ms.addEventListener('click', function () { submitIdea(mt.value); });
-      mt.addEventListener('keydown', function (e) {
-        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submitIdea(mt.value); }
-      });
-    } else {
-      var idea = document.createElement('div'); idea.className = 'idea-box';
-      idea.innerHTML = '<label for="ideaInput">也可以写下你的想法后提交</label>' +
-        '<div class="idea-row"><textarea id="ideaInput" placeholder="例如：让他发现钥匙上有一道新鲜的划痕…"></textarea>' +
-        '<button type="button" class="idea-send" id="ideaSend">提交</button></div>';
-      dreamBody.appendChild(idea);
-      var ta = $('#ideaInput', idea), send = $('#ideaSend', idea);
-      send.addEventListener('click', function () { submitIdea(ta.value); });
-      ta.addEventListener('keydown', function (e) {
-        if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); submitIdea(ta.value); }
-      });
-    }
-    renderStaged();
-    dreamBody.scrollTop = dreamBody.scrollHeight;
-  }
-
-  function chooseOption(opt) {
-    if (!dream || dream.busy) return;
-    applyEffects(opt.effects);
-    dream.history.push({ title: opt.title });
-    dream.stepIdx += 1;
-    stagedBody.scrollTop = stagedBody.scrollHeight;
-    dreamAdvance('');
-  }
-  function submitIdea(raw) {
-    if (!dream || dream.busy) return;
-    var idea = (raw || '').trim();
-    if (!idea) { toast('先写一句你的想法'); return; }
-    var text = /[。！？…」』）)]$/.test(idea) ? idea : idea + '。';
-    dream.blocks.push({ bid: uid('b'), srcId: null, text: text, kind: 'added', ai: true });
-    dream.history.push({ title: '你的想法：' + (idea.length > 14 ? idea.slice(0, 14) + '…' : idea) });
-    dream.stepIdx += 1;
-    stagedBody.scrollTop = stagedBody.scrollHeight;
-    dreamAdvance(idea);
-  }
-
-  function mergeDream() {
-    if (!dream || dream.busy) return;
-    if (!dream.history.length) { toast('还没有可合并的步骤'); return; }
-    var stepsN = dream.history.length;
-    pushUndo();
-    var doc = docById(dream.docId);
-    doc.paras = visibleBlocks().map(function (b) {
-      return { id: b.srcId || uid('p'), text: b.text, ai: b.kind === 'added' ? true : !!b.ai };
-    });
-    if (state.activeId !== dream.docId) {
-      state.activeId = dream.docId;
-      renderDocList();
-    } else {
-      renderDocList();
-    }
-    renderEditor();
-    closeDream();
-    toast('已合并 ' + stepsN + ' 步到正文 · 一条 ⌘Z 可退回', '撤销', undo);
-  }
-
-  function requestCloseDream() {
-    if (!dream) return;
-    if (isMobile() && dream.history.length) {
-      showSheet({
-        title: '还有 ' + dream.history.length + ' 步没有合并',
-        items: [
-          { label: '存进提案箱', sub: '以后再回来接着改（后续版本开放）', onPick: function () { closeDream(); toast('已存进提案箱 · 正文没变'); } },
-          { label: '丢弃这次梦境', sub: '步骤清空，正文一个字都不动', danger: true, onPick: function () { discardDream(); } },
-          { label: '继续编辑', onPick: function () {} }
-        ]
-      });
-      return;
-    }
-    closeDream();
-  }
-  $('#dreamExit').addEventListener('click', function () { closeDream(); });
-  if (dreamBack) dreamBack.addEventListener('click', requestCloseDream);
-  if (dreamMMerge) dreamMMerge.addEventListener('click', function () { mergeDream(); });
-  if (dreamMDiscard) dreamMDiscard.addEventListener('click', function () { discardDream(); });
-  // F8：#dreamMerge / #dreamDiscard 归梦境岛（onClick → actions.merge/discard）；#dreamTabs / #stagedDiffSeg 同样由岛接管。
-  $('#btnDream').addEventListener('click', openDream);
+  /* 梦境（= 抉择模式）状态机 Phase 2 已拆到 commands/dream.ts（生成/装卸/渲染/合并/暂存稿）。 */
 
   /* ================= 导出（F3 已搬进 ui/features/export/，这里只留接线） =================
    * 弹层壳交 kit/HostedDialog（React，单 root 挂 #reactExport）：
@@ -2384,10 +619,9 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
     syncActiveFromDom(); // 先把当前章节里未落盘的编辑收回 state，避免切章丢失
     var res = restoreTrashEntry(state.docs, state.trash, id, idSeq);
     if (!res.entry) return;
-    if (dream) closeDream();
-    state.docs = res.docs;
+    if (ctx.commands.dream.isOpen()) closeDream();
     state.trash = res.trash;
-    state.activeId = res.entry.id;
+    ctx.doc.replaceDocs(res.docs, res.entry.id);
     undoStack.clear();
     renderDocList();
     renderEditor();
@@ -2481,10 +715,10 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
    * xmoreHost/xmoreMenu 在上方续写区建（与 ghostPill 同域）；这里只挂岛并注入业务：
    * 旧 xMore click 的 data-xmore 分发原样搬进 actions.pick（锚点校验 → cont2/3 / style）。 */
   mountXMore(document.getElementById('reactXMore'), {
-    host: xmoreHost,
+    host: ctx.commands.ghost.xmoreHost,
     actions: {
       pick: function (act) {
-        var anchorEl = pillAnchor || caretPara();
+        var anchorEl = ctx.commands.ghost.getPillAnchor() || caretPara();
         if (!anchorEl || !anchorEl.isConnected) { closeXMore(true); return; }
         var at = paraText(anchorEl).length;
         closeXMore(false);
@@ -2517,13 +751,13 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
    * dock：MobileDock 无 actions（交互由上方 bindTap(dockHost) 委托），快照来自 dock-store（updateMobileBar 推）。
    *   挂载点缺失时 mountSheet/mountMobileDock 返回 null（no-op）。 */
   mountSheet(document.getElementById('reactSheet'), {
-    host: sheetHost,
+    host: ctx.commands.chapters.sheetHost,
     actions: { pick: function (index) { pickSheetItem(index); } },
   });
   mountMobileDock(document.getElementById('reactDock'));
   // F10：编辑器核心岛（#4 选区工具条 Popover / #5 ghost pill+bar / #10 状态条 tooltip）
   mountEditor(document.getElementById('reactEditor'), {
-    host: selHost,
+    host: ctx.commands.editor.selHost,
     actions: {
       act: function (act) { doSelAct(act); },
       dismiss: function () { clearSelection(); hideToolbar(); },
@@ -2536,29 +770,24 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   });
   // F11：候选抽屉 / 文风卡面板岛（#2 双态 —— ≥1240 纯 aside 栅格列 / <1240 HostedDialog(layer:'cand')；#18 Meter 在 StylePanel）
   mountDrawer(document.getElementById('reactDrawer'), {
-    host: candHost,
+    host: ctx.commands.drawer.candHost,
     actions: {
       close: function () { closeDrawer(); },
       apply: function () { applyCandidate(); },
       candPick: function (index) { pickCand(index); },
       styleClose: function () { closeStylePanel(); },
       styleWriteFirst: function () {
-        var el = stylePanelAnchorEl;
+        var el = ctx.commands.drawer.getStylePanelAnchorEl();
         closeStylePanel();
         hideToolbar();
         try { prose.focus(); } catch (e) {}
         if (el && el.isConnected) placeCaretEnd(el);
       },
       styleRetry: function () {
-        if (!stylePanelState) return;
-        stylePanelState = stylePanelLoading(stylePanelState);
-        pushStyle();
-        loadStyleCard();
+        ctx.commands.drawer.styleRetry();
       },
       styleSwitchLayer: function (layer) {
-        if (!stylePanelState) return;
-        stylePanelState = Object.assign({}, stylePanelState, { layer: layer === 'tune' ? 'tune' : 'mine' });
-        pushStyle();
+        ctx.commands.drawer.styleSwitchLayer(layer);
       },
     },
   });
@@ -2599,6 +828,10 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   /* ================= 全局键盘 ================= */
   document.addEventListener('keydown', function (e) {
     var mod = e.metaKey || e.ctrlKey;
+    var drawerShown = ctx.commands.drawer.isDrawerOpen();
+    var savedSel = host.getSavedSel();
+    var selDlg = editorCommands.selDlg;
+    var ghost = ctx.commands.ghost.getGhost();
 
     if (e.key === 'Escape') {
       // Esc 唯一权威：layerStack.closeTop()（按 prio 关最高层，不是 LIFO —— 见 services/layer-stack.ts 表）
@@ -2622,10 +855,10 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
       toast('先选中一句，再按 ⌘\\ 或点工具条');
       return;
     }
-    if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (dream) closeDream(); else openDream(); return; }
+    if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (ctx.commands.dream.isOpen()) closeDream(); else openDream(); return; }
     if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); if (!exportDlg.isOpen()) openExport(); else closeExport(); return; }
     if (mod && e.key === 'Enter') {
-      if (dream) { e.preventDefault(); mergeDream(); return; }
+      if (ctx.commands.dream.isOpen()) { e.preventDefault(); mergeDream(); return; }
       if (exportDlg.isOpen() || settingsDlg.isOpen()) return;
       if (!e.shiftKey) {
         if (ghost && ghost.state === 'ready') { e.preventDefault(); acceptGhost(); return; }
@@ -2682,7 +915,7 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
   // F11：抽屉的三个点击（#drawerScrim / #drawerApplyBtn / #drawerClose）与抓杆拖拽都归 DrawerIsland（actions 回注）；
   // 文风卡面板渲染/事件归 <StylePanel>（actions.style*）；旧的 bindStylePanel 委托与 dragS 整段已删。
   // scrim 点击由原按钮保留（无遮挡作用）。
-  scrim.addEventListener('click', function () { if (drawerShown) closeDrawer(); });
+  scrim.addEventListener('click', function () { if (ctx.commands.drawer.isDrawerOpen()) closeDrawer(); });
 
   /* 视口 / 软键盘事件 */
   if (vv) {
@@ -2709,15 +942,15 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
 
   /* ================= 启动 ================= */
   document.addEventListener('mousedown', function (e) {
-    if (!selDlg.isOpen()) return;
+    if (!editorCommands.selDlg.isOpen()) return;
     if (e.target.closest('#selToolbar')) return;
     if (e.target.closest('#prose')) return;
     hideToolbar();
   });
-  editorPane.addEventListener('scroll', function () { if (selDlg.isOpen()) updateToolbar(); scheduleFloatingUpdate(); });
+  editorPane.addEventListener('scroll', function () { if (editorCommands.selDlg.isOpen()) updateToolbar(); scheduleFloatingUpdate(); });
   window.addEventListener('resize', function () {
     hideToolbar();
-    if (isMobile()) { if (selTimer) { clearTimeout(selTimer); selTimer = null; } }
+    if (isMobile()) ctx.commands.editor.clearSelTimer();
     syncViewport();
     scheduleFloatingUpdate();
     applyFs();
@@ -2982,14 +1215,14 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
     var b = bookById(id);
     if (!b) return;
     if (id === currentBookId) {
-      state.docs = b.docs; state.activeId = b.activeDocId || (b.docs[0] ? b.docs[0].id : '');
+      ctx.doc.replaceDocs(b.docs, b.activeDocId || (b.docs[0] ? b.docs[0].id : ''));
       state.trash = b.trash || [];
       renderDocList(); renderEditor(); renderBookLabel(); updateStatusBar();
       showEditorLayer();
       return;
     }
     flushCurrentBookSync().then(function () {
-      if (dream) closeDream();
+      if (ctx.commands.dream.isOpen()) closeDream();
       return worksStore.openWork(id);
     }).then(function (snap) {
       currentBookId = id;
@@ -2999,13 +1232,13 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
         b.trash = snap.trash || [];
         b.activeDocId = snap.activeId;
       }
-      state.docs = b.docs;                 // 引用镜像：后续编辑直接落到这本书
-      state.trash = b.trash || [];
-      state.activeId = b.activeDocId || (b.docs[0] ? b.docs[0].id : '');
+      var bookActive = b.activeDocId || (b.docs[0] ? b.docs[0].id : '');
       if (!b.docs.length) {
         var fresh = { id: uid('d'), title: '第 1 章 无题', paras: [{ id: uid('p'), text: '', ai: false }] };
-        b.docs.push(fresh); state.activeId = fresh.id; b.activeDocId = fresh.id;
+        b.docs.push(fresh); bookActive = fresh.id; b.activeDocId = fresh.id;
       }
+      ctx.doc.replaceDocs(b.docs, bookActive); // 引用镜像：后续编辑直接落到这本书
+      state.trash = b.trash || [];
       undoStack.clear();
       hideToolbar(); closeDrawer(); removeGhost();
       b.updatedAt = Date.now();
@@ -3059,8 +1292,8 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
         if (rest.length) {
           var nx = rest[0];
           currentBookId = nx.id;
-          state.docs = nx.docs; state.trash = nx.trash || [];
-          state.activeId = nx.activeDocId || (nx.docs[0] ? nx.docs[0].id : '');
+          state.trash = nx.trash || [];
+          ctx.doc.replaceDocs(nx.docs, nx.activeDocId || (nx.docs[0] ? nx.docs[0].id : ''));
           undoStack.clear();
           // 留在书架：只把「当前书」切到下一本，不跳出书架
           if (viewLayer === 'editor') {
@@ -3069,7 +1302,7 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
             renderDocList(); renderEditor();
           }
         } else {
-          currentBookId = ''; state.docs = []; state.activeId = ''; state.trash = [];
+          currentBookId = ''; ctx.doc.replaceDocs([], ''); state.trash = [];
           viewLayer = 'shelf';
           document.body.classList.add('shelf-open');
           if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'false');
@@ -3268,7 +1501,7 @@ import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '
           var b = bookById(want.id);
           if (snap && snap.docs && snap.docs.length) {
             b.docs = snap.docs; b.activeDocId = snap.activeId; b.trash = snap.trash || [];
-            state.docs = snap.docs; state.activeId = snap.activeId; state.trash = snap.trash || [];
+            ctx.doc.replaceDocs(snap.docs, snap.activeId); state.trash = snap.trash || [];
           } else {
             b.docs = state.docs; b.activeDocId = state.activeId; b.trash = state.trash;
             worksStore.saveWorkspace(snapshotOfBook(b)).catch(function () {});

@@ -20,9 +20,9 @@ import {
   type DomBlockerSet,
 } from '../ui/services/overlays.js';
 import { fakeEl } from './e2-fakes.js';
-import { blankComments } from './e2-source.js';
+import { blankComments, shellSources } from './e2-source.js';
 
-const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+const APP_JS = shellSources();
 
 /** 全 false 的基线（每一张表都从它派生）。 */
 const CLEAN: BlockedSources = {

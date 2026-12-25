@@ -20,9 +20,9 @@ import { SheetIsland, mountSheet, type SheetActions } from '../ui/features/sheet
 import { getSheet, setSheet, subscribeSheet, useSheet } from '../ui/features/sheet/sheet-store';
 import { MobileDock, mountMobileDock } from '../ui/features/mobile/MobileDock';
 import { dockIdleText, getDock, setDock, subscribeDock, useDock, type DockSnapshot } from '../ui/features/mobile/dock-store';
-import { blankComments } from './e2-source';
+import { blankComments, shellSources } from './e2-source';
 
-const APP_JS = readFileSync('apps/dream-shell/src/shell/app.js', 'utf8');
+const APP_JS = shellSources();
 const INDEX_HTML = readFileSync('apps/dream-shell/index.html', 'utf8');
 
 installDomStubs();

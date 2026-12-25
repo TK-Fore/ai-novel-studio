@@ -19,9 +19,9 @@ import {
   type LayerChangeReason,
 } from '../ui/services/layer-stack.js';
 import { fakeHistory } from './e2-fakes.js';
-import { blankComments } from './e2-source.js';
+import { blankComments, shellSources } from './e2-source.js';
 
-const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+const APP_JS = shellSources();
 
 describe('LAYER_PRIORITY · M4 契约表（改这里 = 改 Esc 行为，必须同步测试）', () => {
   it('13 个层的 prio 精确等于规格值（F9：+ cardMenu 105 / picker 104）', () => {

@@ -4,6 +4,7 @@
  *
  * 两条红线（总纲 §4「分层与依赖方向」/ 汇编 §6 门禁表）：
  *   A. `packages/usecase/src/**`  —— 用例层零 DOM、零 Node 专有 API
+ *   A2. `apps/dream-shell/src/shell/core/**` —— 无头核心零 DOM、不 import UI / 命令模块
  *      不得出现：document / window / process.* / 导入 fs · path（含 node: 前缀）
  *   B. `apps/dream-shell/src/ui/**` —— UI 层不直连外部
  *      不得出现：invoke / fetch / adapter / generate
@@ -101,6 +102,43 @@ export const ARCH_RULES = [
     ],
   },
   {
+    id: 'core-boundary',
+    desc: '无头核心 shell/core：零 DOM、不 import UI / 命令模块（Phase 0 起）',
+    roots: ['apps/dream-shell/src/shell/core'],
+    codePatterns: [
+      { id: 'dom-document', re: new RegExp(`${IDENT}document\\b${NOT_A_KEY}`, 'g'), what: 'document（DOM 全局）' },
+      { id: 'dom-window', re: new RegExp(`${IDENT}window\\b${NOT_A_KEY}`, 'g'), what: 'window（DOM 全局）' },
+      { id: 'dom-query', re: /(?<![\w$.])\$\$?\s*\(/g, what: '$() / $$() 选择器' },
+    ],
+    importPatterns: [
+      { id: 'core-import-ui', re: /(?:^|\/)ui\/(?:features|kit)\//, what: '核心不得 import UI（features / kit）' },
+      { id: 'core-import-commands', re: /(?:^|\/)shell\/commands\//, what: '核心不得 import 命令模块' },
+    ],
+  },
+  {
+    id: 'commands-boundary',
+    desc: '命令模块 shell/commands：互不 import（只经 ctx.commands）、禁顶层共享 var（Phase 1 起）',
+    roots: ['apps/dream-shell/src/shell/commands'],
+    codePatterns: [
+      {
+        id: 'commands-top-level-var',
+        // 顶层（行首无缩进）var 声明 = 跨命令共享状态的口子；跨域状态只能走 ctx.doc / ctx.commands 接口。
+        // 工厂体内（2 空格缩进）的 var 是模块私有状态，不命中。
+        re: /^var[ \t]+[A-Za-z_$][\w$]*\s*=/gm,
+        what: '顶层 var（跨命令共享状态；只能走 ctx.doc / ctx.commands）',
+      },
+    ],
+    importPatterns: [
+      {
+        id: 'commands-import-sibling',
+        // `./x` 兄弟命令模块；任意路径里的 `commands/` 也拒（含 ../shell/commands/x）。
+        // 同域子目录（如 ./shelf/render）不命中（`./x` 后不能有 `/`）。
+        re: /^(?:\.\/[^/]+$|(?:.*\/)?commands\/)/,
+        what: '命令模块不得 import 兄弟命令模块（跨域只经 ctx.commands）',
+      },
+    ],
+  },
+  {
     id: 'ui-boundary',
     desc: 'UI 层：不直连接口/模型（只经 usecase 与 ports）',
     roots: ['apps/dream-shell/src/ui'],
@@ -127,6 +165,16 @@ export const ARCH_RULES = [
         re: /^(?:radix-|@radix-ui\/|vaul(?:$|\/))/,
         what: '引入其它组件库（radix / vaul 一律拒，无豁免）',
       },
+    ],
+  },
+  {
+    id: 'island-boundary',
+    desc: '岛 ui/features：不得 import shell/commands 或 shell/core（只吃快照、发 actions；Phase 1 起）',
+    roots: ['apps/dream-shell/src/ui/features'],
+    codePatterns: [],
+    importPatterns: [
+      { id: 'island-import-commands', re: /(?:^|\/)shell\/commands\//, what: '岛不得 import shell/commands（岛只经 actions 回注命令）' },
+      { id: 'island-import-core', re: /(?:^|\/)shell\/core\//, what: '岛不得 import shell/core（无头核心归命令/装配层用）' },
     ],
   },
 ];
@@ -719,6 +767,63 @@ export function selftest() {
       name: '🟢 feature 相对路径引 kit/react barrel 不许误报',
       path: 'apps/dream-shell/src/ui/features/x/okimport.tsx',
       text: "import { Menu } from '../../kit/react';\nexport const M = Menu;\n",
+      expect: 'clean',
+      pattern: '',
+    },
+    // —— Phase 1：commands 边界 + 岛边界 ——
+    {
+      name: '🔴 命令模块 import 兄弟命令模块必须红',
+      path: 'apps/dream-shell/src/shell/commands/editor.ts',
+      text: "import { createGhostCommands } from './ghost';\nexport const x = createGhostCommands;\n",
+      expect: 'violation',
+      pattern: 'commands-import-sibling',
+    },
+    {
+      name: '🔴 命令模块 import 其它路径里的 commands/ 也必须红',
+      path: 'apps/dream-shell/src/shell/commands/editor.ts',
+      text: "import { x } from '../commands/ghost';\nexport const y = x;\n",
+      expect: 'violation',
+      pattern: 'commands-import-sibling',
+    },
+    {
+      name: '🟢 命令模块 import 纯模块与 ui 服务不许误报',
+      path: 'apps/dream-shell/src/shell/commands/editor.ts',
+      text: "import { toast } from '../../ui/features/feedback/toast-bridge';\nimport { getFormat } from '../../ui/features/export/export-store';\nexport const z = [toast, getFormat];\n",
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🔴 命令模块顶层 var 必须红（跨命令共享状态的口子）',
+      path: 'apps/dream-shell/src/shell/commands/ghost.ts',
+      text: `var sharedSel = null;\nexport function createGhostCommands() {\n  var local = 1;\n  return local;\n}\n`,
+      expect: 'violation',
+      pattern: 'commands-top-level-var',
+    },
+    {
+      name: '🟢 命令工厂体内缩进的 var 不许误报',
+      path: 'apps/dream-shell/src/shell/commands/ghost.ts',
+      text: `export function createGhostCommands() {\n  var local = 1;\n  return local;\n}\n`,
+      expect: 'clean',
+      pattern: '',
+    },
+    {
+      name: '🔴 岛 import shell/commands 必须红',
+      path: 'apps/dream-shell/src/ui/features/editor/EditorIsland.tsx',
+      text: "import { createEditorCommands } from '../../../shell/commands/editor';\nexport const x = createEditorCommands;\n",
+      expect: 'violation',
+      pattern: 'island-import-commands',
+    },
+    {
+      name: '🔴 岛 import shell/core 必须红',
+      path: 'apps/dream-shell/src/ui/features/editor/EditorIsland.tsx',
+      text: "import { createDocCore } from '../../../shell/core/doc-core';\nexport const x = createDocCore;\n",
+      expect: 'violation',
+      pattern: 'island-import-core',
+    },
+    {
+      name: '🟢 岛 import shell/error-log（非 commands/core）不许误报',
+      path: 'apps/dream-shell/src/ui/features/settings/model-store.ts',
+      text: "import { recordError } from '../../../shell/error-log';\nexport const x = recordError;\n",
       expect: 'clean',
       pattern: '',
     },

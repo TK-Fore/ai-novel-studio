@@ -7,6 +7,7 @@
  * 主题卡与导出排版内联渲染、错误日志计数/查看日志、Field 契约（label 必备/ms-input ui-input）、静态接线。
  */
 import { readFileSync } from 'node:fs';
+import { shellSources } from './e2-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, installDomStubs, renderWithServices, screen, waitFor } from '../ui/test-utils';
 import { createLayerStack } from '../ui/services/layer-stack';
@@ -23,7 +24,7 @@ import { getLog, setLog } from '../ui/features/log/log-store';
 
 installDomStubs();
 
-const APP_JS = readFileSync('apps/dream-shell/src/shell/app.js', 'utf8');
+const APP_JS = shellSources();
 const INDEX_HTML = readFileSync('apps/dream-shell/index.html', 'utf8');
 
 function seedProvider(over: Record<string, unknown> = {}): void {

@@ -16,9 +16,9 @@ import { TOAST_MS_ACTION, TOAST_MS_PLAIN, createToast } from '../ui/kit/toast.js
 import { $, $$, el, isHidden, on, setHidden, setText } from '../ui/kit/dom.js';
 import { LAYER_PRIORITY } from '../ui/services/layer-stack.js';
 import { fakeEl, type FakeEl } from './e2-fakes.js';
-import { blankComments } from './e2-source.js';
+import { blankComments, shellSources, shellFileSources } from './e2-source.js';
 
-const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+const APP_JS = shellSources();
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -636,13 +636,14 @@ describe('kit/dom · $ / $$ / el / on / setHidden / setText', () => {
 
 describe('app.js · IIFE 顶层声明不得重复 / 不得遮蔽 import（P0 预存 bug 已修）', () => {
   const code = blankComments(APP_JS);
-  const lines = code.split('\n');
+  // Phase 1：命令逻辑拆进 shell/commands/*.ts → 按文件各自扫描（不同模块允许同名局部声明）。
+  const FILES = shellFileSources().map((f) => ({ path: f.path, text: blankComments(f.text) }));
 
-  /** 顶层（IIFE 体内，2 空格缩进）的函数声明与 var 声明列表。 */
-  function topLevelDecls() {
+  /** 顶层（IIFE / 工厂体内，2 空格缩进）的函数声明与 var 声明列表。 */
+  function topLevelDecls(src: string) {
     const fns: string[] = [];
     const vars: string[] = [];
-    for (const l of lines) {
+    for (const l of src.split('\n')) {
       let m = /^ {2}function ([A-Za-z0-9_$]+)\(/.exec(l);
       if (m) fns.push(m[1]!);
       m = /^ {2}var ([A-Za-z0-9_$]+)\s*=/.exec(l);
@@ -652,30 +653,40 @@ describe('app.js · IIFE 顶层声明不得重复 / 不得遮蔽 import（P0 预
   }
 
   it('顶层 function 声明没有重名（空的 `emptyTrash` 两份 → 后定义遮蔽前者 那个 bug）', () => {
-    const { fns } = topLevelDecls();
-    const seen: Record<string, number> = {};
-    for (const n of fns) seen[n] = (seen[n] ?? 0) + 1;
-    const dups = Object.entries(seen).filter(([, c]) => c > 1);
+    const dups: string[] = [];
+    for (const f of FILES) {
+      const { fns } = topLevelDecls(f.text);
+      const seen: Record<string, number> = {};
+      for (const n of fns) seen[n] = (seen[n] ?? 0) + 1;
+      for (const [n, c] of Object.entries(seen)) if (c > 1) dups.push(`${f.path}:${n}x${c}`);
+    }
     expect(dups, `重复的顶层函数声明: ${JSON.stringify(dups)}`).toEqual([]);
   });
 
   it('顶层 var 声明没有重名（trashDlg 被书架 DOM 引用遮蔽过）', () => {
-    const { vars } = topLevelDecls();
-    const seen: Record<string, number> = {};
-    for (const n of vars) seen[n] = (seen[n] ?? 0) + 1;
-    expect(Object.entries(seen).filter(([, c]) => c > 1)).toEqual([]);
+    const dups: string[] = [];
+    for (const f of FILES) {
+      const { vars } = topLevelDecls(f.text);
+      const seen: Record<string, number> = {};
+      for (const n of vars) seen[n] = (seen[n] ?? 0) + 1;
+      for (const [n, c] of Object.entries(seen)) if (c > 1) dups.push(`${f.path}:${n}x${c}`);
+    }
+    expect(dups).toEqual([]);
   });
 
   it('没有顶层声明遮蔽 import 进来的名字（purgeTrashEntry 曾被书架版遮蔽）', () => {
-    const imported = new Set<string>();
-    for (const m of code.matchAll(/import\s*\{([^}]*)\}\s*from/g)) {
-      for (const part of m[1]!.split(',')) {
-        const name = part.replace(/\btype\b/g, '').trim().split(/\s+as\s+/).pop();
-        if (name) imported.add(name);
+    const shadowed: string[] = [];
+    for (const f of FILES) {
+      const imported = new Set<string>();
+      for (const m of f.text.matchAll(/import\s*\{([^}]*)\}\s*from/g)) {
+        for (const part of m[1]!.split(',')) {
+          const name = part.replace(/\btype\b/g, '').trim().split(/\s+as\s+/).pop();
+          if (name) imported.add(name);
+        }
       }
+      const { fns, vars } = topLevelDecls(f.text);
+      for (const n of [...fns, ...vars]) if (imported.has(n)) shadowed.push(`${f.path}:${n}`);
     }
-    const { fns, vars } = topLevelDecls();
-    const shadowed = [...fns, ...vars].filter((n) => imported.has(n));
     expect(shadowed).toEqual([]);
   });
 

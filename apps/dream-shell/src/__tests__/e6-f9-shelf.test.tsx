@@ -30,11 +30,11 @@ import {
 } from '../ui/features/shelf/shelf-store';
 import { ShelfIsland, mountShelf, type ShelfActions } from '../ui/features/shelf/ShelfIsland';
 import { coverVars } from '../ui/features/shelf/cover';
-import { blankComments } from './e2-source';
+import { blankComments, shellSources } from './e2-source';
 
 installDomStubs();
 
-const APP_JS = readFileSync('apps/dream-shell/src/shell/app.js', 'utf8');
+const APP_JS = shellSources();
 const INDEX_HTML = readFileSync('apps/dream-shell/index.html', 'utf8');
 const SHELL_CSS = readFileSync('apps/dream-shell/src/shell/shell.css', 'utf8');
 

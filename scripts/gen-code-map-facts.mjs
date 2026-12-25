@@ -63,19 +63,41 @@ function htmlAnchors() {
   return { mounts, slots };
 }
 
-/* ---- 4. app.js 关键函数行号索引（函数声明，非调用） ---- */
+/* ---- 4. shell 关键函数行号索引（app.js + commands/*.ts，函数声明，非调用） ---- */
 const APP = join(SRC, 'shell/app.js');
-function appIndex() {
-  const t = readSafe(APP);
-  const lines = t.split('\n');
-  const fns = [];
-  for (let i = 0; i < lines.length; i++) {
-    const m = lines[i].match(/^  function (\w+)\(/);
-    if (m) fns.push({ name: m[1], line: i + 1 });
+const CMD_DIR = join(SRC, 'shell/commands');
+
+/** Phase 1 起命令逻辑拆在 shell/commands/*.ts；每项 { file, lines, text }，app.js 在前。 */
+function shellFiles() {
+  const out = [];
+  const push = (abs, label) => {
+    const t = readSafe(abs);
+    if (t) out.push({ file: label, lines: t.split('\n'), text: t });
+  };
+  push(APP, 'app.js');
+  if (existsSync(CMD_DIR)) {
+    for (const f of readdirSync(CMD_DIR).sort()) {
+      if (/\.ts$/.test(f)) push(join(CMD_DIR, f), `commands/${f}`);
+    }
   }
+  return out;
+}
+
+const SHELL = shellFiles();
+
+function appIndex() {
+  const fns = [];
+  let total = 0;
   // 只看含这些关键字的函数名，避免 200 行噪声
   const KEY = /^(updateToolbar|hideToolbar|doSelAct|clearSelection|updateGhostPill|updateMobileBar|removeGhost|armGhostGuard|openXMore|closeXMore|updateStatusBar|updateModelIndicator|currentBlocked|showSheet|hideSheet|pickSheetItem|openSettings|closeSettings|renderDocList|renderEditor|renderShelf|bootShelf|syncStats|syncActiveFromDom|renderCands|openDrawer|closeDrawer|applyCandidate|applyContPlan|startGhostFlow|cancelGhost|cycleGhost|dismissGhost|acceptGhost|placeCaretBeforeGhost|mount|onGhostMain|onGhostMoreDown|onGhostMoreClick|onGhostBar|pillVisible|pillMoreEl|hidePill|pushLayer|closeLayer|persistNow|renderTrash|renderLog|syncTrashStore|syncLogStore)/;
-  return { lines: lines.length, fns: fns.filter((f) => KEY.test(f.name)) };
+  for (const src of SHELL) {
+    total += src.lines.length;
+    for (let i = 0; i < src.lines.length; i++) {
+      const m = src.lines[i].match(/^ {2}function (\w+)\(/);
+      if (m && KEY.test(m[1])) fns.push({ name: m[1], line: `${src.file}:${i + 1}` });
+    }
+  }
+  return { lines: total, fns };
 }
 
 /* ---- 5. 测试文件清单 ---- */
@@ -90,18 +112,18 @@ function testFiles() {
   return out;
 }
 
-/* ---- 6. app.js 顶层 var/function 重名扫描（e2-kit 断言会抓） ---- */
+/* ---- 6. 顶层 var/function 重名扫描（e2-kit 断言会抓；app.js + commands 分文件扫） ---- */
 function appTopNames() {
-  const t = readSafe(APP);
-  const names = new Map();
-  t.split('\n').forEach((l, i) => {
-    const m = l.match(/^  (?:var|function)\s+(\w+)/);
-    if (m) {
-      const [first, ...rest] = m[1] ? [m[1], ...(names.get(m[1]) ?? [])] : [];
-      names.set(first, [...rest, i + 1]);
-    }
-  });
-  return [...names.keys()].length;
+  let total = 0;
+  for (const src of SHELL) {
+    const names = new Map();
+    src.lines.forEach((l, i) => {
+      const m = l.match(/^ {2}(?:var|function)\s+(\w+)/);
+      if (m) names.set(m[1], [...(names.get(m[1]) ?? []), i + 1]);
+    });
+    total += names.size;
+  }
+  return total;
 }
 
 /* ============================ 输出 ============================ */
@@ -149,7 +171,7 @@ L.push('');
 L.push('- 挂载点 `#react*`：' + (mounts.join(' ') || '—'));
 L.push('- portal 占位 `.rd-slot#slot*`：' + (slots.join(' ') || '—'));
 L.push('');
-L.push('## app.js 关键函数行号（' + ai.lines + ' 行，共 ' + ai.fns.length + ' 个关键函数）');
+L.push('## shell 关键函数行号（app.js + commands/*.ts 共 ' + ai.lines + ' 行，' + ai.fns.length + ' 个关键函数；`文件:行`）');
 L.push('');
 L.push('| 函数 | 行 |');
 L.push('|---|---|');

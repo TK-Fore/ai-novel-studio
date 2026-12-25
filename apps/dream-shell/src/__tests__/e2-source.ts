@@ -17,6 +17,57 @@
  * （实测过：会把 690 行附近之后整份文件的注释判失效）。
  */
 
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+// jsdom 环境下 import.meta.url 可能是 http 方案（vite 注入）→ 用仓库根 cwd 定位（vitest root = 仓库根）。
+function shellDir(): string {
+  const a = resolve(process.cwd(), 'apps/dream-shell/src/shell');
+  if (existsSync(join(a, 'app.js'))) return a;
+  const b = resolve(process.cwd(), '../../apps/dream-shell/src/shell');
+  if (existsSync(join(b, 'app.js'))) return b;
+  throw new Error('e2-source: 找不到 apps/dream-shell/src/shell（cwd=' + process.cwd() + '）');
+}
+
+function listTs(dir: string): string[] {
+  const out: string[] = [];
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, ent.name);
+    if (ent.isDirectory()) out.push(...listTs(p));
+    else if (/\.(ts|tsx|js|mjs)$/.test(ent.name)) out.push(p);
+  }
+  return out.sort();
+}
+
+/**
+ * Phase 1 起命令逻辑拆进 `shell/commands/*.ts`，静态接线断言改为读「app.js + core + commands」聚合源。
+ * 顺序：app.js 全文在前，其余按路径排序（core/** 再 commands/**，因为 'c' < 'o' 的路径排序会把 core 排在 commands 前）。
+ * 数组元素：{ path（相对 shell/）, text }，供「按文件扫描」的断言（e2-kit 顶层声明唯一性）使用。
+ */
+export function shellFileSources(): Array<{ path: string; text: string }> {
+  const SHELL_DIR = shellDir();
+  const appPath = join(SHELL_DIR, 'app.js');
+  const list: Array<{ path: string; text: string }> = [
+    { path: 'app.js', text: readFileSync(appPath, 'utf8') },
+  ];
+  for (const sub of ['core', 'commands']) {
+    const dir = join(SHELL_DIR, sub);
+    for (const abs of listTs(dir)) {
+      list.push({
+        path: sub + '/' + abs.slice(dir.length + 1).replace(/\\/g, '/'),
+        text: readFileSync(abs, 'utf8'),
+      });
+    }
+  }
+  return list;
+}
+
+export function shellSources(): string {
+  return shellFileSources()
+    .map((f) => f.text)
+    .join('\n');
+}
+
 export function blankComments(source: string): string {
   const src = String(source ?? '');
   const out: string[] = [];

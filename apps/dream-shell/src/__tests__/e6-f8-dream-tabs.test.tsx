@@ -18,9 +18,9 @@ import { DreamIsland, mountDream } from '../ui/features/dream/DreamIsland';
 import { dreamMetaText, getDream, resetDream, setDream, stagedCountText, subscribeDream, useDream } from '../ui/features/dream/dream-store';
 import { ChromeIsland, mountChrome } from '../ui/features/chrome/ChromeIsland';
 import { getChrome, resetChrome, setChrome, subscribeChrome, useChrome } from '../ui/features/chrome/chrome-store';
-import { blankComments } from './e2-source';
+import { blankComments, shellSources } from './e2-source';
 
-const APP_JS = readFileSync('apps/dream-shell/src/shell/app.js', 'utf8');
+const APP_JS = shellSources();
 const INDEX_HTML = readFileSync('apps/dream-shell/index.html', 'utf8');
 const SHELL_CSS = readFileSync('apps/dream-shell/src/shell/shell.css', 'utf8');
 

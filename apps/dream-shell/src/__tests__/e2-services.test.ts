@@ -26,9 +26,9 @@ import {
 } from '../ui/services/viewport.js';
 import { STORAGE_KEYS, createPersist, defaultStorage, lastThemeKey } from '../ui/services/persist.js';
 import { fakeEl, fakeStorage } from './e2-fakes.js';
-import { blankComments } from './e2-source.js';
+import { blankComments, shellSources } from './e2-source.js';
 
-const APP_JS = readFileSync(new URL('../shell/app.js', import.meta.url), 'utf8');
+const APP_JS = shellSources();
 
 function rect(left: number, top: number, width: number, height: number): RectLike {
   return { left, top, right: left + width, bottom: top + height, width, height };

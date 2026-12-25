@@ -182,7 +182,7 @@ describe('check-arch · inspect / scanImportSpecifiers / stripCode', () => {
     ]);
     expect(scanned.map((s) => s.file)).toEqual([`${UC}/a.ts`, `${UI}/view.ts`]);
     expect(scanned[0]!.rules).toEqual(['usecase-boundary']);
-    expect(scanned[1]!.rules).toEqual(['ui-boundary']);
+    expect(scanned[1]!.rules).toEqual(['ui-boundary', 'island-boundary']);
   });
 
   it('scanImportSpecifiers 取说明符原文（不剥字符串）', () => {
@@ -228,8 +228,8 @@ describe('check-arch · selftest 与现状', () => {
     expect(failures).toEqual([]);
   });
 
-  it('规则集是 2 条红线，且不允许把裸词 path/process 写进规则', () => {
-    expect(ARCH_RULES.map((r) => r.id)).toEqual(['usecase-boundary', 'ui-boundary']);
+  it('规则集是 5 条红线（Phase 0 加 core-boundary、Phase 1 加 commands-boundary / island-boundary），且不允许把裸词 path/process 写进规则', () => {
+    expect(ARCH_RULES.map((r) => r.id)).toEqual(['usecase-boundary', 'core-boundary', 'commands-boundary', 'ui-boundary', 'island-boundary']);
     const uc = ARCH_RULES[0]!;
     for (const p of uc.codePatterns) {
       // 规则文本里不该出现「裸词匹配」的形态（要有前后断言或成员访问限定）

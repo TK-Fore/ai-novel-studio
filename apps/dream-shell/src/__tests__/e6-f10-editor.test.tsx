@@ -14,6 +14,7 @@
  *    shell.css 的 .sel-positioner / .ui-popover-popup.sel-toolbar。
  */
 import { readFileSync } from 'node:fs';
+import { shellSources } from './e2-source';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, installDomStubs, renderWithServices, screen, waitFor } from '../ui/test-utils';
 import { createLayerStack, LAYER_PRIORITY } from '../ui/services/layer-stack';
@@ -24,7 +25,7 @@ import { EDITOR_INITIAL, getEditor, resetEditor, setEditor, subscribeEditor } fr
 
 installDomStubs();
 
-const APP_JS = readFileSync('apps/dream-shell/src/shell/app.js', 'utf8');
+const APP_JS = shellSources();
 const INDEX_HTML = readFileSync('apps/dream-shell/index.html', 'utf8');
 const SHELL_CSS = readFileSync('apps/dream-shell/src/shell/shell.css', 'utf8');
 
