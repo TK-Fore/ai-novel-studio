@@ -92,6 +92,8 @@ import { createDrawerCommands } from './commands/continuation-drawer.ts';
 import { createGhostCommands } from './commands/ghost.ts';
 import { createDreamCommands } from './commands/dream.ts';
 import { createChaptersCommands } from './commands/chapters.ts';
+import { createShelfCommands } from './commands/shelf.ts';
+import { createSystemCommands } from './commands/system.ts';
 import { createCtx } from './core/ctx.ts';
 
 (function () {
@@ -139,22 +141,13 @@ import { createCtx } from './core/ctx.ts';
   var docCore = createDocCore({ state: state, undoStack: undoStack });
   var ctx = createCtx({ doc: docCore, env: { isMobile: isMobile, now: Date.now } });
 
-  /* ================= 多书 / 书架状态 =================
-   * state.docs / state.activeId / state.trash 仍是「当前书」的镜像，
-   * 编辑器既有 2600 行逻辑零改动；books[] 为内存缓存，异步镜像到 store（桌面 SQLite / 浏览器 localStorage）。 */
-  var worksStore = createWorkspaceStore();
-  var books = [];                 // 每项：{id,name,pinned,updatedAt,chapterCount,charCount,docs,activeDocId,trash}
-  var currentBookId = '';
-  var viewLayer = 'editor';       // 'editor' | 'shelf'
-  var shelfView = 'grid', shelfSort = 'updated';
-  var shelfBootstrapped = false;  // 启动引导是否完成（未完成前 persistNow 只写编辑器，不回写书）
-  var shelfSaveTimer = null;
+  // 多书 / 书架状态 Phase 4 已拆到 commands/shelf.ts（books / currentBookId / viewLayer / shelfView / shelfSort / shelfBootstrapped…）。
 
   /* ---- 文风卡仓（E3）----
    * 本地实现（localStorage + 内存兜底）；键名与读写都在 data/style-card-store.ts，
    * app.js 不写裸串。样本=当前书里「你自己写的段」（带 AI 标的段由 buildStyleCard 自己排除）。 */
   var styleRepo = createLocalStyleCardRepo({
-    getBookId: function () { return currentBookId || 'local'; },
+    getBookId: function () { return (ctx.commands.shelf ? ctx.commands.shelf.getCurrentBookId() : '') || 'local'; },
     getSamples: function () {
       var out = [];
       (state.docs || []).forEach(function (d) {
@@ -229,14 +222,14 @@ import { createCtx } from './core/ctx.ts';
       // 浏览器下为 no-op，行为完全不变。
       saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
       // 多书：把当前编辑器内容回写进内存里的当前书，并异步落盘到 store。
-      if (shelfBootstrapped) {
-        var cb = curBook();
+      if (ctx.commands.shelf && ctx.commands.shelf.isBootstrapped()) {
+        var cb = ctx.commands.shelf.curBook();
         if (cb) {
           cb.docs = state.docs;
           cb.trash = state.trash;
           cb.activeDocId = state.activeId;
           cb.updatedAt = Date.now();
-          queueShelfSave();
+          ctx.commands.shelf.queueShelfSave();
         }
       }
     } catch (e) {
@@ -307,10 +300,10 @@ import { createCtx } from './core/ctx.ts';
   };
   var late = {
     get dreamLayer() { return dreamLayer; },
-    get exportDlg() { return exportDlg; },
-    get settingsDlg() { return settingsDlg; },
-    get trashDlg() { return trashDlg; },
-    get logDlg() { return logDlg; },
+    get exportDlg() { return ctx.commands.system ? ctx.commands.system.exportDlg : undefined; },
+    get settingsDlg() { return ctx.commands.system ? ctx.commands.system.settingsDlg : undefined; },
+    get trashDlg() { return ctx.commands.system ? ctx.commands.system.trashDlg : undefined; },
+    get logDlg() { return ctx.commands.system ? ctx.commands.system.logDlg : undefined; },
     get sheetDlg() { return ctx.commands.chapters ? ctx.commands.chapters.sheetDlg : undefined; },
   };
   var commandsDeps = {
@@ -320,7 +313,7 @@ import { createCtx } from './core/ctx.ts';
     now: Date.now,
     textLen: textLen,
     uid: uid,
-    currentBookId: function () { return currentBookId; },
+    currentBookId: function () { return ctx.commands.shelf ? ctx.commands.shelf.getCurrentBookId() : ''; },
     docTitle: docTitle,
     prose: prose,
     exportOpts: function () { return state.exportOpts; },
@@ -339,11 +332,14 @@ import { createCtx } from './core/ctx.ts';
     bindTap: bindTap,
     state: state,
     sideScrim: sideScrim,
-    syncTrashStore: syncTrashStore,
-    restoreTrash: restoreTrash,
-    syncBodyScrollLock: syncBodyScrollLock,
+    syncTrashStore: function () { return ctx.commands.system.syncTrashStore(); },
+    restoreTrash: function (id) { return ctx.commands.system.restoreTrash(id); },
+    syncBodyScrollLock: function () { return ctx.commands.system.syncBodyScrollLock(); },
     pushLayer: pushLayer,
     closeLayer: closeLayer,
+    idSeq: idSeq,
+    workbench: workbench,
+    dreamLayer: dreamLayer,
     showSheet: function (opts) { return ctx.commands.chapters.showSheet(opts); },
     host: host,
     late: late,
@@ -357,6 +353,8 @@ import { createCtx } from './core/ctx.ts';
   ctx.commands.ghost = ghostCommands;
   ctx.commands.dream = dreamCommands;
   ctx.commands.chapters = createChaptersCommands(ctx, commandsDeps);
+  ctx.commands.shelf = createShelfCommands(ctx, commandsDeps);
+  ctx.commands.system = createSystemCommands(ctx, commandsDeps);
 
   var updateGhostPill = function () { return ctx.commands.ghost.updateGhostPill(); };
   var removeGhost = function () { return ctx.commands.ghost.removeGhost(); };
@@ -412,6 +410,36 @@ import { createCtx } from './core/ctx.ts';
   var switchDoc = function (id) { return ctx.commands.chapters.switchDoc(id); };
   var deleteDoc = function (id) { return ctx.commands.chapters.deleteDoc(id); };
 
+  // Phase 4：书架 + 系统接线在 commands/shelf.ts、commands/system.ts；这组委托供 app.js 旧调用点与各岛 actions 使用。
+  var openExport = function () { return ctx.commands.system.openExport(); };
+  var closeExport = function (fromPop) { return ctx.commands.system.closeExport(fromPop); };
+  var openTrash = function () { return ctx.commands.system.openTrash(); };
+  var closeTrash = function (fromPop) { return ctx.commands.system.closeTrash(fromPop); };
+  var syncTrashStore = function () { return ctx.commands.system.syncTrashStore(); };
+  var syncLogStore = function () { return ctx.commands.system.syncLogStore(); };
+  var openLog = function () { return ctx.commands.system.openLog(); };
+  var closeLog = function (fromPop) { return ctx.commands.system.closeLog(fromPop); };
+  var clearLogByUser = function () { return ctx.commands.system.clearLogByUser(); };
+  var copyLogToClipboard = function () { return ctx.commands.system.copyLogToClipboard(); };
+  var confirmPurgeTrash = function (entry) { return ctx.commands.system.confirmPurgeTrash(entry); };
+  var purgeTrash = function (id) { return ctx.commands.system.purgeTrash(id); };
+  var emptyTrash = function () { return ctx.commands.system.emptyTrash(); };
+  var askEmptyTrash = function () { return ctx.commands.system.askEmptyTrash(); };
+  var restoreTrash = function (id) { return ctx.commands.system.restoreTrash(id); };
+  var commitInputAlert = function (value) { return ctx.commands.system.commitInputAlert(value); };
+  var commitConfirmAlert = function () { return ctx.commands.system.commitConfirmAlert(); };
+  var openShelfTrashDlg = function () { return ctx.commands.system.openShelfTrashDlg(); };
+  var openSettings = function () { return ctx.commands.system.openSettings(); };
+  var applyUpdate = function () { return ctx.commands.system.applyUpdate(); };
+  var restoreBook = function (id) { return ctx.commands.shelf.restoreBook(id); };
+  var purgeShelfTrash = function (id) { return ctx.commands.shelf.purgeShelfTrash(id); };
+  var emptyShelfTrash = function () { return ctx.commands.shelf.emptyShelfTrash(); };
+  var askNewBook = function () { return ctx.commands.shelf.askNewBook(); };
+  var openBook = function (id) { return ctx.commands.shelf.openBook(id); };
+  var openCardMenu = function (id) { return ctx.commands.shelf.openCardMenu(id); };
+  var closeCardMenu = function () { return ctx.commands.shelf.closeCardMenu(); };
+  var doBookOp = function (op, id) { return ctx.commands.shelf.doBookOp(op, id); };
+
   /* 章节文件树 + 手机壳层（openSide/closeSide/showSheet/hideSheet/pickSheetItem/openDocActions/renderDocList/switchDoc/deleteDoc）Phase 3 已拆到 commands/chapters.ts。 */
 
   $('#btnNewDoc').addEventListener('click', function () {
@@ -450,8 +478,7 @@ import { createCtx } from './core/ctx.ts';
         dreamCommands.setView(view);
       },
       setOriginCollapsed: function (collapsed) {
-        applyOriginCollapsed(collapsed);
-        try { localStorage.setItem(LS_ORIGIN, collapsed ? '1' : '0'); } catch (e) {}
+        ctx.commands.system.setOriginCollapsed(collapsed);
       },
       merge: function () { mergeDream(); },
       discard: function () { discardDream(); },
@@ -460,178 +487,22 @@ import { createCtx } from './core/ctx.ts';
   mountChrome(document.getElementById('reactChrome'), {
     actions: {
       toggleSide: function () {
-        applySideCollapsed(!sideCollapsed);
-        try { localStorage.setItem(LS_SIDE, sideCollapsed ? '1' : '0'); } catch (e) {}
+        ctx.commands.system.toggleSide();
       },
       setShelfView: function (view) {
-        shelfView = view;
-        setChrome({ shelfView: shelfView });
-        renderShelf();
+        ctx.commands.shelf.setShelfView(view);
       },
     },
   });
 
   /* 梦境（= 抉择模式）状态机 Phase 2 已拆到 commands/dream.ts（生成/装卸/渲染/合并/暂存稿）。 */
 
-  /* ================= 导出（F3 已搬进 ui/features/export/，这里只留接线） =================
-   * 弹层壳交 kit/HostedDialog（React，单 root 挂 #reactExport）：
-   *  - exportHost = createReactDialogHost(layerStack) 管开合状态（host.store）；
-   *    exportDlg 是 handle —— openExport/closeExport 调它，Esc/返回键经 layerStack.closeTop()
-   *    落到 handle.closeFromLayer()；滚动锁与 updateGhostPill 走 onOpenChange 通知。
-   *  - 对话框（#12）由 F5 的 alertsHost 管（见下方「对话框」段）；三个 host 各管各的 handle，共用同一个 layerStack。
-   *  - 预览/文案/复制/下载都在 export-store.ts / export-actions.ts / ExportIsland.tsx；
-   *    app.js 只留「开之前把编辑器 DOM 收进 doc.paras，再把源快照推给岛」这一段。 */
-  /**
-   * 弹窗 / 梦境层的滚动锁统一收口：任一浮层可见就锁 body 滚动，全部不可见才解锁。
-   * 以前每个 open/close 各写一份「其他弹窗都隐藏了吗」的条件，新增 logModal 时就漏了两处；
-   * 以后再加浮层，只改这里的列表 + 它自己的 hidden 切换即可。
-   * 导出（F3）/ 回收站+错误日志（F4）：DOM 节点没了，真源换成各自 DialogHost 的 isOpen()。
-   * 对话框（F5，#12）：不进 layerStack，也不在此列表 —— Base UI AlertDialog（modal）打开时
-   * 由原语自己的 useScrollLock 锁滚动（行为与旧 .dlg 不同，已在 component-inventory #12 注明）。
-   */
-  function syncBodyScrollLock() {
-    var locked = (dreamLayer && !dreamLayer.hidden) || settingsDlg.isOpen() || exportDlg.isOpen() || trashDlg.isOpen() || logDlg.isOpen();
-    document.body.style.overflow = locked ? 'hidden' : '';
-  }
+  /* 导出 / 回收站 / 错误日志 / 对话框（F3–F5）Phase 4 已拆到 commands/system.ts。 */
 
-  /* F12：设置弹层也走 DialogHost（layer:'settings'，prio 60）——旧 #settingsModal 节点与 hand-written pushLayer/closeLayer 已删 */
-  var settingsHost = createReactDialogHost(layerStack);
-  var settingsDlg = settingsHost.register({
-    id: 'settings',
-    layer: 'settings',
-    onOpenChange: function (open, reason) {
-      void reason;
-      syncBodyScrollLock();
-      if (!open) updateGhostPill();
-    },
-  });
+  mountExport(document.getElementById('reactExport'), { host: ctx.commands.system.exportHost });
 
-  var exportHost = createReactDialogHost(layerStack);
-  var exportDlg = exportHost.register({
-    id: 'export',
-    layer: 'export',
-    // 开/关通知：reason='layer' = 用户按 Esc / 返回键关的（E3 记账与埋点靠这个区分）
-    onOpenChange: function (open, reason) {
-      void reason;
-      syncBodyScrollLock();
-      if (!open) updateGhostPill();
-    },
-  });
-
-  function openExport() {
-    if (exportDlg.isOpen()) return;
-    syncActiveFromDom();
-    var doc = activeDoc();
-    if (doc) {
-      // 源快照：标题 + skipEmpty 过滤**之前**的段落（空段归一为 ''，与旧 allParas 逐字一致）。
-      setExportSource({
-        title: doc.title || '',
-        paras: doc.paras.map(function (p) { return p.text.trim() === '' ? '' : p.text; }),
-      });
-    }
-    if (!exportDlg.open()) return;
-    updateGhostPill();
-  }
-  /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关 DOM，不再回摘。 */
-  function closeExport(fromPop) {
-    if (fromPop) { exportDlg.closeFromLayer(); return; }
-    exportDlg.close();
-  }
-  $('#btnExport').addEventListener('click', openExport);
-  $('#btnExportM').addEventListener('click', openExport);
-  // F9：#sbExport 归 ShelfIsland（TipButton onClick → actions.openExport），旧的 DOM 捕获/监听已删。
-
-  mountExport(document.getElementById('reactExport'), { host: exportHost });
-
-  /* ================= 回收站（F4 已搬进 ui/features/trash/，这里只留接线） =================
-   * 弹层壳交 kit/HostedDialog（React 岛挂 #reactTrash）：
-   *  - trashHost = createReactDialogHost(layerStack) 管开合（host.store）；trashDlg 是 handle（layer:'trash'）。
-   *    旧 openTrash/closeTrash 的 pushLayer/closeLayer 全删 —— 推栈/摘栈由 host 做，Esc 经 layerStack.closeTop()。
-   *  - 列表 / 空态 / 按钮全由 TrashIsland 渲染；app.js 只推快照 syncTrashStore() + 注入 3 个 actions。
-   *  - 业务仍在 app.js（state.docs / state.trash / undoStack / showSheet 都在这边）：
-   *    restoreTrash / confirmPurgeTrash / purgeTrash / emptyTrash / askEmptyTrash。 */
-  var trashCountEl = $('#trashCount');
-  var trashHost = createReactDialogHost(layerStack);
-  var trashDlg = trashHost.register({
-    id: 'trash',
-    layer: 'trash',
-    onOpenChange: function (open, reason) {
-      void reason;
-      syncBodyScrollLock();
-      if (!open) updateGhostPill();
-    },
-  });
-
-  /** 快照推给岛 + 侧栏计数（#trashCount 在侧栏，不在弹层里）。旧 renderTrashUi 的剩余职责。 */
-  function syncTrashStore() {
-    var list = state.trash || [];
-    var n = list.length;
-    if (trashCountEl) {
-      trashCountEl.textContent = String(n);
-      trashCountEl.classList.toggle('is-zero', n === 0);
-    }
-    setTrash(list);
-  }
-
-  function openTrash() {
-    if (trashDlg.isOpen()) return;
-    syncTrashStore();
-    if (!trashDlg.open()) return;
-    updateGhostPill();
-  }
-  /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关，不再回摘。 */
-  function closeTrash(fromPop) {
-    if (fromPop) { trashDlg.closeFromLayer(); return; }
-    trashDlg.close();
-  }
-  function confirmPurgeTrash(entry) {
-    showSheet({
-      title: '彻底删除「' + (entry.title || '无题') + '」？',
-      items: [
-        { label: '取消', onPick: function () {} },
-        { label: '彻底删除', sub: '删除后无法恢复', danger: true, onPick: function () { purgeTrash(entry.id); } }
-      ]
-    });
-  }
-  function purgeTrash(id) {
-    state.trash = purgeTrashEntry(state.trash, id);
-    syncTrashStore();
-    toast('已彻底删除');
-  }
-  function emptyTrash() {
-    state.trash = clearTrash();
-    syncTrashStore();
-    toast('回收站已清空');
-  }
-  /** 底部「清空回收站」：带确认 sheet（reducer 里 chapter 侧，别与书架侧的 emptyShelfTrash 混）。 */
-  function askEmptyTrash() {
-    var n = (state.trash || []).length;
-    if (!n) return;
-    showSheet({
-      title: '清空回收站？',
-      items: [
-        { label: '取消', onPick: function () {} },
-        { label: '彻底删除 ' + n + ' 章', sub: '删除后无法恢复', danger: true, onPick: function () { emptyTrash(); } }
-      ]
-    });
-  }
-  function restoreTrash(id) {
-    syncActiveFromDom(); // 先把当前章节里未落盘的编辑收回 state，避免切章丢失
-    var res = restoreTrashEntry(state.docs, state.trash, id, idSeq);
-    if (!res.entry) return;
-    if (ctx.commands.dream.isOpen()) closeDream();
-    state.trash = res.trash;
-    ctx.doc.replaceDocs(res.docs, res.entry.id);
-    undoStack.clear();
-    renderDocList();
-    renderEditor();
-    syncTrashStore();
-    if (trashDlg.isOpen()) closeTrash();
-    toast('已恢复「' + (res.entry.title || '无题') + '」');
-  }
-  if ($('#btnTrash')) $('#btnTrash').addEventListener('click', function () { closeSide(); openTrash(); });
   mountTrash(document.getElementById('reactTrash'), {
-    host: trashHost,
+    host: ctx.commands.system.trashHost,
     actions: {
       restore: function (id) { restoreTrash(id); },
       purge: function (entry) { confirmPurgeTrash(entry); },
@@ -639,81 +510,11 @@ import { createCtx } from './core/ctx.ts';
     },
   });
 
-  /* ================= 错误日志（F4 已搬进 ui/features/log/，这里只留接线） =================
-   * 捕获点（model.fetch / model.generate / persist.local / desktop.bootstrap / window）把错误写进
-   * error-log.ts 的内存 + localStorage；这里只负责推快照 + 注入「复制全部 / 清空」两个 actions。
-   * 渲染一律 React 文本节点（旧实现 createElement + textContent）—— 错误文案来自外部接口，不能当 HTML 解析。 */
-  var logHost = createReactDialogHost(layerStack);
-  var logDlg = logHost.register({
-    id: 'log',
-    layer: 'log',
-    onOpenChange: function (open, reason) {
-      void reason;
-      syncBodyScrollLock();
-      if (!open) updateGhostPill();
-    },
-  });
-
-  /** 快照推给岛（设置面板的 #logCount 也订阅同一份快照）。旧 renderLogUi 的剩余职责。 */
-  function syncLogStore() {
-    setLog(getErrorLog());
-  }
-
-  function openLog() {
-    if (logDlg.isOpen()) return;
-    syncLogStore();
-    if (!logDlg.open()) return;
-    updateGhostPill();
-  }
-  /** fromPop=true 表示「外部（layerStack.closeTop）已经摘了栈」——只关，不再回摘。 */
-  function closeLog(fromPop) {
-    if (fromPop) { logDlg.closeFromLayer(); return; }
-    logDlg.close();
-  }
-  function clearLogByUser() {
-    if (getErrorLog().length === 0) return;
-    showSheet({
-      title: '清空错误日志？',
-      items: [
-        { label: '取消', onPick: function () {} },
-        { label: '清空日志', sub: '清空后无法恢复', danger: true, onPick: function () {
-            clearErrorLog();
-            syncLogStore();
-            toast('错误日志已清空');
-          } }
-      ]
-    });
-  }
-  function copyLogToClipboard() {
-    // 三路 toast 文案在 features/log/log-actions.ts（逐字照旧）；这里只取文本。
-    copyLogText(getErrorLogText());
-  }
   mountLog(document.getElementById('reactLog'), {
-    host: logHost,
+    host: ctx.commands.system.logHost,
     actions: { copy: copyLogToClipboard, clear: clearLogByUser },
   });
 
-  /* ================= 对话框（F5 已搬进 ui/features/alerts/，#12 AlertDialog ×4） =================
-   * 四个对话框（输入 / 确认 / 书架回收站 / 软件更新）共用一个 alertsHost = createReactDialogHost(layerStack)：
-   *  - **都不给 layer**（裁定 D：Esc 语义照旧 —— input 可 Esc 取消；confirm / 书架回收站 / 软件更新 Esc 不关），
-   *    不进 layerStack（层里没有它们，document 的 Esc → closeTop() 落不到它们）；
-   *  - 无 backdrop 关（AlertDialog 原语语义；旧书架回收站 / 软件更新点 backdrop 关的能力随迁移取消）；
-   *  - 业务回调（inputAlertCb / confirmAlertCb）、updater、worksStore、toast 全留在 app.js —— 经 actions 注入；
-   *  - 岛（AlertsIsland）只负责渲染快照 + 把「点了什么」交回 actions。 */
-  var alertsHost = createReactDialogHost(layerStack);
-  var inputAlert = alertsHost.register({
-    id: 'input',
-    onOpenChange: function (open) { if (!open) inputAlertCb = null; },
-  });
-  var confirmAlert = alertsHost.register({
-    id: 'confirm',
-    onOpenChange: function (open) { if (!open) confirmAlertCb = null; },
-  });
-  var shelfTrashAlert = alertsHost.register({ id: 'shelfTrash' });
-  var updateAlert = alertsHost.register({ id: 'update' });
-  /* ================= ▾ 更多续写选项（F6：XMoreIsland，Base UI Menu + MenuHost） =================
-   * xmoreHost/xmoreMenu 在上方续写区建（与 ghostPill 同域）；这里只挂岛并注入业务：
-   * 旧 xMore click 的 data-xmore 分发原样搬进 actions.pick（锚点校验 → cont2/3 / style）。 */
   mountXMore(document.getElementById('reactXMore'), {
     host: ctx.commands.ghost.xmoreHost,
     actions: {
@@ -734,7 +535,7 @@ import { createCtx } from './core/ctx.ts';
   });
 
   mountAlerts(document.getElementById('reactAlerts'), {
-    host: alertsHost,
+    host: ctx.commands.system.alertsHost,
     actions: {
       inputOk: function (value) { commitInputAlert(value); },
       confirmOk: function () { commitConfirmAlert(); },
@@ -813,17 +614,11 @@ import { createCtx } from './core/ctx.ts';
   /* F12：设置弹层（#settingsModal 壳 + 面板）迁 SettingsModal.tsx（HostedDialog id:'settings' layer:'settings'）；
    * 开合真源 = settingsDlg；Esc 经 layerStack.closeTop()（M4：settings 60）；mountSettings 只管主题按钮/字号/状态条。 */
   mountSettingsDialog(document.getElementById('reactSettingsModal'), {
-    host: settingsHost,
+    host: ctx.commands.system.settingsHost,
     actions: { openLog: function () { openLog(); } },
   });
 
-  function openSettings() {
-    if (settingsDlg.isOpen()) return;
-    syncLogStore();
-    if (!settingsDlg.open()) return;
-    updateGhostPill();
-  }
-  $('#settingsBtn').addEventListener('click', openSettings);
+  // openSettings / #settingsBtn 监听 Phase 4 已搬进 commands/system.ts（委托见上方 var 组）。
 
   /* ================= 全局键盘 ================= */
   document.addEventListener('keydown', function (e) {
@@ -832,6 +627,8 @@ import { createCtx } from './core/ctx.ts';
     var savedSel = host.getSavedSel();
     var selDlg = editorCommands.selDlg;
     var ghost = ctx.commands.ghost.getGhost();
+    var exportDlg = ctx.commands.system.exportDlg;
+    var settingsDlg = ctx.commands.system.settingsDlg;
 
     if (e.key === 'Escape') {
       // Esc 唯一权威：layerStack.closeTop()（按 prio 关最高层，不是 LIFO —— 见 services/layer-stack.ts 表）
@@ -856,7 +653,7 @@ import { createCtx } from './core/ctx.ts';
       return;
     }
     if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (ctx.commands.dream.isOpen()) closeDream(); else openDream(); return; }
-    if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); if (!exportDlg.isOpen()) openExport(); else closeExport(); return; }
+    if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); ctx.commands.system.toggleExport(); return; }
     if (mod && e.key === 'Enter') {
       if (ctx.commands.dream.isOpen()) { e.preventDefault(); mergeDream(); return; }
       if (exportDlg.isOpen() || settingsDlg.isOpen()) return;
@@ -956,593 +753,38 @@ import { createCtx } from './core/ctx.ts';
     applyFs();
   });
 
-  /* ================= 梦境原文栏收起（大屏：原文在左，可收起，让暂存稿居中占满） =================
-   * F8：#dreamGrid.origin-collapsed / #originToggle / #originReopen 归梦境岛（快照 originCollapsed 驱动，
-   * #10 两个按钮的 tooltip 走 kit/TipButton，原生 title 已删）；这里只留真源 + 持久化。 */
-  var LS_ORIGIN = STORAGE_KEYS.originCollapsed;
-  var originCollapsed = false;
-  try { originCollapsed = localStorage.getItem(LS_ORIGIN) === '1'; } catch (e) {}
-  function applyOriginCollapsed(v) {
-    originCollapsed = !!v;
-    setDream({ originCollapsed: originCollapsed });
-  }
-  applyOriginCollapsed(originCollapsed);
-
-  /* ================= 桌面侧栏收起（≥1024） =================
-   * F8：#sideToggle 归 ChromeIsland（portal 回 #slotSideToggle，tooltip 走 kit/TipButton）；
-   * 真源仍是 sideCollapsed + workbench.side-collapsed + localStorage。 */
-  var LS_SIDE = STORAGE_KEYS.sidebarCollapsed;
-  var sideCollapsed = false;
-  try { sideCollapsed = localStorage.getItem(LS_SIDE) === '1'; } catch (e) {}
-  function applySideCollapsed(v) {
-    sideCollapsed = !!v;
-    workbench.classList.toggle('side-collapsed', sideCollapsed);
-    setChrome({ sideCollapsed: sideCollapsed });
-  }
-  applySideCollapsed(sideCollapsed);
+  /* 原文栏 / 侧栏收起（LS_ORIGIN / LS_SIDE）Phase 4 已搬进 commands/system.ts；启动时应用两份折叠态。 */
+  ctx.commands.system.initCollapsed();
 
 
-  /* ================= 书架层（多书管理，接入 worksStore） =================
-   * 这一层复用编辑器既有函数（renderDocList/renderEditor/toast 等），
-   * state.docs/activeId/trash 始终是「当前书」镜像，committed 到 store 的是同一份内容。 */
-  var shelfLayer = $('#shelfLayer'), shelfSortSel = $('#shelfSort');
-  // F9：书架卡片/列表/空态、#cardMenu、#pickerMenu 与顶栏/两条状态条上的动态节点全归 ShelfIsland
-  // （挂 #reactShelf，portal 回 .rd-slot）；这里只留静态节点 #shelfLayer / #shelfSort / #btnBookPick。
-  // F8：#shelfViewSeg 归 ChromeIsland（#slotShelfViewSeg），切换走 actions.setShelfView（改 shelfView + renderShelf）。
-  var btnBookPick = $('#btnBookPick');
 
-  /* F9 菜单层（#cardMenu / #pickerMenu → Base UI Menu + MenuHost 守卫层，不占浏览器历史）：
-   * 开合真源 = shelfHost.store；Esc 走 layerStack.closeTop()（escClosable=false，prio 105 / 104）；
-   * 点外 / 点条目由原语关（reason='api'）。 */
-  var shelfHost = createReactMenuHost(layerStack);
-  var shelfCardMenu = shelfHost.register({
-    id: 'cardMenu',
-    layer: 'cardMenu',
-    onOpenChange: function (open) {
-      if (!open) setShelf({ cardMenuBookId: null, cardMenuPinned: false });
-    },
-  });
-  var shelfPicker = shelfHost.register({
-    id: 'picker',
-    layer: 'picker',
-    onOpenChange: function (open, from) {
-      if (btnBookPick) btnBookPick.setAttribute('aria-expanded', open ? 'true' : 'false');
-      if (!open && from === 'layer' && btnBookPick) { try { btnBookPick.focus(); } catch (e) {} }
-    },
-  });
-  function closeShelfMenus() {
-    if (shelfCardMenu.isOpen()) shelfCardMenu.close();
-    if (shelfPicker.isOpen()) shelfPicker.close();
-  }
-  /* F9：书架岛（挂 #reactShelf，flushSync → 返回时 .book/.list-row/#cardMenu 已可交互）；点击经 actions 回注。
-   * 业务（books / currentBookId / shelfTrash / doBookOp / openBook …）仍在下方 app.js，函数声明提升可直呼。 */
+  /* ================= 书架岛接线（F9；业务在 commands/shelf.ts） =================
+   * 菜单层（#cardMenu / #pickerMenu → Base UI Menu + MenuHost 守卫层，不占历史）与 mountShelf 挂载在这里；
+   * books / currentBookId / shelfTrash / doBookOp / openBook … 已搬进 commands/shelf.ts（经 ctx.commands.shelf 调）。 */
   mountShelf(document.getElementById('reactShelf'), {
-    host: shelfHost,
+    host: ctx.commands.shelf.shelfHost,
     actions: {
-      toggleShelf: function () { if (viewLayer === 'shelf') showEditorLayer(); else showShelfLayer(); },
+      toggleShelf: function () { ctx.commands.shelf.toggleShelf(); },
       openBook: function (id) { openBook(id); },
       newBook: function () { askNewBook(); },
       openShelfTrash: function () { openShelfTrashDlg(); },
-      checkUpdate: function () { checkUpdate(); },
+      checkUpdate: function () { ctx.commands.system.checkUpdate(); },
       openExport: function () { openExport(); },
       cardMenuOpen: function (id) { openCardMenu(id); },
       cardMenuClose: function () { closeCardMenu(); },
       cardMenuPick: function (op, id) { closeCardMenu(); doBookOp(op, id); },
       bookOp: function (op, id) { doBookOp(op, id); },
-      pickBook: function (id) { if (shelfPicker.isOpen()) shelfPicker.close(); openBook(id); },
-      pickerMore: function () { if (shelfPicker.isOpen()) shelfPicker.close(); showShelfLayer(); },
+      pickBook: function (id) { ctx.commands.shelf.pickBook(id); },
+      pickerMore: function () { ctx.commands.shelf.pickerMore(); },
     },
-    // F11：#btnBookPick 搬进 ShelfIsland（TipButton）—— 点击开合仍走 app.js 旧逻辑（pickerDown 去重）
-    pickerMark: function () { pickerDown = shelfPicker.isOpen(); },
-    pickerToggle: function () {
-      if (pickerDown) { pickerDown = false; if (shelfPicker.isOpen()) shelfPicker.close(); return; }
-      if (shelfPicker.isOpen()) { shelfPicker.close(); return; }
-      renderShelf();
-      shelfPicker.open();
-    },
+    // F11：#btnBookPick 搬进 ShelfIsland（TipButton）—— 点击开合仍走旧逻辑（pickerDown 去重）
+    pickerMark: function () { ctx.commands.shelf.pickerMark(); },
+    pickerToggle: function () { ctx.commands.shelf.pickerToggle(); },
   });
-  function curBook() {
-    for (var i = 0; i < books.length; i++) if (books[i].id === currentBookId) return books[i];
-    return null;
-  }
-  function bookById(id) {
-    for (var i = 0; i < books.length; i++) if (books[i].id === id) return books[i];
-    return null;
-  }
-  function bookWords(b) {
-    // 元数据里有权威字数（桌面端只预载当前书正文，其余书靠 store 的 charCount）时优先用它；
-    // 当前书编辑后 b.docs 是实时镜像，重新计算保证即时反映。
-    if (b.id === currentBookId && b.docs && b.docs.length) {
-      var n = 0;
-      b.docs.forEach(function (d) {
-        (d.paras || []).forEach(function (p) { n += Array.from(String(p.text || '').replace(/\s/g, '')).length; });
-      });
-      return n;
-    }
-    if (typeof b.charCount === 'number') return b.charCount;
-    var m = 0;
-    (b.docs || []).forEach(function (d) {
-      (d.paras || []).forEach(function (p) { m += Array.from(String(p.text || '').replace(/\s/g, '')).length; });
-    });
-    return m;
-  }
-  function activeChapterOf(b) {
-    for (var i = 0; i < (b.docs || []).length; i++) if (b.docs[i].id === b.activeDocId) return b.docs[i];
-    return b.docs && b.docs[0];
-  }
-  function sortedBooks() {
-    var arr = books.slice();
-    if (shelfSort === 'name') arr.sort(function (a, b) { return String(a.name).localeCompare(String(b.name), 'zh'); });
-    else if (shelfSort === 'words') arr.sort(function (a, b) { return bookWords(b) - bookWords(a); });
-    else arr.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
-    return arr.sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0); });
-  }
-  function relTime(ts) {
-    var d = Math.floor((Date.now() - (ts || 0)) / 86400000);
-    if (d <= 0) return '今天';
-    if (d === 1) return '昨天';
-    if (d < 7) return d + ' 天前';
-    if (d < 30) return Math.floor(d / 7) + ' 周前';
-    var dt = new Date(ts);
-    return (dt.getMonth() + 1) + ' 月 ' + dt.getDate() + ' 日';
-  }
-  // 书封配色（coverStyle / COVERS / hashStr）F5 起搬到 ui/features/shelf/cover.ts（alerts 岛的书架回收站也要用）。
-  function initialOf(name) {
-    var s = String(name || '').trim();
-    return s ? Array.from(s)[0] : '书';
-  }
-  function newBookId() { return 'b-' + Date.now().toString(36) + Math.floor(Math.random() * 1000).toString(36); }
-
-  /* ---- store 同步（异步；内存 books 同步操作，失败不打断写作） ---- */
-  function snapshotOfBook(b) {
-    return { docs: b.docs, activeId: b.activeDocId, exportOpts: state.exportOpts, trash: b.trash || [] };
-  }
-  function queueShelfSave() {
-    if (shelfSaveTimer) { clearTimeout(shelfSaveTimer); shelfSaveTimer = null; }
-    shelfSaveTimer = setTimeout(function () {
-      shelfSaveTimer = null;
-      var b = curBook();
-      if (!b || !shelfBootstrapped) return;
-      worksStore.saveWorkspace(snapshotOfBook(b)).catch(function (e) {
-        recordError('shelf.save', e);
-      });
-    }, 350);
-  }
-  function flushCurrentBookSync() {
-    if (shelfSaveTimer) { clearTimeout(shelfSaveTimer); shelfSaveTimer = null; }
-    var b = curBook();
-    if (!b) return Promise.resolve();
-    if (activeDoc()) syncActiveFromDom();
-    b.docs = state.docs; b.trash = state.trash; b.activeDocId = state.activeId;
-    b.chapterCount = b.docs.length;
-    b.charCount = bookWords(b);
-    b.updatedAt = Date.now();
-    if (!shelfBootstrapped) return Promise.resolve();
-    return worksStore.saveWorkspace(snapshotOfBook(b)).catch(function (e) { recordError('shelf.flush', e); });
-  }
-
-  /* ---- 书架渲染（F9：只算视图模型推快照，DOM 由 ShelfIsland 渲染） ---- */
-  function renderShelfStatus() {
-    var chapters = 0, chars = 0;
-    books.forEach(function (b) {
-      chapters += (b.id === currentBookId && b.docs && b.docs.length) ? b.docs.length : (typeof b.chapterCount === 'number' ? b.chapterCount : (b.docs || []).length);
-      chars += bookWords(b);
-    });
-    var n = trashCount();
-    setShelf({
-      statsText: books.length + ' 本 · ' + chapters + ' 章 · ' + chars.toLocaleString() + ' 字',
-      trashCount: n,
-      trashMeta: '回收站 ' + n + ' 本',
-    });
-  }
-  function trashCount() { return worksStore ? shelfTrash.length : 0; }
-  var shelfTrash = []; // {id,name,deletedAt,chapterCount}
-
-  /** 某本书在书架卡片/列表/picker 里的共用文案（旧 renderShelf / renderPicker 内联公式逐字搬出）。 */
-  function cardOf(b) {
-    var ch = activeChapterOf(b);
-    var words = bookWords(b).toLocaleString();
-    var time = relTime(b.updatedAt);
-    return {
-      id: b.id,
-      name: b.name,
-      pinned: !!b.pinned,
-      initial: initialOf(b.name),
-      chLabel: ch ? ch.title : ((b.chapterCount || 0) > 0 ? (b.chapterCount + ' 章') : '还没有章节'),
-      wordsText: words + ' 字',
-      timeText: time,
-      listSub: (ch ? ch.title : '还没有章节') + ' · ' + words + ' 字 · ' + time + (b.pinned ? ' · 已置顶' : ''),
-      pickerMeta: (b.pinned ? '★ ' : '') + (ch ? ch.title : '还没有章节') + ' · ' + time,
-    };
-  }
-
-  function renderShelf() {
-    var arr = sortedBooks();
-    renderShelfStatus();
-    if (shelfSortSel) shelfSortSel.value = shelfSort;
-    var cards = [], picker = [];
-    arr.forEach(function (b) {
-      var c = cardOf(b);
-      cards.push({
-        id: c.id, name: c.name, pinned: c.pinned, initial: c.initial,
-        chLabel: c.chLabel, wordsText: c.wordsText, timeText: c.timeText, listSub: c.listSub,
-      });
-      picker.push({ id: b.id, name: b.name, isCur: b.id === currentBookId, meta: c.pickerMeta });
-    });
-    setShelf({
-      cards: cards,
-      picker: picker,
-      empty: arr.length === 0,
-      curName: curBook() ? curBook().name : '还没有作品',
-      curBookId: currentBookId,
-      countText: '共 ' + arr.length + ' 本',
-      shelfView: shelfView === 'list' ? 'list' : 'grid',
-    });
-  }
-
-  function renderBookLabel() {
-    setShelf({ curName: curBook() ? curBook().name : '还没有作品' });
-  }
-
-  /* ---- 层切换（token 防定时器竞态） ---- */
-  var layerToken = 0;
-  function showShelfLayer() {
-    if (viewLayer === 'shelf') return;
-    flushCurrentBookSync();
-    viewLayer = 'shelf';
-    var t = ++layerToken;
-    closeShelfMenus(); closeSide();
-    document.body.classList.add('shelf-open');
-    if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'false');
-    renderShelf();
-    setTimeout(function () { if (t === layerToken && viewLayer === 'shelf') renderShelf(); }, 180);
-  }
-  function showEditorLayer() {
-    if (viewLayer === 'editor') { renderEditor(); renderBookLabel(); return; }
-    viewLayer = 'editor';
-    var t = ++layerToken;
-    closeShelfMenus();
-    document.body.classList.remove('shelf-open');
-    if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'true');
-    setTimeout(function () {
-      if (t !== layerToken || viewLayer !== 'editor') return;
-      renderDocList(); renderEditor(); renderBookLabel(); updateStatusBar();
-    }, 180);
-  }
-
-  /* ---- 切书（异步加载目标书正文，镜像进 state） ---- */
-  function openBook(id) {
-    var b = bookById(id);
-    if (!b) return;
-    if (id === currentBookId) {
-      ctx.doc.replaceDocs(b.docs, b.activeDocId || (b.docs[0] ? b.docs[0].id : ''));
-      state.trash = b.trash || [];
-      renderDocList(); renderEditor(); renderBookLabel(); updateStatusBar();
-      showEditorLayer();
-      return;
-    }
-    flushCurrentBookSync().then(function () {
-      if (ctx.commands.dream.isOpen()) closeDream();
-      return worksStore.openWork(id);
-    }).then(function (snap) {
-      currentBookId = id;
-      // 用 store 返回的真实正文填充内存书对象（桌面端只预载了当前书，其余书必须在这里读取）。
-      if (snap && snap.docs && snap.docs.length) {
-        b.docs = snap.docs;
-        b.trash = snap.trash || [];
-        b.activeDocId = snap.activeId;
-      }
-      var bookActive = b.activeDocId || (b.docs[0] ? b.docs[0].id : '');
-      if (!b.docs.length) {
-        var fresh = { id: uid('d'), title: '第 1 章 无题', paras: [{ id: uid('p'), text: '', ai: false }] };
-        b.docs.push(fresh); bookActive = fresh.id; b.activeDocId = fresh.id;
-      }
-      ctx.doc.replaceDocs(b.docs, bookActive); // 引用镜像：后续编辑直接落到这本书
-      state.trash = b.trash || [];
-      undoStack.clear();
-      hideToolbar(); closeDrawer(); removeGhost();
-      b.updatedAt = Date.now();
-      renderDocList(); renderEditor(); renderBookLabel(); updateStatusBar();
-      showEditorLayer();
-      toast('已切到《' + b.name + '》');
-    }).catch(function (e) { recordError('shelf.open', e); toast('切换作品失败，请重试'); });
-  }
-
-  /* ---- 卡片菜单 / 操作（F9：菜单本体与锚定在 ShelfIsland；这里只推快照 + 开合句柄） ---- */
-  function openCardMenu(id) {
-    var b = bookById(id); if (!b) return;
-    setShelf({ cardMenuBookId: id, cardMenuPinned: !!b.pinned });
-    shelfCardMenu.open();
-  }
-  function closeCardMenu() { if (shelfCardMenu.isOpen()) shelfCardMenu.close(); }
-  function doBookOp(op, id) {
-    var b = bookById(id); if (!b) return;
-    if (op === 'pin') {
-      b.pinned = !b.pinned; b.updatedAt = Date.now();
-      worksStore.pinWork(id, b.pinned).catch(function (e) { recordError('shelf.pin', e); });
-      renderShelf(); toast(b.pinned ? '已固定《' + b.name + '》' : '已取消固定');
-      return;
-    }
-    if (op === 'rename') {
-      openInputDlg('重命名作品', '给《' + b.name + '》换个名字。', b.name, function (val) {
-        b.name = val; b.updatedAt = Date.now();
-        worksStore.renameWork(id, val).catch(function (e) { recordError('shelf.rename', e); });
-        renderShelf(); if (id === currentBookId) { renderBookLabel(); updateStatusBar(); }
-        toast('已重命名为《' + val + '》');
-      });
-      return;
-    }
-    if (op === 'delete') confirmDeleteBook(b);
-  }
-
-  function confirmDeleteBook(b) {
-    var isCur = b.id === currentBookId;
-    var desc = isCur
-      ? '《' + b.name + '》正在编辑中。删除后它会移入回收站（连同 ' + b.docs.length + ' 章），随时可以恢复。'
-      : '《' + b.name + '》有 ' + b.docs.length + ' 章，删除后移入回收站，随时可以恢复。';
-    openConfirmDlg('把《' + b.name + '》移入回收站？', desc, function () {
-      var idx = books.indexOf(b);
-      if (idx < 0) return;
-      books.splice(idx, 1);
-      var snap = snapshotOfBook(b);
-      shelfTrash.push({ id: b.id, name: b.name, deletedAt: Date.now(), chapterCount: b.docs.length, snapshot: snap });
-      worksStore.deleteWork(b.id).catch(function (e) { recordError('shelf.delete', e); });
-      if (isCur) {
-        var rest = sortedBooks();
-        if (rest.length) {
-          var nx = rest[0];
-          currentBookId = nx.id;
-          state.trash = nx.trash || [];
-          ctx.doc.replaceDocs(nx.docs, nx.activeDocId || (nx.docs[0] ? nx.docs[0].id : ''));
-          undoStack.clear();
-          // 留在书架：只把「当前书」切到下一本，不跳出书架
-          if (viewLayer === 'editor') {
-            document.body.classList.remove('shelf-open');
-            if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'true');
-            renderDocList(); renderEditor();
-          }
-        } else {
-          currentBookId = ''; ctx.doc.replaceDocs([], ''); state.trash = [];
-          viewLayer = 'shelf';
-          document.body.classList.add('shelf-open');
-          if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'false');
-        }
-      }
-      renderShelf(); renderBookLabel(); renderShelfStatus();
-      toast('已把《' + b.name + '》移入回收站', '撤销', function () { restoreBook(b.id); });
-    });
-  }
-
-  /* ---- 作品回收站 ---- */
-  /** 快照推给 alerts 岛（按 deletedAt 降序）。旧 renderTrashList 手写 DOM 的剩余职责。 */
-  function syncShelfTrashStore() {
-    setShelfTrashAlert(shelfTrash.slice().sort(function (a, b) { return b.deletedAt - a.deletedAt; }));
-  }
-  function restoreBook(bookId) {
-    var i = -1;
-    for (var k = 0; k < shelfTrash.length; k++) if (shelfTrash[k].id === bookId) i = k;
-    if (i < 0) return;
-    var entry = shelfTrash.splice(i, 1)[0];
-    var nid = newBookId();
-    worksStore.restoreWork(bookId, nid).then(function (rid) {
-      var b = {
-        id: rid, name: entry.name, pinned: false, updatedAt: Date.now(),
-        docs: entry.snapshot.docs, activeDocId: entry.snapshot.activeId, trash: entry.snapshot.trash,
-        chapterCount: entry.snapshot.docs.length, charCount: bookWords({ docs: entry.snapshot.docs })
-      };
-      books.push(b);
-      renderShelf(); renderShelfStatus(); syncShelfTrashStore(); renderBookLabel();
-      toast('已恢复《' + b.name + '》');
-    }).catch(function (e) { recordError('shelf.restore', e); });
-  }
-  function purgeShelfTrash(bookId) {
-    var entry = null;
-    for (var k = 0; k < shelfTrash.length; k++) if (shelfTrash[k].id === bookId) entry = shelfTrash[k];
-    if (!entry) return;
-    openConfirmDlg('彻底删除《' + entry.name + '》？', '这本书和它的 ' + entry.chapterCount + ' 章会被永久丢弃，无法恢复。', function () {
-      shelfTrash = shelfTrash.filter(function (t) { return t.id !== bookId; });
-      worksStore.purgeWork(bookId).catch(function (e) { recordError('shelf.purge', e); });
-      renderShelf(); renderShelfStatus(); syncShelfTrashStore();
-      toast('已彻底删除《' + entry.name + '》');
-    });
-  }
-  function emptyShelfTrash() {
-    if (!shelfTrash.length) { toast('回收站已经是空的'); return; }
-    var n = shelfTrash.length;
-    openConfirmDlg('清空回收站？', '回收站里的 ' + n + ' 本书会被永久丢弃，无法恢复。', function () {
-      shelfTrash = [];
-      worksStore.emptyWorkTrash().catch(function (e) { recordError('shelf.empty', e); });
-      renderShelf(); renderShelfStatus(); syncShelfTrashStore();
-      toast('回收站已清空');
-    });
-  }
-  function openShelfTrashDlg() { syncShelfTrashStore(); shelfTrashAlert.open(); }
-
-  /* ---- 新建作品 ---- */
-  function createBook(name) {
-    var id = newBookId();
-    var seed = { docs: [{ id: id + '-d1', title: '第 1 章', paras: [{ id: id + '-p1', text: '', ai: false }] }], activeId: id + '-d1', exportOpts: state.exportOpts, trash: [] };
-    worksStore.createWork(id, String(name || '未命名作品').trim() || '未命名作品').then(function () {
-      var b = {
-        id: id, name: String(name || '未命名作品').trim() || '未命名作品', pinned: false, updatedAt: Date.now(),
-        docs: seed.docs, activeDocId: seed.activeId, trash: [], chapterCount: 1, charCount: 0
-      };
-      books.push(b);
-      renderShelf();
-      flushCurrentBookSync().then(function () { openBook(id); });
-    }).catch(function (e) { recordError('shelf.create', e); toast('新建作品失败，请重试'); });
-  }
-  function askNewBook() {
-    openInputDlg('新建作品', '起个名字，创建后直接进入创作台。', '未命名作品', function (val) { createBook(val); });
-  }
-
-  /* ---- 输入 / 确认对话框（F5：渲染在 alerts 岛，这里只留回调与开合） ---- */
-  var inputAlertCb = null, confirmAlertCb = null;
-  function openInputDlg(title, desc, value, cb) {
-    inputAlertCb = cb;
-    setInputAlert({ title: title, desc: desc, value: value || '' });
-    inputAlert.open();
-  }
-  /** 岛里点确定 / Enter（value 已 trim 非空）→ 关对话框再执行回调（旧 commitInputDlg 的顺序）。 */
-  function commitInputAlert(value) {
-    var cb = inputAlertCb;
-    inputAlert.close();
-    if (cb) cb(value);
-  }
-  function openConfirmDlg(title, desc, cb) {
-    confirmAlertCb = cb;
-    setConfirmAlert({ title: title, desc: desc });
-    confirmAlert.open();
-  }
-  /** 岛里点确定 → 关对话框再执行回调（旧 confirmDlgOk 的顺序）。 */
-  function commitConfirmAlert() {
-    var cb = confirmAlertCb;
-    confirmAlert.close();
-    if (cb) cb();
-  }
-
-  /* ---- 版本 / 更新（真实自动更新：tauri-plugin-updater，见 shell/app-updater.ts） ---- */
-  var updater = createUpdater({ onChange: paintUpdate });
-  /** 把更新状态映射到状态条 + 更新弹层快照（updater 每次状态变化都会调过来）。 */
-  function paintUpdate(state) {
-    var view = describeState(state);
-    // F9：版本号 / 更新按钮 / tooltip 文案推快照（岛渲染 #sbVersion / #sbUpdate，原生 title 已删）。
-    setShelf({
-      versionText: view.versionText,
-      dotNew: view.dotNew,
-      statusText: view.statusText,
-      statusTitle: view.statusTitle,
-      statusBusy: view.statusBusy,
-    });
-    // 快照推给更新弹层（岛订阅后自渲染：meta 键值行 / notes 纯文本逐行 / 按钮文案与可用态）
-    setUpdateAlert({
-      desc: view.desc,
-      notes: view.notes,
-      meta: view.meta,
-      primaryLabel: view.primaryLabel,
-      primaryEnabled: view.primaryEnabled,
-      secondaryLabel: view.secondaryLabel,
-    });
-  }
-  function openUpdateDlg() {
-    setUpdateAlert((function () {
-      var v = describeState(updater.state);
-      return { desc: v.desc, notes: v.notes, meta: v.meta, primaryLabel: v.primaryLabel, primaryEnabled: v.primaryEnabled, secondaryLabel: v.secondaryLabel };
-    })());
-    updateAlert.open();
-  }
-  function closeUpdateDlg() { updateAlert.close(); }
-  function paintVersion() { paintUpdate(updater.state); }
-
-  /** 状态条 / 版本号点击：检查更新（失败也会落到 error 状态，界面给出「检查失败，点此重试」）。 */
-  function checkUpdate() {
-    var view = describeState(updater.state);
-    if (view.statusBusy || view.primaryAction === 'none') {
-      // 下载 / 安装中：只把弹层翻出来看进度，不重复发起
-      openUpdateDlg();
-      return;
-    }
-    openUpdateDlg();
-    Promise.resolve(updater.check()).then(function (state) {
-      if (state.kind === 'up-to-date') toast('已是最新版本');
-      else if (state.kind === 'available') toast('发现新版本 v' + state.version);
-      else if (state.kind === 'error') toast('检查更新失败，点击「重试」再试一次');
-      else if (state.kind === 'unsupported') toast('网页版不支持自动更新');
-    });
-  }
-
-  /** 弹层主按钮：按状态决定 检查 / 安装 / 关闭（安装含下载进度与自动重启）。 */
-  function applyUpdate() {
-    var action = describeState(updater.state).primaryAction;
-    if (action === 'check') {
-      Promise.resolve(updater.check()).then(function (state) {
-        if (state.kind === 'error') toast('检查更新失败，点击「重试」再试一次');
-      });
-      return;
-    }
-    if (action === 'install') {
-      Promise.resolve(updater.install()).then(function (state) {
-        if (state.kind === 'error') toast('更新失败：' + state.message);
-      });
-      return;
-    }
-    closeUpdateDlg();
-  }
-
-  /* ---- 启动：从 store 加载书单与当前书，灌进 state 镜像 ---- */
-  function bootShelf() {
-    return worksStore.listWorks().then(function (list) {
-      return worksStore.currentWorkId().then(function (cid) {
-        if (!list.length) {
-          // 首次启动：把当前种子文档包装成第一本书
-          var id = cid || 'default';
-          b0 = {
-            id: id, name: '我的第一本书', pinned: false, updatedAt: Date.now(),
-            docs: state.docs, activeDocId: state.activeId, trash: state.trash,
-            chapterCount: state.docs.length, charCount: bookWords({ docs: state.docs })
-          };
-          return worksStore.createWork(id, b0.name).then(function () {
-            return worksStore.saveWorkspace({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
-          }).then(function () {
-            books = [b0]; currentBookId = id;
-          });
-        }
-        // 有多本书：从内存 WorkMeta 重建 books 缓存，再加载当前书正文
-        var want = null;
-        for (var i = 0; i < list.length; i++) if (list[i].id === cid) want = list[i];
-        if (!want) want = list.slice().sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0); })[0];
-        books = list.map(function (w) {
-          return { id: w.id, name: w.name, pinned: w.pinned, updatedAt: w.updatedAt,
-            chapterCount: w.chapterCount, charCount: w.charCount, docs: [], activeDocId: '', trash: [] };
-        });
-        currentBookId = want.id;
-        // 先保存编辑器里可能存在的默认种子（避免覆盖），再加载目标书
-        return worksStore.openWork(want.id).then(function (snap) {
-          var b = bookById(want.id);
-          if (snap && snap.docs && snap.docs.length) {
-            b.docs = snap.docs; b.activeDocId = snap.activeId; b.trash = snap.trash || [];
-            ctx.doc.replaceDocs(snap.docs, snap.activeId); state.trash = snap.trash || [];
-          } else {
-            b.docs = state.docs; b.activeDocId = state.activeId; b.trash = state.trash;
-            worksStore.saveWorkspace(snapshotOfBook(b)).catch(function () {});
-          }
-          // 其余书正文按需加载（打开时经 openWork 再取），这里保留 store 的字数/章数元数据即可。
-        });
-      });
-    }).then(function () {
-      return worksStore.listWorkTrash().then(function (tr) {
-        shelfTrash = tr.map(function (t) { return { id: t.id, name: t.name, deletedAt: t.deletedAt, chapterCount: t.chapterCount }; });
-      }).catch(function () { shelfTrash = []; });
-    }).then(function () {
-      shelfBootstrapped = true;
-      if (!currentBookId) {
-        viewLayer = 'shelf';
-        document.body.classList.add('shelf-open');
-        if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'false');
-      } else {
-        viewLayer = 'editor';
-        document.body.classList.remove('shelf-open');
-        if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'true');
-      }
-      renderDocList(); renderEditor(); renderShelf(); updateStatusBar();
-      paintVersion();
-    }).catch(function (e) {
-      recordError('shelf.boot', e);
-      shelfBootstrapped = false; // 引导失败：退回单书模式，编辑器照常用种子文档
-    });
-  }
-  var b0 = null;
-
-  /* ---- 书架事件绑定（F9：#btnShelf / #btnShelfTrash / #sbUpdate / #sbVersion / 卡片与菜单条目归 ShelfIsland；
-   * 点外关 / 滚动关由 Base UI 原语管，旧的 document click 两行与 window resize 监听已删） ---- */
-  var pickerDown = false;
-  // F11：#btnBookPick 与 TipButton 已搬进 ShelfIsland（索引变模块级变量：pickerDown 需在挂载前声明）
-  if ($('#btnNewBook')) $('#btnNewBook').addEventListener('click', askNewBook);
-  if (shelfSortSel) shelfSortSel.addEventListener('change', function () { shelfSort = shelfSortSel.value; renderShelf(); });
 
   initModelSettings({ onChange: updateModelIndicator });
   // 版本号来自运行中的应用（浏览器回落构建期版本）；不阻塞首屏，失败也只是状态条显示 v0.0.0。
-  void updater.init();
+  void ctx.commands.system.updater.init();
   applyFs();
   updateModelIndicator();
   syncViewport();
@@ -1550,7 +792,7 @@ import { createCtx } from './core/ctx.ts';
   renderEditor();
   syncTrashStore();
   syncLogStore();
-  bootShelf();
+  ctx.commands.shelf.bootShelf();
   persistNow();
   setInterval(persistNow, 800);
   window.addEventListener('beforeunload', persistNow);
