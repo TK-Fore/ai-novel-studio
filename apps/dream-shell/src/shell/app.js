@@ -84,6 +84,8 @@ import { mountEditor } from '../ui/features/editor/EditorIsland.tsx';
 import { setEditor, getEditor } from '../ui/features/editor/editor-store.ts';
 import { mountDrawer } from '../ui/features/drawer/DrawerIsland.tsx';
 import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
+import { P1, P2, P3, Q1, Q2, candidatesFor, ghostCandidates, DREAM_STEPS_D1, genericSteps } from './seed-data.ts';
+import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from './dream-logic.ts';
 
 (function () {
   'use strict';
@@ -103,181 +105,8 @@ import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
   // 全局反馈层（F1）：toast 走 React 岛（kit/react；常量仍源 kit/toast.ts），toast 是桥的同名薄壳
   mountFeedback(document.getElementById('reactToast'));
 
-  /* ================= 数据 ================= */
-  var P1 = '雨夜。林澈推开废弃实验室的门，冷气扑面而来。';
-  var P2 = '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮。他记得这枚钥匙——十二年前，母亲把它系在他颈上，说「别弄丢」。';
-  var P3 = '他伸手，指尖碰到冰凉的柜面。';
-  var Q1 = '走廊尽头的灯坏了，只剩一截忽明忽暗的光。';
-  var Q2 = '钥匙在掌心硌出一道红印。';
-
-  var SCRIPTED = {};
-  SCRIPTED[P1] = {
-    '改写': [
-      '雨声砸在铁皮棚上。林澈推开废弃实验室的门，一股冷气迎面扑来。',
-      '夜雨未停。林澈推门走进废弃的实验室，冷气霎时裹住全身。',
-      '门轴吱呀一声。林澈踏进废弃实验室，雨夜的冷气扑面而来。',
-      '雨夜。林澈推开那扇生锈的门，冷气像一堵墙撞在他脸上。'
-    ],
-    '扩写': [
-      '雨夜。林澈推开废弃实验室的门，生锈的合页吱呀作响，冷气扑面而来，灯管在他头顶闪了一下。',
-      '雨夜。林澈推开废弃实验室的门，雨水顺着屋檐滴在他肩上，冷气扑面而来，像有人从里面推了他一把。',
-      '雨夜，风从走廊尽头灌进来。林澈推开废弃实验室的门，冷气扑面而来，灰尘在门缝里打着旋。'
-    ],
-    '精简': [
-      '雨夜。林澈推开实验室的门，冷气扑面。',
-      '雨夜，林澈推门，冷气扑面。',
-      '雨夜里，林澈推开了废弃实验室的门。'
-    ],
-    '续写': [
-      P1 + '门缝里透出一线冷光，落在他的鞋尖上。',
-      P1 + '他下意识屏住呼吸，听见自己的心跳。',
-      P1 + '远处传来拖椅子的声音，一下，又一下。'
-    ]
-  };
-  SCRIPTED[P2] = {
-    '改写': [
-      '展柜里躺着一枚刻着林家纹章的钥匙，铜面磨得发亮。他认得它——十二年前，母亲亲手把它系在他颈上，只说了一句「别弄丢」。',
-      '玻璃柜里搁着一枚钥匙，铜面上刻着林家的纹章，被摩挲得温润发亮。十二年前母亲把它系在他颈上，说过「别弄丢」。',
-      '那是一枚黄铜钥匙，纹章属于林家，边缘已被摩挲得发亮。他记得十二年前母亲把它系在他颈上时说的那句「别弄丢」。'
-    ],
-    '扩写': [
-      '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮，齿口却磨得有些秃了。他记得这枚钥匙——十二年前，母亲把它系在他颈上，系的是红绳，说「别弄丢」。',
-      '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮，像被人攥在手心许多年。他记得这枚钥匙——十二年前，母亲把它系在他颈上，说「别弄丢」，那时他刚过完七岁生日。',
-      '展柜里躺着一枚刻着林家纹章的钥匙，铜面被摩挲得发亮，罩着一层薄灰。他记得这枚钥匙——十二年前，母亲把它系在他颈上，手指是抖的，说「别弄丢」。'
-    ],
-    '精简': [
-      '展柜里躺着一枚林家纹章的钥匙。十二年前，母亲把它系在他颈上。',
-      '一枚铜钥匙躺在展柜里，他记得它，也记得那句「别弄丢」。',
-      '钥匙上的纹章属于林家，十二年前母亲亲手替他系上。'
-    ],
-    '续写': [
-      P2 + '后来他确实没弄丢，却先弄丢了母亲。',
-      P2 + '那年冬天之后，他再没见过这枚钥匙。',
-      P2 + '他以为自己早就忘了它的样子。'
-    ]
-  };
-  SCRIPTED[P3] = {
-    '改写': [
-      '他伸出手，指尖轻轻抵上冰凉的柜面。',
-      '指尖触到柜面的那一刻，凉意顺着指节爬了上来。',
-      '他抬手探过去，柜面冷得像一块冰。'
-    ],
-    '扩写': [
-      '他伸手，指尖碰到冰凉的柜面，一层薄灰沾在指腹上，凉意顺着指节往上爬。',
-      '他伸手，指尖碰到冰凉的柜面，灯管在头顶闪了一下，影子跟着晃了晃。',
-      '他伸手，指尖碰到冰凉的柜面，玻璃上映出半张模糊的脸。'
-    ],
-    '精简': [
-      '他伸手碰到柜面，一片冰凉。',
-      '指尖触到柜面，凉得刺骨。',
-      '他抬手，触到冰凉的柜面。'
-    ],
-    '续写': [
-      P3 + '那层凉意顺着指尖钻上来，像一只手从里面按住了他。',
-      P3 + '他在玻璃上看见自己的脸，模糊得像另一个人。',
-      P3 + '柜里的钥匙，忽然轻轻震了一下。'
-    ]
-  };
-  SCRIPTED[Q1] = {
-    '改写': [
-      '走廊尽头的灯坏了，只剩一截光忽明忽暗地悬在头顶。',
-      '尽头的灯管早坏了，一截忽明忽暗的光勉强撑着走廊。',
-      '走廊尽头那盏灯坏了，光一截一截地闪。'
-    ],
-    '扩写': [
-      '走廊尽头的灯坏了，只剩一截忽明忽暗的光，把墙上的裂纹照得像一张蛛网。',
-      '走廊尽头的灯坏了，只剩一截忽明忽暗的光，时不时发出电流的轻响。',
-      '走廊尽头的灯坏了，只剩一截忽明忽暗的光，在积水的瓷砖上碎成几片。'
-    ],
-    '精简': ['走廊尽头的灯只剩一截微光。', '尽头的灯坏了，光忽明忽暗。'],
-    '续写': [Q1 + '他数着脚下的地砖，一步一步往前走。', Q1 + '风声从楼梯间灌上来，吹得灯影乱晃。']
-  };
-  SCRIPTED[Q2] = {
-    '改写': [
-      '钥匙在他掌心压出一道红印。',
-      '掌心里，钥匙的齿口硌出一道通红。',
-      '那枚钥匙在他手里攥得太久，留下一道红印。'
-    ],
-    '扩写': [
-      '钥匙在掌心硌出一道红印，带着一点发麻的钝痛。',
-      '钥匙在掌心硌出一道红印，他却攥得更紧了些。'
-    ],
-    '精简': ['钥匙硌红了掌心。', '掌心被钥匙硌出一道红印。'],
-    '续写': [Q2 + '他把手插回口袋，没再摊开来看。', Q2 + '他松开手，红印过了好一会儿才消下去。']
-  };
-
-  var GHOSTS = {};
-  GHOSTS[P1] = ['门缝里透出一线冷光，落在他的鞋尖上。', '他下意识屏住呼吸，听见自己的心跳声。', '远处传来拖椅子的声音，一下，又一下。'];
-  GHOSTS[P2] = ['后来他确实没弄丢，却先弄丢了母亲。', '他以为自己早就忘了它的样子。', '那年冬天之后，他再没见过它。'];
-  GHOSTS[P3] = ['那层凉意顺着指尖钻上来，像一只手从里面按住了他。', '他在玻璃上看见自己的脸，模糊得像另一个人。', '柜里的钥匙，忽然轻轻震了一下。'];
-  GHOSTS[Q1] = ['他数着脚下的地砖，一步一步往前走。', '风声从楼梯间灌上来，吹得灯影乱晃。'];
-  GHOSTS[Q2] = ['他把手插回口袋，没再摊开来看。', '他松开手，红印过了好一会儿才消下去。'];
-
-  function fallbackCandidates(action, text) {
-    var t = text.trim().replace(/[。！？…]+$/, '');
-    if (action === '续写') {
-      return [t + '。空气忽然安静下来，像有人按下了暂停。', t + '。他停了一下，还是把手伸了过去。', t + '。远处传来一声轻响，再没有别的动静。'];
-    }
-    if (action === '扩写') {
-      return [t + '，空气里有股铁锈味。', t + '，灯管在头顶闪了一下，又暗下去。', t + '，他的呼吸在冷空气里散成一团白雾。'];
-    }
-    if (action === '精简') {
-      var parts = t.split('，');
-      return [parts[0] + '。', parts.slice(0, 2).join('，') + '。', t.replace(/忽然|缓缓|轻轻|微微/g, '') + '。'];
-    }
-    return [t + '——那一刻，他忽然意识到有什么不对。', '后来他才明白，' + t + '。', t + '，只是当时谁也没有说破。'];
-  }
-  function candidatesFor(action, selText, paraFull) {
-    var s = selText.trim();
-    var full = String(paraFull || '').trim();
-    if (full && SCRIPTED[full] && SCRIPTED[full][action] && s.length >= full.length * 0.5) {
-      return SCRIPTED[full][action].slice();
-    }
-    if (SCRIPTED[s] && SCRIPTED[s][action]) return SCRIPTED[s][action].slice();
-    return fallbackCandidates(action, s);
-  }
-  function ghostCandidates(text) {
-    var t = text.trim();
-    if (GHOSTS[t]) return GHOSTS[t].slice();
-    return ['空气忽然安静下来，像有人按下了暂停。他停了一下，还是把手伸了过去。', '远处传来一声轻响，再没有别的动静。', '他下意识屏住呼吸，听见自己的心跳声一下比一下重。'];
-  }
-
-  var DREAM_STEPS_D1 = [
-    { narration: '他站在展柜前。下一步往哪推？', options: [
-      { title: '发现钥匙不见了', desc: '柜门虚掩，里面空了', effects: [{ type: 'add', texts: ['柜门虚掩着，玻璃后面空空如也。钥匙不在了。', '林澈怔在原地，耳边只剩下自己粗重的呼吸。'] }] },
-      { title: '展柜自己锁死', desc: '柜门「咔」一声扣紧', effects: [{ type: 'add', texts: ['「咔」的一声，柜门自己扣紧了。林澈伸手去掰，纹丝不动。'] }] },
-      { title: '把第 2 段改写得更旧', desc: '钥匙上添一道干涸的暗红', effects: [{ type: 'replace', srcId: 'p2', text: '展柜里躺着一枚刻着林家纹章的钥匙，铜面磨得发乌，齿口沾着干涸的暗红。他确信自己从没见过这枚钥匙。' }] }
-    ]},
-    { narration: '钥匙的来历还悬着。下一步？', options: [
-      { title: '门外有人走近', desc: '脚步声停在门口', effects: [{ type: 'add', texts: ['走廊尽头传来脚步声，不急不缓，停在了门外。', '门把被人从外面轻轻拧了一下。'] }] },
-      { title: '他喊出母亲的名字', desc: '没有人应', effects: [{ type: 'add', texts: ['「妈？」他听见自己的声音在空屋子里散开，没有人应。'] }] },
-      { title: '删掉第 3 段', desc: '去掉「指尖碰到柜面」', effects: [{ type: 'remove', srcId: 'p3' }] }
-    ]},
-    { narration: '脚步停下了。这一下要怎么接？', options: [
-      { title: '把门拉开', desc: '走廊里空无一人', effects: [{ type: 'add', texts: ['他猛地拉开门。走廊里空无一人，只有一盏感应灯亮着。'] }] },
-      { title: '先躲到实验台后', desc: '门被推开一条缝', effects: [{ type: 'add', texts: ['他矮身躲到实验台后，手心全是汗。', '门被推开了一条缝。'] }] },
-      { title: '让感应灯熄灭', desc: '黑暗里有人笑了一声', effects: [{ type: 'add', texts: ['感应灯闪了两下，灭了。黑暗里，有人轻轻笑了一声。'] }] }
-    ]},
-    { narration: '这一段该收在哪儿？', options: [
-      { title: '收在一句话', desc: '把意思点破', effects: [{ type: 'add', texts: ['他忽然明白，钥匙从来就不是用来开这扇门的。'] }] },
-      { title: '收在一个动作', desc: '转身走进雨里', effects: [{ type: 'add', texts: ['林澈把钥匙攥进掌心，转身走进了雨里。'] }] },
-      { title: '收在一个悬念', desc: '展柜里又响了一声', effects: [{ type: 'add', texts: ['身后，展柜里传来一声轻响，像有什么东西又回到了原位。'] }] }
-    ]}
-  ];
-  function genericSteps() {
-    return [
-      { narration: '从这里往下推，往哪个方向走？', options: [
-        { title: '推进一个动作', desc: '让他先动起来', effects: [{ type: 'add', texts: ['他停下手里的动作，转过身。', '窗外有车驶过，灯光在墙上一扫而过。'] }] },
-        { title: '加一个阻碍', desc: '事情没那么顺', effects: [{ type: 'add', texts: ['门在这时响了一声——不是风。'] }] },
-        { title: '改写最后一段', desc: '换个收法', effects: [{ type: 'replaceLast', text: '他站在原处，很久没有动。' }] }
-      ]},
-      { narration: '还差一个落点。', options: [
-        { title: '收在一句话', desc: '把意思点破', effects: [{ type: 'add', texts: ['他忽然明白，有些门推开之后，就再也关不上了。'] }] },
-        { title: '收在一个声音', desc: '留个余味', effects: [{ type: 'add', texts: ['身后传来一声轻响。'] }] },
-        { title: '收在一个决定', desc: '让这一步落地', effects: [{ type: 'add', texts: ['他把门带上，转身往楼下走。'] }] }
-      ]}
-    ];
-  }
+  /* ================= 数据 =================
+   * 种子数据 / 离线脚本已抽到 shell/seed-data.ts（阶段 3）；纯逻辑在 shell/dream-logic.ts。 */
 
   /* ================= 全局状态 ================= */
   var state = {
@@ -1813,10 +1642,6 @@ import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
   }
 
   /* ================= 手机壳层：章节抽屉 / 底部 sheet ================= */
-  function syncScrim() {
-    if (!scrim) return;
-    scrim.classList.toggle('show', isMobile() && false); // F11：抽屉在手机是 bottom sheet（DrawerIsland），旧 scrim 不再复用
-  }
   function openSide() {
     if (sidebar.classList.contains('open')) return;
     sidebar.classList.add('open');
@@ -2026,104 +1851,6 @@ import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
 
   /* ---- 梦境步骤：真实模型生成（只生成叙述 + 选项，不碰内核/世界事实）---- */
 
-  function cleanDreamText(s, max) {
-    return String(s || '').replace(/\s*\n+\s*/g, ' ').trim().slice(0, max);
-  }
-  function fallbackDreamStep() {
-    return {
-      narration: '线索已经摊开，下一步由你定方向。',
-      options: [
-        { title: '顺着刚才往下写', desc: '让情节再进一层', effects: [{ type: 'add', texts: ['他把刚才的念头按了下去，转而看向还亮着的那盏灯。'] }] },
-        { title: '添一点意外', desc: '让事情不那么顺', effects: [{ type: 'add', texts: ['就在这时，背后传来一声很轻的响动。'] }] },
-        { title: '改写末段收一下', desc: '换个落点', effects: [{ type: 'replaceLast', text: '他停在门口，最终还是没有回头。' }] }
-      ]
-    };
-  }
-  /** 脚本模式（或模型失败回退）按 stepIdx 取步骤；越界给一句通用步骤。 */
-  function scriptStepAt(idx) {
-    var list = dream.docId === 'd1' ? DREAM_STEPS_D1 : genericSteps();
-    var s = idx < list.length ? list[idx] : fallbackDreamStep();
-    return Object.assign({}, s, { src: 'script' });
-  }
-
-  function dreamRequest(seedTexts, idea, history) {
-    var sys = '你是中文小说的 DM（主持人）。根据用户给出的正文全文与已选历史，给出下一步的三种不同走向。' +
-      '只输出严格 JSON，不要解释、不要 Markdown 代码块。格式：' +
-      '{"narration":"甄别式一句，点出当前处境并抛出下一步问题","options":[{"title":"≤14字标题","desc":"≤24字场景","effects":[{"type":"add","texts":["20到60字中文短段"]}]}]}。' +
-      'options 必须 3 个且走向互不相同；effects 只能是 add（1到2段，每段20到60字中文）或 replaceLast（把末段改写为不超过60字），禁止 replace/remove 与其他字段。';
-    var recent = (history || []).slice(-5).map(function (h, i) { return '第 ' + (i + 1) + ' 步：' + h.title; }).join('\n') || '（尚未选择）';
-    var body = '【正文全文】\n' + (seedTexts || []).join('\n') +
-      '\n\n【最近已选】\n' + recent +
-      '\n\n【本次自由输入】\n' + (idea || '（无）') +
-      '\n\n请只输出上述 JSON。';
-    return {
-      messages: [{ role: 'system', content: sys }, { role: 'user', content: body }],
-      temperature: 0.9,
-      maxTokens: 700,
-      // 本机 Ollama 会映射为 format:'json'；其余 BYOK 协议忽略此字段，保持既有行为。
-      jsonMode: true
-    };
-  }
-
-  /** onToken 打字机：优先显示已经流到的 narration，否则显示原文前缀（都被截断）。 */
-  function dreamStreamPreview(raw) {
-    var s = String(raw || '');
-    var m = s.match(/"narration"\s*:\s*"((?:\\.|[^"\\])*)/);
-    var v = m ? m[1] : s;
-    if (m) { try { v = JSON.parse('"' + v + '"'); } catch (e) {} }
-    return String(v).replace(/\s*\n+\s*/g, ' ').slice(0, 140);
-  }
-
-  /** 把模型给的 effects 收敛到 applyEffects 真正支持的 add / replaceLast；replace/remove 一律降级为 add。 */
-  function dreamEffects(raw, opt) {
-    if (!Array.isArray(raw)) return [];
-    var adds = [], last = null;
-    raw.forEach(function (e) {
-      if (!e || typeof e !== 'object') return;
-      if (e.type === 'add' && Array.isArray(e.texts)) {
-        e.texts.forEach(function (t) {
-          var v = cleanDreamText(t, 80);
-          if (v && adds.length < 2 && adds.indexOf(v) < 0) adds.push(v);
-        });
-      } else if (e.type === 'replaceLast') {
-        var v = cleanDreamText(e.text, 80);
-        if (v && !last) last = v;
-      } else if (e.type === 'replace' || e.type === 'remove') {
-        // 模型越权给 replace/remove：绝不引用可能不存在的 srcId，改写为新增短段
-        var v2 = cleanDreamText(e.text || (opt && opt.desc) || (opt && opt.title), 80);
-        if (v2 && adds.length < 2 && adds.indexOf(v2) < 0) adds.push(v2);
-      }
-    });
-    var out = [];
-    if (adds.length) out.push({ type: 'add', texts: adds });
-    if (last) out.push({ type: 'replaceLast', text: last });
-    return out;
-  }
-
-  /** 严格 JSON 优先；容忍 ```json 代码块与前后解释文字（截首 { 到末 }）。解析失败返回 null。 */
-  function parseDreamStep(raw) {
-    var s = String(raw || '');
-    var a = s.indexOf('{'), b = s.lastIndexOf('}');
-    if (a < 0 || b <= a) return null;
-    var obj;
-    try { obj = JSON.parse(s.slice(a, b + 1)); } catch (e) { return null; }
-    if (!obj || typeof obj.narration !== 'string' || !obj.narration.trim()) return null;
-    if (!Array.isArray(obj.options)) return null;
-    var opts = [];
-    obj.options.forEach(function (o) {
-      if (opts.length >= 3 || !o || typeof o.title !== 'string' || !o.title.trim()) return;
-      var effects = dreamEffects(o.effects, o);
-      if (!effects.length) return;
-      opts.push({
-        title: o.title.trim().slice(0, 14),
-        desc: typeof o.desc === 'string' ? o.desc.trim().slice(0, 24) : '',
-        effects: effects
-      });
-    });
-    if (opts.length < 2) return null;
-    return { narration: obj.narration.trim().slice(0, 200), options: opts, src: 'ai' };
-  }
-
   /** 一次模型调用 = 一步。返回 step；离线返回 null；过期/取消返回 undefined（调用方必须原样忽略）。 */
   function generateDreamStep(seedTexts, idea, history) {
     var adapter = getActiveAdapter();
@@ -2167,7 +1894,7 @@ import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
       var seed = visibleBlocks().map(function (b) { return b.text; });
       generateDreamStep(seed, idea || '', dream.history).then(function (step) {
         if (!dream || step === undefined) return;
-        finishDreamStep(step || scriptStepAt(dream.stepIdx));
+        finishDreamStep(step || scriptStepAt(dream.docId, dream.stepIdx));
       });
       return;
     }
@@ -2175,7 +1902,7 @@ import { setDrawer, getDrawer } from '../ui/features/drawer/drawer-store.ts';
     var seq = dream.genSeq;
     setTimeout(function () {
       if (!dream || dream.genSeq !== seq) return;
-      finishDreamStep(scriptStepAt(dream.stepIdx));
+      finishDreamStep(scriptStepAt(dream.docId, dream.stepIdx));
     }, 520);
   }
 

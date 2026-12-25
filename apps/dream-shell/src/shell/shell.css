@@ -521,7 +521,6 @@
   /* F4：#logEmpty 手写 <p> 已换 kit/EmptyState（.ui-empty.log-empty）—— 适配回旧观感（只提权重，不改 kit.css） */
   .ui-empty.log-empty { margin: 18px 0; padding: 0; gap: 0; text-align: center; color: var(--ink-faint); font-size: 12.5px; }
   .ui-empty.log-empty h2 { font-size: inherit; font-weight: 400; color: var(--ink-faint); }
-  .log-actions { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
   @media (max-width: 767px) {
     .ui-empty.log-empty { font-size: 14px; }
     .log-msg { font-size: 13.5px; }

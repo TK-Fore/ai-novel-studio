@@ -36,7 +36,7 @@ export const INLINE_SCRIPT_SHA256 = 'sha256-xhshhUQ2nPjhh+st/YpNx2mCBGVoWcuqYXtQ
 /** 生产 CSP：不允许 inline script（只认上面那一条 sha256）、不允许 eval、不允许外连 iframe。 */
 export const PROD_CSP = [
   "default-src 'none'",
-  `script-src 'self' ${INLINE_SCRIPT_SHA256}`,
+  `script-src 'self' '${INLINE_SCRIPT_SHA256}'`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
