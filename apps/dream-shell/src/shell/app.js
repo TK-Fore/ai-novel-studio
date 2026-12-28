@@ -34,6 +34,7 @@ import { createDreamCommands } from './commands/dream.ts';
 import { createChaptersCommands } from './commands/chapters.ts';
 import { createShelfCommands } from './commands/shelf.ts';
 import { createSystemCommands } from './commands/system.ts';
+import { createPluginsCommands } from './commands/plugins.ts';
 import { createShellDom } from './dom.ts';
 import { createSessionCommands } from './session.ts';
 
@@ -125,6 +126,7 @@ import { createSessionCommands } from './session.ts';
   ctx.commands.chapters = createChaptersCommands(ctx, commandsDeps);
   ctx.commands.shelf = createShelfCommands(ctx, commandsDeps);
   ctx.commands.system = createSystemCommands(ctx, commandsDeps);
+  ctx.commands.plugins = createPluginsCommands(ctx, commandsDeps);
 
   var session = createSessionCommands(ctx, { state: state, undoStack: undoStack, idSeq: idSeq, activeDoc: activeDoc, host: host, dom: dom, toast: toast, getDrawer: getDrawer });
   session.loadWorkspace();
@@ -199,7 +201,11 @@ import { createSessionCommands } from './session.ts';
   // 设置 / 主题 / 字号 / 导出排版接线
   session.installSettings();
   mountSettings(document.getElementById('reactSettings'));
-  mountSettingsDialog(document.getElementById('reactSettingsModal'), { host: ctx.commands.system.settingsHost, actions: { openLog: function () { ctx.commands.system.openLog(); } } });
+  mountSettingsDialog(document.getElementById('reactSettingsModal'), { host: ctx.commands.system.settingsHost, actions: {
+    openLog: function () { ctx.commands.system.openLog(); },
+    setPluginEnabled: function (id, enabled, opts) { return ctx.commands.plugins.setEnabled(id, enabled, opts); },
+    uninstallPlugin: function (id) { return ctx.commands.plugins.uninstall(id); },
+  } });
 
   // 会话事件（键盘 / 标题回车 / 手机壳层 / 视口 / 启动监听）
   session.install();

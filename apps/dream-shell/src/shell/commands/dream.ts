@@ -16,6 +16,8 @@ import { DREAM_STEPS_D1, genericSteps } from '../seed-data';
 import { scriptStepAt, dreamRequest, dreamStreamPreview, parseDreamStep } from '../dream-logic';
 import { toast } from '../../ui/features/feedback/toast-bridge';
 import { setDream } from '../../ui/features/dream/dream-store';
+import { recordChoice } from '../continuation';
+import { PLUGIN_IDS } from '../../ui/plugins/registry';
 
 export interface DreamDeps {
   activeDoc(): { id: string; title: string; paras: any[] } | null;
@@ -27,6 +29,8 @@ export interface DreamDeps {
   pushLayer(name: string, closeFn: () => void): void;
   closeLayer(name: string): void;
   showSheet(opts: any): void;
+  currentBookId?(): string;
+  styleRepo?: any;
 }
 
 export function createDreamCommands(ctx: any, deps: DreamDeps) {
@@ -114,6 +118,7 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
   }
 
   function openDream(): void {
+    if (ctx.commands.plugins && !ctx.commands.plugins.isEnabled(PLUGIN_IDS.dream)) return;
     captureDreamDom();
     commands().editor.syncActiveFromDom();
     var doc = activeDoc();
@@ -388,11 +393,36 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
     dreamBody.scrollTop = dreamBody.scrollHeight;
   }
 
+  /**
+   * 梦境选择记账（E7）：每次选择都写一条 ChoiceEvent（kind='pick'），走与续写同一套
+   * deriveChoiceId 幂等（同锚点同 30s 桶派生同 id → 重复写 no-op）；失败不打扰交互。
+   */
+  function noteDreamChoice(at: number, label: string): void {
+    if (!dream) return;
+    var repo = deps.styleRepo;
+    if (!repo) return;
+    var workId = (deps.currentBookId && deps.currentBookId()) || 'local';
+    var docId = dream.docId || '';
+    try {
+      recordChoice(
+        {
+          kind: 'pick',
+          workId: workId,
+          anchorRef: { docId: docId, paraId: 'dream', at: Math.max(0, Math.floor(Number(at) || 0)) },
+          meta: { source: 'dream', label: String(label || '').slice(0, 40) }
+        },
+        { styleCard: repo }
+      ).catch(function () {});
+    } catch (e) {}
+  }
+
   function chooseOption(opt: any): void {
     if (!dream || dream.busy) return;
+    var stepAt = dream.stepIdx;
     applyEffects(opt.effects);
     dream.history.push({ title: opt.title });
     dream.stepIdx += 1;
+    noteDreamChoice(stepAt, opt && opt.title ? opt.title : '');
     stagedBody.scrollTop = stagedBody.scrollHeight;
     dreamAdvance('');
   }
@@ -401,9 +431,11 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
     var idea = (raw || '').trim();
     if (!idea) { toast('先写一句你的想法'); return; }
     var text = /[。！？…」』）)]$/.test(idea) ? idea : idea + '。';
+    var stepAt = dream.stepIdx;
     dream.blocks.push({ bid: uid('b'), srcId: null, text: text, kind: 'added', ai: true });
     dream.history.push({ title: '你的想法：' + (idea.length > 14 ? idea.slice(0, 14) + '…' : idea) });
     dream.stepIdx += 1;
+    noteDreamChoice(stepAt, idea);
     stagedBody.scrollTop = stagedBody.scrollHeight;
     dreamAdvance(idea);
   }

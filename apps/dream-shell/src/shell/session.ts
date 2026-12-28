@@ -152,16 +152,15 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
     });
     if (mDreamBtn) mDreamBtn.addEventListener('click', function () { commands().dream.openDream(); });
     if (mMoreBtn) mMoreBtn.addEventListener('click', function () {
-      commands().chapters.showSheet({
-        title: '更多',
-        items: [
-          { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { commands().system.openExport(); } },
-          { label: '设置', sub: '主题与导出默认值', onPick: function () { commands().system.openSettings(); } },
-          { label: '切换明暗', sub: '现在是' + themeInfo(getTheme()).name + '，点一下换到' + (themeInfo(getTheme()).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
-          { label: '字号 · ' + formatFs(currentFs()), sub: '点按切换正文字号（也可用底部 A− / A+）', onPick: function () { cycleFsPreset(); } },
-          { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } },
-        ],
-      });
+      var moreItems = [
+        { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { commands().system.openExport(); } },
+        { label: '设置', sub: '主题与导出默认值', onPick: function () { commands().system.openSettings(); } },
+        { label: '切换明暗', sub: '现在是' + themeInfo(getTheme()).name + '，点一下换到' + (themeInfo(getTheme()).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
+        { label: '字号 · ' + formatFs(currentFs()), sub: '点按切换正文字号（也可用底部 A− / A+）', onPick: function () { cycleFsPreset(); } },
+        { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } },
+      ];
+      if (ctx.commands.plugins && !ctx.commands.plugins.isEnabled('plugin-export')) moreItems.shift();
+      commands().chapters.showSheet({ title: '更多', items: moreItems });
     });
     if (mTitle) mTitle.addEventListener('click', function () {
       try { editorPane.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
@@ -285,7 +284,7 @@ export function installSessionKeydown(ctx: any, deps: any) {
       toast('先选中一句，再按 ⌘\\ 或点工具条');
       return;
     }
-    if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (ctx.commands.dream.isOpen()) ctx.commands.dream.closeDream(); else ctx.commands.dream.openDream(); return; }
+    if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (!ctx.commands.plugins || !ctx.commands.plugins.isEnabled('plugin-dream')) return; if (ctx.commands.dream.isOpen()) ctx.commands.dream.closeDream(); else ctx.commands.dream.openDream(); return; }
     if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); ctx.commands.system.toggleExport(); return; }
     if (mod && e.key === 'Enter') {
       if (ctx.commands.dream.isOpen()) { e.preventDefault(); ctx.commands.dream.mergeDream(); return; }

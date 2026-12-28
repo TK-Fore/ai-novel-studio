@@ -1420,3 +1420,26 @@
     #drawer[data-mode='style'] { width: auto; height: min(var(--style-sheet-h), calc(var(--vvh, 100dvh) - 56px)); }
     #drawer[data-mode='style'] .style-panel-inner { padding: 0 var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom, 0px)); }
   }
+
+/* ================= E7 插件宿主：入口隐藏 + 设置 → 插件 卡片 =================
+ * 顶栏/手机入口用 `hidden` 属性门控：这些按钮本身有 display:inline-flex / !important 媒体规则，
+ * 必须显式补 [hidden] 规则（UA 的 display:none 会被压过）；`#sbExport` 由书架岛渲染、不隐藏节点。 */
+.dream-entry[hidden] { display: none !important; }
+.m-only[hidden] { display: none !important; }
+.top-btn[hidden] { display: none !important; }
+
+.set-section .plg-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.set-section .plg-card { border: 1px solid var(--line); border-radius: var(--r-md, 14px); padding: 10px 12px; background: var(--panel); display: flex; flex-direction: column; gap: 8px; }
+.set-section .plg-card[data-enabled='false'] { border-color: var(--line-soft); }
+.set-section .plg-card[data-enabled='false'] .plg-name,
+.set-section .plg-card[data-enabled='false'] .plg-summary { color: var(--ink-faint); }
+.set-section .plg-head { display: flex; align-items: flex-start; gap: 10px; }
+.set-section .plg-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
+.set-section .plg-name { font-size: var(--fs-sm, 12px); font-weight: 600; color: var(--ink); display: flex; align-items: baseline; gap: 6px; }
+.set-section .plg-lock { font-weight: 400; font-size: var(--fs-xs, 11px); color: var(--ink-faint); }
+.set-section .plg-summary { margin: 0; font-size: var(--fs-xs, 11px); line-height: var(--lh-relax, 1.8); color: var(--ink-soft); }
+.set-section .plg-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.set-section .plg-badge { padding: 1px 6px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--fs-xs, 11px); line-height: 1.5; color: var(--ink-soft); cursor: default; }
+.set-section .plg-status { font-size: var(--fs-xs, 11px); color: var(--ink-faint); }
+.set-section .plg-status.is-off { color: var(--warn, var(--ink-faint)); }
+.set-section .plg-acts { display: flex; justify-content: flex-end; }

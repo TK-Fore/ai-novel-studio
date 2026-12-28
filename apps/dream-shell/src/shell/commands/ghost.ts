@@ -263,7 +263,7 @@ export function createGhostCommands(ctx: any, deps: GhostDeps) {
       // F7：#actionSheet 节点删 → sheet 开合真源是 DialogHost handle（layer:'sheet'），与 export/trash/log 同口径
       actionSheet: { hidden: !sheetDlg.isOpen() },
       sidebar: sidebar,
-    }));
+    })) || (ctx.commands.plugins ? ctx.commands.plugins.isBlocked() : false);
   }
 
   var fabTarget: any = null, fabMute = { el: null as any, until: 0 };

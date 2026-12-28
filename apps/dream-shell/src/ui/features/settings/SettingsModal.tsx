@@ -12,7 +12,9 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { Dialog, Field, HostedDialog, type ReactDialogHost } from '../../kit/react';
+import { Dialog, Field, HostedDialog, Switch, type ReactDialogHost } from '../../kit/react';
+import { DISABLED_NOTE, usePluginHost, type PluginVM } from '../../plugins/host';
+import { PERMISSION_BADGE, PERMISSION_COPY, PERMISSION_ORDER, type PluginPermission } from '../../plugins/manifest';
 import { API_PROTOCOLS, baseUrlCredentialHint, type ModelEntry, type ProviderErrors } from '@novel/dream-core';
 import { getLog, logCountText, subscribeLog } from '../log/log-store';
 import { SettingsOptsInline, ThemeGridInline } from './SettingsIsland';
@@ -35,6 +37,60 @@ import {
 export interface SettingsActions {
   /** 点「查看日志」 */
   openLog(): void;
+  /** E7 插件开关：首次启用会先弹权限说明（宿主返回 needsConfirm → 弹窗确认后 confirmed:true 再来） */
+  setPluginEnabled?(id: string, enabled: boolean, opts?: { confirmed?: boolean }): void;
+  /** E7 卸载第三方插件（仅可卸插件显示入口） */
+  uninstallPlugin?(id: string): void;
+}
+
+/* ================= 插件（E7） ================= */
+
+function permBadgesOf(vm: PluginVM): PluginPermission[] {
+  return PERMISSION_ORDER.filter((p) => vm.permissions.includes(p));
+}
+
+function PluginCard({ vm, setEnabled, uninstall }: {
+  vm: PluginVM;
+  setEnabled?: (id: string, enabled: boolean, opts?: { confirmed?: boolean }) => void;
+  uninstall?: (id: string) => void;
+}) {
+  const disabled = !vm.enabled;
+  return (
+    <li className="plg-card" data-plugin-id={vm.id} data-enabled={vm.enabled ? 'true' : 'false'}>
+      <div className="plg-head">
+        <div className="plg-main">
+          <div className="plg-name">
+            {vm.name}
+            {vm.locked ? <span className="plg-lock">· 纯外观</span> : null}
+          </div>
+          <p className="plg-summary">{vm.summary}</p>
+          <div className="plg-badges">
+            {permBadgesOf(vm).map((p) => (
+              <span key={p} className="plg-badge" title={PERMISSION_COPY[p]}>
+                {PERMISSION_BADGE[p]}
+              </span>
+            ))}
+          </div>
+          <div className={disabled ? 'plg-status is-off' : 'plg-status'}>{disabled ? DISABLED_NOTE : vm.statusText}</div>
+        </div>
+        <Switch.Root
+          checked={vm.enabled}
+          disabled={vm.locked === true}
+          aria-label={`启用 ${vm.name}`}
+          onCheckedChange={(checked: boolean) => setEnabled?.(vm.id, checked, { confirmed: false })}
+        >
+          <Switch.Thumb />
+        </Switch.Root>
+      </div>
+      {vm.canUninstall && uninstall ? (
+        <div className="plg-acts">
+          <button type="button" className="ms-btn is-danger plg-uninstall" onClick={() => uninstall(vm.id)}>
+            卸载
+          </button>
+        </div>
+      ) : null}
+    </li>
+  );
 }
 
 /* ================= 当前模型 ================= */
@@ -521,6 +577,7 @@ function ProviderForm({ snap }: { snap: ModelSettingsSnapshot }) {
 export function SettingsDialog({ host, actions }: { host: ReactDialogHost; actions: SettingsActions }) {
   const snap = useSyncExternalStore(subscribeModelSettings, getModelSettingsSnapshot);
   const logList = useSyncExternalStore(subscribeLog, getLog);
+  const pluginSnap = usePluginHost();
   const focusModelId = (): void => {
     window.setTimeout(() => {
       const el = document.getElementById('msModelId') as HTMLInputElement | null;
@@ -600,6 +657,22 @@ export function SettingsDialog({ host, actions }: { host: ReactDialogHost; actio
                 <button type="button" className="ms-add" id="btnOpenLog" onClick={() => actions.openLog()}>
                   查看日志
                 </button>
+              </section>
+              <section className="set-section" aria-labelledby="pluginsTitle">
+                <div className="ms-sec-head">
+                  <h3 id="pluginsTitle">插件</h3>
+                  <span className="ms-count" id="pluginsCount">
+                    {pluginSnap.items.filter((p) => p.enabled).length} / {pluginSnap.items.length} 已启用
+                  </span>
+                </div>
+                <p className="ms-hint">
+                  关掉某个插件，它的入口会消失、数据保留，随时可以在这里再打开；内置插件只可关闭，不可卸载。
+                </p>
+                <ul className="plg-list" id="pluginsList">
+                  {pluginSnap.items.map((vm) => (
+                    <PluginCard key={vm.id} vm={vm} setEnabled={actions.setPluginEnabled} uninstall={actions.uninstallPlugin} />
+                  ))}
+                </ul>
               </section>
               <section className="set-section">
                 <h3>关于</h3>

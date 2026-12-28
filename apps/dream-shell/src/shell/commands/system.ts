@@ -71,6 +71,7 @@ export function createSystemCommands(ctx: any, deps: SystemDeps) {
   });
 
   function openExport() {
+    if (ctx.commands.plugins && !ctx.commands.plugins.isEnabled('plugin-export')) return;
     if (exportDlg.isOpen()) return;
     commands().editor.syncActiveFromDom();
     var doc = activeDoc();

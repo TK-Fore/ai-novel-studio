@@ -439,6 +439,10 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
   }
 
   function openStylePanel(anchorEl: any, at?: number, opts?: any): void {
+    if (ctx.commands.plugins && !ctx.commands.plugins.isEnabled('plugin-style-card')) {
+      toast('文风卡 / 反 AI 味规则 已在 设置 → 插件 里关闭');
+      return;
+    }
     if (!anchorEl || !anchorEl.isConnected) return;
     const doc = activeDoc();
     if (!doc) return;

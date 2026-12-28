@@ -17,6 +17,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { LayerStack } from '../services/layer-stack';
 import { blockedFor, blockersFromDom, type DomBlockerSet } from '../services/overlays';
+import { pluginHost } from '../plugins/host';
 import { useServices } from './ServicesProvider';
 
 /** 当前开着的层数。stack 省略 = Provider 注入的 layerStack（默认应用级单例）。 */
@@ -55,7 +56,7 @@ function readBlockers(stack: LayerStack): DomBlockerSet {
 }
 
 function readBlocked(stack: LayerStack): boolean {
-  return blockedFor(blockersFromDom(readBlockers(stack)));
+  return blockedFor(blockersFromDom(readBlockers(stack))) || pluginHost.isBlocked();
 }
 
 /**
@@ -77,9 +78,11 @@ export function useBlocked(): boolean {
         subtree: true,
       });
       const off = stack.onOpenChange(() => onChange());
+      const offPlugins = pluginHost.subscribe(() => onChange());
       return () => {
         observer.disconnect();
         off();
+        offPlugins();
       };
     },
     [stack],
