@@ -77,10 +77,43 @@ export function createPluginsCommands(ctx: any, _deps?: any) {
     return null;
   }
 
-  /** 设置页开关回调：enabled=true 且首次启用 → 弹权限说明；确认后再落地。 */
+  /**
+   * 禁用前检查「未保存状态」（产品 §3.2 细则）：有就先弹确认，用户点头再关。
+   *  - 梦境：开着且已选过步骤（history.length > 0，暂存稿未合并）→ 说清「这次没合并的 N 步会丢掉，正文一个字不动」；
+   *  - 其余插件：本轮无独立的未保存态（导出/文风卡/主题都是即时生效、无暂存），直接关。
+   * 返回 '' = 无未保存状态；返回非空 = 需要确认的说明文案。
+   */
+  function unsavedWarning(id: string): string {
+    var c = commands();
+    if (id === PLUGIN_IDS.dream && c.dream && c.dream.isOpen && c.dream.isOpen()) {
+      var d = c.dream.getDream ? c.dream.getDream() : null;
+      var n = (d && d.history && d.history.length) || 0;
+      if (n > 0) {
+        return '这次梦境有 ' + n + ' 步还没合并，关掉后暂存稿会丢掉；正文一个字不动，之后可以重新进梦境再选。';
+      }
+      return '正在梦境里，关掉后这次没选完的步骤会丢掉；正文一个字不动。';
+    }
+    return '';
+  }
+
+  /** 设置页开关回调：enabled=true 且首次启用 → 弹权限说明；enabled=false 且有未保存状态 → 弹确认；确认后再落地。 */
   function setEnabled(id: string, enabled: boolean, opts?: { confirmed?: boolean }): any {
     var was = pluginHost.isEnabled(id);
     if (enabled && was) return { ok: true };
+    if (!enabled && was && !(opts && opts.confirmed)) {
+      var warn = unsavedWarning(id);
+      if (warn) {
+        var wItem = findItem(id);
+        var wName = wItem ? wItem.name : id;
+        if (commands().system && commands().system.openConfirmDlg) {
+          commands().system.openConfirmDlg('关闭「' + wName + '」？', warn, function () {
+            var rw = pluginHost.setEnabled(id, false, { confirmed: true });
+            if (rw && rw.ok) afterChange(id, false, was);
+          });
+          return { ok: false, needsConfirm: true, reason: 'needs-confirm', manifest: wItem };
+        }
+      }
+    }
     if (enabled && pluginHost.needsPrompt(id) && !(opts && opts.confirmed)) {
       var item = findItem(id);
       var name = item ? item.name : id;

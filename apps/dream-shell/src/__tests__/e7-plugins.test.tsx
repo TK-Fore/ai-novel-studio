@@ -392,6 +392,60 @@ describe('E7 · 门控（禁用后入口消失、行为早退；再启用即恢�
     expect(p.uninstall(PLUGIN_IDS.dream)).toEqual({ ok: false, reason: 'builtin' });
   });
 
+  it('禁用时若有未保存状态先确认：梦境未合并步骤 > 0 → 弹确认；取消/确认语义；无未保存态直接关', () => {
+    mountEntryButtons();
+    let dreamOpen = true;
+    let history = [{ title: '第 1 步' }, { title: '第 2 步' }];
+    let closed = 0;
+    const confirms: Array<{ title: string; desc: string; cb: () => void }> = [];
+    const ctx: any = {
+      commands: {
+        dream: {
+          isOpen: () => dreamOpen,
+          getDream: () => (dreamOpen ? { history } : null),
+          closeDream: () => { closed += 1; dreamOpen = false; },
+        },
+        ghost: { updateGhostPill: vi.fn() },
+        system: { openConfirmDlg: (title: string, desc: string, cb: () => void) => confirms.push({ title, desc, cb }) },
+      },
+    };
+    const p = createPluginsCommands(ctx, {});
+    // 有 2 步未合并：不直接关，先弹确认
+    const r = p.setEnabled(PLUGIN_IDS.dream, false);
+    expect(r.needsConfirm).toBe(true);
+    expect(confirms.length).toBe(1);
+    expect(confirms[0]!.title).toBe('关闭「梦境模式」？');
+    expect(confirms[0]!.desc).toContain('2 步还没合并');
+    expect(confirms[0]!.desc).toContain('正文一个字不动');
+    expect(dreamOpen).toBe(true);
+    expect(pluginHost.isEnabled(PLUGIN_IDS.dream)).toBe(true);
+    // 确认后才真的关
+    confirms[0]!.cb();
+    expect(dreamOpen).toBe(false);
+    expect(closed).toBe(1);
+    expect(pluginHost.isEnabled(PLUGIN_IDS.dream)).toBe(false);
+    expect(document.getElementById('btnDream')!.hidden).toBe(true);
+
+    // 再启用恢复；这次「开着但一步没选」→ 仍需确认（提示文案换一句，不承诺保留步骤）
+    pluginHost.setEnabled(PLUGIN_IDS.dream, true, { confirmed: true });
+    dreamOpen = true;
+    history = [];
+    const r2 = p.setEnabled(PLUGIN_IDS.dream, false);
+    expect(r2.needsConfirm).toBe(true);
+    expect(confirms.length).toBe(2);
+    expect(confirms[1]!.desc).toContain('没选完');
+    confirms[1]!.cb();
+    expect(pluginHost.isEnabled(PLUGIN_IDS.dream)).toBe(false);
+
+    // 梦境没开（无未保存态）→ 直接关，不弹确认
+    pluginHost.setEnabled(PLUGIN_IDS.dream, true, { confirmed: true });
+    dreamOpen = false;
+    const before = confirms.length;
+    expect(p.setEnabled(PLUGIN_IDS.dream, false).ok).toBe(true);
+    expect(confirms.length).toBe(before);
+    expect(pluginHost.isEnabled(PLUGIN_IDS.dream)).toBe(false);
+  });
+
   it('静态门控点：openDream / openExport / openStylePanel 首部按插件开关早退；⌘⇧D 检查 isEnabled(plugin-dream)', () => {
     expect(DREAM_TS).toMatch(/function openDream\(\): void \{[\s\S]{0,200}plugins[\s\S]{0,120}PLUGIN_IDS\.dream/);
     expect(SYSTEM_TS).toMatch(/function openExport\(\) \{[\s\S]{0,200}plugin-export/);
