@@ -40,8 +40,9 @@ function listTs(dir: string): string[] {
 }
 
 /**
- * Phase 1 起命令逻辑拆进 `shell/commands/*.ts`，静态接线断言改为读「app.js + core + commands」聚合源。
- * 顺序：app.js 全文在前，其余按路径排序（core/** 再 commands/**，因为 'c' < 'o' 的路径排序会把 core 排在 commands 前）。
+ * Phase 1 起命令逻辑拆进 `shell/commands/*.ts`，静态接线断言改为读「app.js + core + commands」聚合源；
+ * Phase 5 起会话装配拆进 `shell/dom.ts` + `shell/session.ts`（同属组合根），一并纳入。
+ * 顺序：app.js 全文在前，随后 shell 根的 dom.ts / session.ts，其余按路径排序（core/** 再 commands/**）。
  * 数组元素：{ path（相对 shell/）, text }，供「按文件扫描」的断言（e2-kit 顶层声明唯一性）使用。
  */
 export function shellFileSources(): Array<{ path: string; text: string }> {
@@ -50,6 +51,10 @@ export function shellFileSources(): Array<{ path: string; text: string }> {
   const list: Array<{ path: string; text: string }> = [
     { path: 'app.js', text: readFileSync(appPath, 'utf8') },
   ];
+  for (const extra of ['dom.ts', 'session.ts']) {
+    const abs = join(SHELL_DIR, extra);
+    if (existsSync(abs)) list.push({ path: extra, text: readFileSync(abs, 'utf8') });
+  }
   for (const sub of ['core', 'commands']) {
     const dir = join(SHELL_DIR, sub);
     for (const abs of listTs(dir)) {
