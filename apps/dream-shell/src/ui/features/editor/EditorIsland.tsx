@@ -1,7 +1,8 @@
 /**
  * F10 编辑器核心岛（#4 选区工具条 / #5 ghost pill + bar / #10 状态条 tooltip）。
  *
- * 三块共用一棵 root（index.html 的 `#reactEditor` 隐藏挂载点，app.js 启动时 mountEditor 一次）：
+ * 三块共用一棵 root（index.html 的 `#reactEditor` 挂载点——不能加 hidden，pill/bar 是它的直接子节点；
+ *  app.js 启动时 mountEditor 一次）：
  *  - #4 选区工具条：kit/Popover 非模态（modal={false}、不抢焦点、无 backdrop）；开合真源
  *    app.js 的 selHost/selDlg（layer:'sel' 守卫层 prio 20）；escClosable={false} → Esc 不吞、
  *    经 document 的 layerStack.closeTop() 唯一权威关层；锚点 = 选区 range 的视口矩形（VirtualElement）；

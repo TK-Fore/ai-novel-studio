@@ -196,6 +196,10 @@ import { createSessionCommands } from './session.ts';
     },
     styleRetry: function () { ctx.commands.drawer.styleRetry(); },
     styleSwitchLayer: function (layer) { ctx.commands.drawer.styleSwitchLayer(layer); },
+    styleToggleRule: function (ruleId, enabled) { ctx.commands.drawer.styleToggleRule(ruleId, enabled); },
+    styleApplyDraft: function () { ctx.commands.drawer.styleApplyDraft(); },
+    styleResetDraft: function () { ctx.commands.drawer.styleResetRule(); },
+    styleDismissDraft: function () { ctx.commands.drawer.styleDismissRule(); },
   } });
 
   // 设置 / 主题 / 字号 / 导出排版接线

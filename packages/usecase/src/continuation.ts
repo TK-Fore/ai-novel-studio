@@ -191,6 +191,34 @@ export function buildContinuationRequest(context: string): ContinuationRequest {
   };
 }
 
+/** 文风卡规则的 prompt 行输入（S5a：`开启` 的规则才传进来）。 */
+export interface StyleCardPromptRule {
+  kind: string;
+  text: string;
+}
+
+/**
+ * 文风卡开关行（S5a）：把「开着」的规则拼成 user 消息尾部一行：
+ *   `\n【文风卡】禁止：别写「仿佛」；鼓励：多写短句`
+ * 顺序随入参（卡上固定 禁止→风险→鼓励）；单条 ≤40 字、整行 ≤240 字；空 → 空串（保持请求逐字节不变）。
+ */
+export function styleCardPromptLines(rules?: readonly StyleCardPromptRule[] | null): string {
+  if (!rules || !rules.length) return '';
+  const label: Record<string, string> = { ban: '禁止', risk: '风险', boost: '鼓励' };
+  const parts: string[] = [];
+  let total = 0;
+  for (const r of rules) {
+    const kind = label[String(r?.kind ?? '')] ?? '';
+    const text = String(r?.text ?? '').trim().replace(/\s*\n+\s*/g, ' ').slice(0, 40);
+    if (!kind || !text) continue;
+    const piece = `${kind}：${text}`;
+    if (total + piece.length > 240) break;
+    total += piece.length + 1;
+    parts.push(piece);
+  }
+  return parts.length ? `\n【文风卡】${parts.join('；')}` : '';
+}
+
 /* ======================= P1：写法约束（style） ======================= */
 
 /**
@@ -244,12 +272,13 @@ export function buildMultiParagraphRequest(
   context: string,
   n: number,
   style?: ContinuationStyle | null,
+  cardRules?: readonly StyleCardPromptRule[] | null,
 ): ContinuationRequest {
   const count = Math.max(2, Math.min(3, Math.floor(Number(n) || 2)));
   return {
     messages: [
       { role: 'system', content: multiParagraphSystemPrompt(count) },
-      { role: 'user', content: String(context ?? '') + stylePromptLines(style) },
+      { role: 'user', content: String(context ?? '') + stylePromptLines(style) + styleCardPromptLines(cardRules) },
     ],
     temperature: 0.9,
     maxTokens: count * 420,
@@ -344,10 +373,15 @@ function normN(n: unknown, allowSingle: boolean): number {
 }
 
 /** 单段请求 + 写法约束行（`stylePromptLines` 落在 user 消息尾部，格式同 §4.5）。 */
-function requestFor(context: string, n: number, style?: ContinuationStyle | null): ContinuationRequest {
-  if (n !== 1) return buildMultiParagraphRequest(context, n, style);
+function requestFor(
+  context: string,
+  n: number,
+  style?: ContinuationStyle | null,
+  cardRules?: readonly StyleCardPromptRule[] | null,
+): ContinuationRequest {
+  if (n !== 1) return buildMultiParagraphRequest(context, n, style, cardRules);
   const req = buildContinuationRequest(context);
-  const extra = stylePromptLines(style);
+  const extra = stylePromptLines(style) + styleCardPromptLines(cardRules);
   const last = req.messages[req.messages.length - 1];
   if (extra && last) last.content = last.content + extra;
   return req;

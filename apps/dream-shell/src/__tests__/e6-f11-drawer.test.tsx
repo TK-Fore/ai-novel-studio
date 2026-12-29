@@ -62,6 +62,10 @@ function makeActions(): MockActions {
     styleWriteFirst: vi.fn(),
     styleRetry: vi.fn(),
     styleSwitchLayer: vi.fn(),
+    styleToggleRule: vi.fn(),
+    styleApplyDraft: vi.fn(),
+    styleResetDraft: vi.fn(),
+    styleDismissDraft: vi.fn(),
   };
 }
 const asActions = (m: MockActions): DrawerActions => m as unknown as DrawerActions;
@@ -405,7 +409,7 @@ describe('F11 · StylePanel（React 版；#18 Meter 走 kit/Meter）', () => {
     expect(actions.styleRetry).toHaveBeenCalledTimes(1);
   });
 
-  it('有卡只读：cardLine / 读感 4 行 / 规则行（data-enabled），无开关与输入控件', async () => {
+  it('有卡：cardLine / 读感 4 行 / 规则行（data-enabled）+ 每条一个开关（S5a：文字仍不可编辑，无 textarea/select）', async () => {
     const withRules: StyleCard = {
       ...readyCard(),
       rules: [{ id: 'r1', kind: 'ban', text: '别写「仿佛」。', enabled: true }],
@@ -420,7 +424,12 @@ describe('F11 · StylePanel（React 版；#18 Meter 走 kit/Meter）', () => {
     const rule = panel.querySelector('.style-rule')!;
     expect(rule.getAttribute('data-enabled')).toBe('true');
     expect(panel.querySelector('.style-rule-sym')!.textContent).toBe('⊘');
-    expect(panel.querySelectorAll('input, textarea, select, [role="switch"]')).toHaveLength(0);
+    // S5a：每条规则一个 role=switch（只改草稿），文字不可编辑（无 textarea / select / contenteditable）
+    const sw = rule.querySelector('[role="switch"]')!;
+    expect(sw).not.toBeNull();
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(panel.querySelectorAll('textarea, select, [contenteditable]')).toHaveLength(0);
+    expect(panel.querySelector('[data-style-act="apply"]')).not.toBeNull();
   });
 
   it('tabs：两枚 role=tab + data-style-layer + aria-selected/data-active/is-active；点 → styleSwitchLayer', async () => {

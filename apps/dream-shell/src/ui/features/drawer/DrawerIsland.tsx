@@ -29,6 +29,14 @@ export interface DrawerActions {
   styleWriteFirst(): void;
   styleRetry(): void;
   styleSwitchLayer(layer: StyleLayer): void;
+  /** S5a：规则开关草稿（只改草稿，不写盘）。 */
+  styleToggleRule(ruleId: string, enabled: boolean): void;
+  /** S5a：「重新写」= 写盘 + 关面板 + 以同一 (el, at) 重开 ghost。 */
+  styleApplyDraft(): void;
+  /** S5a：「恢复上次」= 草稿回到 applied。 */
+  styleResetDraft(): void;
+  /** S5a：「先不用」= 丢弃草稿并关面板。 */
+  styleDismissDraft(): void;
 }
 
 /** `window.matchMedia(query).matches` 的响应式版本（无需时返回 fallback）。 */
@@ -177,6 +185,10 @@ function DrawerBody({ actions, rootRef }: { actions: DrawerActions; rootRef: Ref
             writeFirst: () => actions.styleWriteFirst(),
             retry: () => actions.styleRetry(),
             switchLayer: (layer) => actions.styleSwitchLayer(layer),
+            toggleRule: (ruleId, enabled) => actions.styleToggleRule(ruleId, enabled),
+            applyDraft: () => actions.styleApplyDraft(),
+            resetDraft: () => actions.styleResetDraft(),
+            dismissDraft: () => actions.styleDismissDraft(),
           }}
         />
       ) : null}

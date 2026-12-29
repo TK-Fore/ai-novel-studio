@@ -16,6 +16,13 @@ import {
   stylePanelLoading,
   stylePanelWithCard,
   stylePanelFailed,
+  styleToggleRule as toggleRuleState,
+  styleResetDraft,
+  styleApplyDiff,
+  styleEnabledRules,
+  stylePanelApplying,
+  stylePanelApplied,
+  stylePanelApplyFailed,
   STYLE_COPY,
   splitPlan,
 } from '../../ui/features/continuation/state';
@@ -481,12 +488,15 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
 
   function closeStylePanel(fromPop?: boolean): void {
     if (stylePanelState === null) return;
+    // W4：草稿还没生效就关（✕ / Esc / 点外 / 先不用）→ 丢弃 + toast「改动没有用上」，applied 不变。
+    const discarded = stylePanelState.dirty === true;
     stylePanelState = null;
     stylePanelAnchorEl = null;
     drawerShown = false;
     workbench.classList.remove('drawer-open');
     setDrawer({ mode: 'cand', title: '', ctx: { lead: '', doc: '', tail: '' }, loading: false, loadingText: '', isCont: false, source: '', cands: [], style: null });
     if (!fromPop) candDlg.close();
+    if (discarded) toast(STYLE_COPY.discardToast);
     setTimeout((ctx.commands as any).editor.updateToolbar, 0);
   }
 
@@ -520,6 +530,82 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     loadStyleCard();
   }
 
+  /* ---- S5a：规则开关草稿（只改 draft，不写盘；点「重新写」才生效）---- */
+  function styleToggleRule(ruleId: string, enabled: boolean): void {
+    if (!stylePanelState || stylePanelState.status === 'applying') return;
+    const next = toggleRuleState(stylePanelState, ruleId, enabled);
+    if (next === stylePanelState) return;
+    stylePanelState = next;
+    pushStyle();
+  }
+  function styleResetRule(): void {
+    if (!stylePanelState || stylePanelState.status === 'applying') return;
+    const next = styleResetDraft(stylePanelState);
+    if (next === stylePanelState) return;
+    stylePanelState = next;
+    pushStyle();
+  }
+  /** 「先不用」= 丢弃草稿并关面板（dirty 的 toast 在 closeStylePanel 里统一发）。 */
+  function styleDismissRule(): void {
+    if (!stylePanelState) return;
+    closeStylePanel();
+  }
+  /**
+   * 「重新写」（S5a，唯一生效口）：
+   *  1) 把草稿里变了的开关逐条写 `styleRepo.setRuleEnabled`（成功就地更新 applied，失败 toast + 回滚）；
+   *  2) 关面板（此时 dirty 已清，不会再发「改动没有用上」）；
+   *  3) 以同一 (el, at) 重开 ghost（at 不变），把当前开着的规则带给续写请求。
+   * 没有改动时也走 2/3（=「用这张卡再写一版」）。
+   */
+  function styleApplyDraft(): void {
+    if (!stylePanelState || stylePanelState.status === 'applying') return;
+    const st = stylePanelState;
+    const diff = styleApplyDiff(st);
+    const anchorEl = stylePanelAnchorEl;
+    const at = st.anchor && typeof st.anchor.at === 'number' ? st.anchor.at : null;
+    const rules = styleEnabledRules(st);
+    const goGhost = function () {
+      if (!anchorEl || !anchorEl.isConnected) return;
+      (ctx.commands as any).ghost.startGhostFlow(anchorEl, at, { cardRules: rules });
+    };
+    if (!diff.length) {
+      stylePanelState = stylePanelApplied(st, st.card);
+      closeStylePanel();
+      goGhost();
+      return;
+    }
+    const applying = stylePanelApplying(st);
+    stylePanelState = applying;
+    pushStyle();
+    let chain: any = Promise.resolve({ ok: true as boolean, card: null as any });
+    diff.forEach(function (d) {
+      chain = chain.then(function (prev: any) {
+        if (!prev || !prev.ok) return prev;
+        return styleRepo.setRuleEnabled(d.id, d.enabled);
+      });
+    });
+    chain.then(function (r: any) {
+      // 面板已被别处关掉/重开（不是本次 applying 的这一份）→ 丢弃回写
+      if (stylePanelState !== applying) return;
+      if (r && r.ok) {
+        stylePanelState = stylePanelApplied(applying, r.card || applying.card);
+        closeStylePanel();
+        goGhost();
+        return;
+      }
+      recordError('style.card', new Error('setRuleEnabled ' + String((r && r.code) || 'failed')), 'styleRepo.setRuleEnabled');
+      stylePanelState = stylePanelApplyFailed(applying);
+      pushStyle();
+      toast(STYLE_COPY.applyFailedToast);
+    }).catch(function (err: any) {
+      recordError('style.card', err, 'styleRepo.setRuleEnabled');
+      if (stylePanelState !== applying) return;
+      stylePanelState = stylePanelApplyFailed(applying);
+      pushStyle();
+      toast(STYLE_COPY.applyFailedToast);
+    });
+  }
+
   return {
     drawerState, drawerSeq, drawerShown, drawerO, candHost, candDlg, stylePanelState, stylePanelAnchorEl,
     shortErr, candidateRequest, parseCandidates, showDrawerShell, ctxSel, candVMs, pushDrawer, renderCands,
@@ -528,5 +614,6 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     noteChoice, noteGhostChoice,
     isDrawerOpen, isStyleOpen, getStylePanelState, setStylePanelState, getStylePanelAnchorEl,
     styleSwitchLayer, styleRetry,
+    styleToggleRule, styleResetRule, styleDismissRule, styleApplyDraft,
     };
 }

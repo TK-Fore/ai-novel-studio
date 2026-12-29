@@ -1354,6 +1354,9 @@
   .style-panel-head { display: flex; align-items: center; gap: var(--sp-2); }
   .style-panel-title { font-size: var(--fs-md); font-weight: 600; color: var(--ink); }
   .style-panel-close { margin-left: auto; }
+  /* S5a：dirty 时右上「恢复上次」插在 ✕ 前面（自己吃掉 auto 边距，✕ 贴右） */
+  .style-reset-btn { margin-left: auto; min-height: 30px; padding: 3px 10px; font-size: var(--fs-xs); }
+  .style-panel-head .style-reset-btn + .style-panel-close { margin-left: 0; }
   .style-tabs { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line-soft); border-radius: var(--r-pill); }
   .style-tab {
     border: 0; border-radius: var(--r-pill); padding: 3px 10px; background: transparent;
@@ -1399,12 +1402,35 @@
   .style-sample-text { margin: 0; padding: 8px 10px; border-left: 2px solid var(--line); font-size: var(--fs-sm); line-height: var(--lh-relax); color: var(--ink-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
   .style-sample-where { font-size: var(--fs-xs); color: var(--ink-faint); }
   .style-rule-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .style-rule { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-sm); line-height: var(--lh-snug); color: var(--ink-soft); }
+  .style-rule { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); line-height: var(--lh-snug); color: var(--ink-soft); }
   .style-rule-sym { flex: 0 0 auto; width: 14px; text-align: center; font-weight: 600; }
+  /* S5a：规则行右侧开关（文字仍不可编辑；开关只改草稿） */
+  .style-rules-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+  .style-rules-count { font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+  .style-rule-text { flex: 1; min-width: 0; }
+  /* 开关本体走 kit/Switch（.ui-switch 38×22），这里只负责不压缩 */
+  .style-rule-switch { flex: 0 0 auto; }
   .style-rule.is-ban .style-rule-sym { color: var(--hard); }
   .style-rule.is-risk .style-rule-sym { color: var(--warn); }
   .style-rule.is-boost .style-rule-sym { color: var(--brand); }
-  .style-rule[data-enabled='false'] { color: var(--ink-faint); text-decoration: line-through; }
+  .style-rule[data-enabled='false'] .style-rule-text { color: var(--ink-faint); text-decoration: line-through; }
+
+  /* S5a：待生效条（--warn 语义）+ 底部按钮区（手机常驻、重新写 48px） */
+  .style-honest { color: var(--ink-soft); }
+  .style-panel-foot { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--line-soft); }
+  .style-pending {
+    display: flex; align-items: baseline; gap: var(--sp-2); padding: 7px 10px;
+    border: 1px solid var(--warn); border-left-width: 3px; border-radius: 9px;
+    font-size: var(--fs-xs); line-height: var(--lh-snug); color: var(--ink);
+  }
+  .style-pending-badge { flex: 0 0 auto; font-weight: 600; color: var(--warn); }
+  .style-pending-text { color: var(--ink-soft); }
+  .style-applying { color: var(--ink-faint); }
+  .style-panel-acts { display: flex; align-items: center; gap: var(--sp-2); }
+  .style-apply-btn { flex: 1; min-height: 40px; }
+  .style-apply-btn.is-primary { border-color: var(--brand); background: var(--brand); color: var(--brand-ink); font-weight: 600; }
+  .style-apply-btn.is-quiet { border-color: var(--line); background: transparent; color: var(--ink-soft); font-weight: 500; }
+  .style-dismiss-btn { min-height: 40px; }
 
   /* 续写方案卡（.cand 的续写变体）：来源染色 + planner 卡头 */
   .cand .cand-label { font-size: var(--fs-xs); color: var(--ink-faint); }
@@ -1419,6 +1445,13 @@
        —— 不重置 width 的话 #drawer[data-mode='style'] 的 336px 会把 sheet 挤成左侧一条 */
     #drawer[data-mode='style'] { width: auto; height: min(var(--style-sheet-h), calc(var(--vvh, 100dvh) - 56px)); }
     #drawer[data-mode='style'] .style-panel-inner { padding: 0 var(--sp-4) calc(var(--sp-5) + env(safe-area-inset-bottom, 0px)); }
+    /* W12：底部「重新写」48px 常驻（sticky 贴在 sheet 底，滚动时也在） */
+    #drawer[data-mode='style'] .style-panel-foot {
+      position: sticky; bottom: 0; margin-top: auto;
+      background: var(--panel); padding-top: var(--sp-2); padding-bottom: var(--sp-1);
+    }
+    #drawer[data-mode='style'] .style-apply-btn,
+    #drawer[data-mode='style'] .style-dismiss-btn { min-height: 48px; font-size: var(--fs-base); }
   }
 
 /* ================= E7 插件宿主：入口隐藏 + 设置 → 插件 卡片 =================

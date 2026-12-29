@@ -58,13 +58,17 @@ function readyCard(): StyleCard {
 /* ============================ state.ts · 纯函数 ============================ */
 
 describe('state.ts · 初值 / 打开 / 关闭', () => {
-  it('createStylePanel：关着、layer=mine、无锚点无卡、idle', () => {
+  it('createStylePanel：关着、layer=mine、无锚点无卡、idle（S5a：applied/draft/dirty/status 初值）', () => {
     expect(createStylePanel()).toEqual({
       open: false,
       layer: 'mine',
       anchor: null,
       card: null,
       cardStatus: 'idle',
+      applied: null,
+      draft: null,
+      dirty: false,
+      status: 'idle',
     });
   });
 

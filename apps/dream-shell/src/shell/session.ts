@@ -145,6 +145,19 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
   }
 
   /* ================= 手机壳层绑定 ================= */
+  /** 手机端「换个写法…」入口（⋯ 更多 sheet，B 案；桌面唯一入口仍是段尾 pill 的 ▾）。
+   *  anchor = 光标所在段 → 当前文档末段（caretPara 口径：只在有选区时取 startContainer，不要求焦点在正文）。 */
+  function openMobileStylePanel() {
+    var sel = window.getSelection();
+    var caretNode = sel && sel.rangeCount ? sel.getRangeAt(0).startContainer : null;
+    var anchorEl = caretNode ? commands().editor.paraOf(caretNode) : null;
+    var doc = activeDoc();
+    if (!anchorEl && doc && doc.paras && doc.paras.length) {
+      anchorEl = prose.querySelector('.para[data-id="' + doc.paras[doc.paras.length - 1].id + '"]');
+    }
+    if (!anchorEl || !anchorEl.isConnected) return;
+    commands().drawer.openStylePanel(anchorEl, commands().editor.paraText(anchorEl).length);
+  }
   function installShellBindings() {
     var mMenuBtn = $('#mMenuBtn'), mDreamBtn = $('#mDreamBtn'), mMoreBtn = $('#mMoreBtn');
     if (mMenuBtn) mMenuBtn.addEventListener('click', function () {
@@ -152,13 +165,19 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
     });
     if (mDreamBtn) mDreamBtn.addEventListener('click', function () { commands().dream.openDream(); });
     if (mMoreBtn) mMoreBtn.addEventListener('click', function () {
-      var moreItems = [
+      var moreItems: any[] = [
         { label: '导出', sub: 'TXT / Markdown · 排版设置', onPick: function () { commands().system.openExport(); } },
         { label: '设置', sub: '主题与导出默认值', onPick: function () { commands().system.openSettings(); } },
+      ];
+      // 手机端的「换个写法…」入口（B 案：桌面走段尾 ▾，手机无 pill/▾，挂到 ⋯ 更多 sheet）
+      if (!ctx.commands.plugins || ctx.commands.plugins.isEnabled('plugin-style-card')) {
+        moreItems.push({ label: '我的文风卡', sub: '换个写法 · 开关规则', onPick: function () { openMobileStylePanel(); } });
+      }
+      moreItems.push(
         { label: '切换明暗', sub: '现在是' + themeInfo(getTheme()).name + '，点一下换到' + (themeInfo(getTheme()).mode === 'dark' ? '明色' : '暗色'), onPick: function () { toggleTheme(); } },
         { label: '字号 · ' + formatFs(currentFs()), sub: '点按切换正文字号（也可用底部 A− / A+）', onPick: function () { cycleFsPreset(); } },
         { label: '手势提示', onPick: function () { toast('点段落 → ✦ 续写；选中文字 → 底部改写；梦境里切 tab 看暂存稿'); } },
-      ];
+      );
       if (ctx.commands.plugins && !ctx.commands.plugins.isEnabled('plugin-export')) moreItems.shift();
       commands().chapters.showSheet({ title: '更多', items: moreItems });
     });

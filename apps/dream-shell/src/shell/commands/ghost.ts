@@ -13,6 +13,7 @@ import {
   resolveAnchor,
   stripRepeatedPrefix,
   ghostBadgeText,
+  styleCardPromptLines,
 } from '../continuation';
 import { createRafScheduler, isInPane } from '../../ui/services/anchor';
 import { blockedFor, blockersFromDom } from '../../ui/services/overlays';
@@ -406,9 +407,11 @@ export function createGhostCommands(ctx: any, deps: GhostDeps) {
   /**
    * 续写统一入口：解析 at 锚点（resolveAnchor）→ 有模型走 live，否则走本地草稿（template）。
    * at 为 null/undefined 视作段尾；段首（at=0 非空段）与无上文空段直接给指引文案、不发起。
+   * opts.cardRules（S5a）：文风卡「重新写」带进来的开启规则（{kind,text}[]），只进 live 请求尾部。
    */
-  function startGhostFlow(el: any, at: number | null | undefined): void {
+  function startGhostFlow(el: any, at: number | null | undefined, opts?: any): void {
     if (!el || !el.isConnected) return;
+    var cardRules = opts && Array.isArray(opts.cardRules) && opts.cardRules.length ? opts.cardRules : null;
     var base = commands().editor.paraText(el);
     var anc = resolveAnchor({ before: base, at: at, prevTexts: prevParaTexts(el) });
     if (!anc.ok) {
@@ -421,18 +424,18 @@ export function createGhostCommands(ctx: any, deps: GhostDeps) {
     commands().editor.hideToolbar();
     prose.setAttribute('aria-busy', 'true');
     var adapter = getActiveAdapter();
-    if (adapter) { startGhostFlowLive(el, base, anc.at, anc.context, adapter); return; }
+    if (adapter) { startGhostFlowLive(el, base, anc.at, anc.context, adapter, cardRules); return; }
     startGhostFlowScripted(el, base, anc.at, anc.context, 'template');
   }
 
   /* 真实模型：流式续写；失败自动退回本地草稿（灰 + 本地草稿标）并在 toast 里给出「重试」。 */
-  function startGhostFlowLive(el: any, base: string, at: number, context: any, adapter: any): void {
+  function startGhostFlowLive(el: any, base: string, at: number, context: any, adapter: any, cardRules?: any): void {
     var reqId = uid('g');
     var flow: any = {
       el: el, at: at, before: base, state: 'pending', candidates: [], idx: 0,
       span: null, textEl: null, badgeEl: null, timer: null, streamTimer: null,
       slowTimer: null, stopTimer: null, adapter: adapter, live: true, reqId: reqId,
-      source: 'model', slow: false,
+      source: 'model', slow: false, cardRules: cardRules || null,
     };
     ghost = flow;
     armGhostGuard();
@@ -447,7 +450,13 @@ export function createGhostCommands(ctx: any, deps: GhostDeps) {
     updateGhostPill();
     armGhostWatch(flow, reqId);
     var full = '';
-    adapter.generate(buildContinuationRequest(context), {
+    var req = buildContinuationRequest(context);
+    if (cardRules && cardRules.length) {
+      var extra = styleCardPromptLines(cardRules);
+      var lastMsg = req.messages[req.messages.length - 1];
+      if (extra && lastMsg) lastMsg.content = lastMsg.content + extra;
+    }
+    adapter.generate(req, {
       onToken: function (delta: string) {
         if (ghost !== flow || flow.reqId !== reqId) return;
         full += delta;
@@ -478,7 +487,7 @@ export function createGhostCommands(ctx: any, deps: GhostDeps) {
       removeGhost();
       if (err && err.name === 'AbortError') return;
       recordError('model.generate', err, 'ghost');
-      toast('模型没回话，先用本地草稿垫着（不是模型写的）', '重试', function () { startGhostFlow(el, at); });
+      toast('模型没回话，先用本地草稿垫着（不是模型写的）', '重试', function () { startGhostFlow(el, at, cardRules ? { cardRules: cardRules } : undefined); });
       startGhostFlowScripted(el, base, at, context, 'template');
     });
   }
