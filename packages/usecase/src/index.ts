@@ -131,3 +131,27 @@ export {
   type RequestContinuationInput,
   type RequestContinuationResult,
 } from './continuation.js';
+
+/* ================= 设定总览 · 人物关系（§14；零 IO 纯投影） ================= */
+
+export {
+  REL_ATTR_PREFIX,
+  REL_TYPES,
+  isRelType,
+  projectRelations,
+  relationOf,
+  relationsAround,
+  relTargetOf,
+  unconnectedPeople,
+  type RelType,
+  type RelationView,
+} from './settings/relations.js';
+
+export {
+  OVERVIEW_GROUPS,
+  buildOverview,
+  personSummary,
+  type OverviewGroupKey,
+  type OverviewView,
+  type PersonSummary,
+} from './settings/overview.js';

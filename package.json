@@ -32,6 +32,8 @@
     "@codemirror/commands": "^6.11.2",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.3",
+    "@dagrejs/dagre": "^3.1.5",
+    "@xyflow/react": "^13.1.0",
     "better-sqlite3": "13.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
