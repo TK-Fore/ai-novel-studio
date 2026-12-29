@@ -158,8 +158,10 @@
 <!-- F7 手机 dock（#7）：由 ui/features/mobile/MobileDock.tsx 经 mountMobileDock 渲染进 #reactDock -->
 <div id="reactDock"></div>
 <!-- F10 编辑器核心挂载点（#4 选区工具条 Popover / #5 ghost pill+bar / #10 状态条 tooltip）：
-     由 ui/features/editor/EditorIsland.tsx 经 mountEditor 渲染（选区工具条 portal 到 body，状态条 portal 回 .rd-slot） -->
-<div id="reactEditor" hidden></div>
+     由 ui/features/editor/EditorIsland.tsx 经 mountEditor 渲染（选区工具条 portal 到 body，状态条 portal 回 .rd-slot）
+     不能加 hidden：pill/bar 是 position:fixed 的兄弟子节点，祖先 display:none 会让它们整棵不渲染（S5a 实机定位）；
+     其余岛的 hidden 只遮自己的占位，节点全 portal 到 body，这里不行 -->
+<div id="reactEditor"></div>
 
 <!-- ============ 梦境（= 抉择模式） ============ -->
 <section class="dream-layer" id="dreamLayer" hidden data-tab="steps" aria-label="梦境（抉择模式）">

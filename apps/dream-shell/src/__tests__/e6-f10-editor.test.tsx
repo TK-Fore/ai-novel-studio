@@ -447,6 +447,8 @@ describe('F10 · 静态接线（index.html / app.js / shell.css）', () => {
     expect(INDEX_HTML).not.toContain('id="sbAi"');
     expect(INDEX_HTML).not.toContain('id="sbModel"');
     expect(INDEX_HTML).toContain('id="reactEditor"');
+    // #reactEditor 不能带 hidden：ghost pill / bar 是它的直接子节点（fixed 也不是 escape），祖先 display:none 会整棵不渲染（S5a 实机定位）
+    expect(INDEX_HTML).not.toContain('id="reactEditor" hidden');
     expect(INDEX_HTML).toContain('id="slotSbDoc"');
     expect(INDEX_HTML).toContain('id="slotSbAi"');
     expect(INDEX_HTML).toContain('id="slotSbModel"');
