@@ -47,6 +47,8 @@ export type {
   SecretStore,
   StyleCardRepo,
   SyncPort,
+  WorldEventRepo,
+  WorldEventScope,
   WorksPort,
   WorkspacePort,
   WorkMetaView,
@@ -155,3 +157,19 @@ export {
   type OverviewView,
   type PersonSummary,
 } from './settings/overview.js';
+
+/* ================= 世界事件 → 快照（数据源：WorldEvent，2026-12-29 拍板） ================= */
+
+export {
+  ENTITY_TYPES,
+  WORLD_EVENT_TYPES,
+  buildProposedEvent,
+  isEntityType,
+  isWorldEventType,
+  normalizeWorldEvent,
+  snapshotFromEvents,
+  stableHash,
+  type DraftBuildResult,
+  type DraftErrorCode,
+  type WorldEventDraft,
+} from './world/snapshot.js';

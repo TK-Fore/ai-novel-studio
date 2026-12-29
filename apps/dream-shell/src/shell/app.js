@@ -5,6 +5,7 @@ import { initErrorLog } from './error-log.ts';
 import { toast } from '../ui/features/feedback/toast-bridge.ts';
 import { mountFeedback } from '../ui/features/feedback/FeedbackIsland.tsx';
 import { createLocalStyleCardRepo } from '../data/style-card-store.ts';
+import { createLocalWorldEventRepo } from '../data/world-event-store.ts';
 import { layerStack } from '../ui/services/layer-stack.ts';
 import { createUndoStack } from '../ui/services/undo.ts';
 import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
@@ -35,6 +36,7 @@ import { createChaptersCommands } from './commands/chapters.ts';
 import { createShelfCommands } from './commands/shelf.ts';
 import { createSystemCommands } from './commands/system.ts';
 import { createPluginsCommands } from './commands/plugins.ts';
+import { createWorldCommands } from './commands/world.ts';
 import { createShellDom } from './dom.ts';
 import { createSessionCommands } from './session.ts';
 
@@ -127,6 +129,13 @@ import { createSessionCommands } from './session.ts';
   ctx.commands.shelf = createShelfCommands(ctx, commandsDeps);
   ctx.commands.system = createSystemCommands(ctx, commandsDeps);
   ctx.commands.plugins = createPluginsCommands(ctx, commandsDeps);
+  // 世界设定（WorldEvent 数据源）：仓储在 data/world-event-store.ts；录入入口在设置弹窗「世界设定」段
+  var worldRepo = createLocalWorldEventRepo();
+  ctx.commands.world = createWorldCommands(ctx, {
+    repo: worldRepo,
+    currentBookId: commandsDeps.currentBookId,
+    now: function () { return new Date().toISOString(); },
+  });
 
   var session = createSessionCommands(ctx, { state: state, undoStack: undoStack, idSeq: idSeq, activeDoc: activeDoc, host: host, dom: dom, toast: toast, getDrawer: getDrawer });
   session.loadWorkspace();
@@ -209,6 +218,8 @@ import { createSessionCommands } from './session.ts';
     openLog: function () { ctx.commands.system.openLog(); },
     setPluginEnabled: function (id, enabled, opts) { return ctx.commands.plugins.setEnabled(id, enabled, opts); },
     uninstallPlugin: function (id) { return ctx.commands.plugins.uninstall(id); },
+    addWorldEvent: function (draft) { return ctx.commands.world.addEvent(draft); },
+    refreshWorld: function () { return ctx.commands.world.refresh(); },
   } });
 
   // 会话事件（键盘 / 标题回车 / 手机壳层 / 视口 / 启动监听）

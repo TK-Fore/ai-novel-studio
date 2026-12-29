@@ -13,6 +13,7 @@
  */
 
 import type { ModelAdapter } from '@novel/dream-core';
+import type { ProposedEvent, WorldEvent } from '@novel/contracts';
 import type { ChoiceEvent, ChoiceKind, StyleCard } from './style/types.js';
 
 /* ================= 文档读写（DocReader / DocWriter） ================= */
@@ -178,6 +179,27 @@ export interface SyncPort {
   push(events: readonly ChoiceEvent[]): Promise<{ accepted: number }>;
 }
 
+/* ================= 世界事件（WorldEvent 数据源，2026-12-29 拍板） ================= */
+
+/** 世界事件的作用域：同一本书里按 branch/timeline 隔离（缺省 main / T1）。 */
+export interface WorldEventScope {
+  projectId: string;
+  branchId: string;
+  timelineId: string;
+}
+
+/**
+ * 世界事件仓端口（append-only）：**世界快照的唯一数据源**。
+ * 语义：
+ *  - `append` 只增不改；按 `id` / `contentHash` 幂等（重复追加 = no-op，不报错）；
+ *  - `list` 按 scope 过滤（`projectId/branchId/timelineId` 给了就必须相等）；
+ *  - 可序列化纯数据，全 Promise —— 浏览器 localStorage / Electron SQLite / 云端同形。
+ */
+export interface WorldEventRepo {
+  append(events: readonly WorldEvent[]): Promise<{ ok: true; appended: number } | { ok: false; code: 'write-failed' }>;
+  list(scope: Partial<WorldEventScope>): Promise<WorldEvent[]>;
+}
+
 /* ================= 用例层拿到的端口包 ================= */
 
 /**
@@ -194,6 +216,7 @@ export interface Ports {
   works?: WorksPort;
   secrets?: SecretStore;
   sync?: SyncPort;
+  worldEvents?: WorldEventRepo;
 }
 
 /** 记账事件里出现的 kind 全量（供 adapter 做白名单校验，避免脏数据进库）。 */

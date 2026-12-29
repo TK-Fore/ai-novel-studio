@@ -18,6 +18,7 @@ import { PERMISSION_BADGE, PERMISSION_COPY, PERMISSION_ORDER, type PluginPermiss
 import { API_PROTOCOLS, baseUrlCredentialHint, type ModelEntry, type ProviderErrors } from '@novel/dream-core';
 import { getLog, logCountText, subscribeLog } from '../log/log-store';
 import { SettingsOptsInline, ThemeGridInline } from './SettingsIsland';
+import { WorldEventSection, type WorldEventDraft } from '../world/WorldEventSection';
 import {
   cancelProviderForm,
   clearProviderKey,
@@ -41,6 +42,9 @@ export interface SettingsActions {
   setPluginEnabled?(id: string, enabled: boolean, opts?: { confirmed?: boolean }): void;
   /** E7 卸载第三方插件（仅可卸插件显示入口） */
   uninstallPlugin?(id: string): void;
+  /** 世界设定（WorldEvent 数据源）：最小录入入口 → commands/world.ts */
+  addWorldEvent?(draft: WorldEventDraft): Promise<{ ok: boolean; message?: string }> | { ok: boolean; message?: string };
+  refreshWorld?(): void;
 }
 
 /* ================= 插件（E7） ================= */
@@ -674,6 +678,9 @@ export function SettingsDialog({ host, actions }: { host: ReactDialogHost; actio
                   ))}
                 </ul>
               </section>
+              {actions.addWorldEvent ? (
+                <WorldEventSection actions={{ addEvent: actions.addWorldEvent, refresh: actions.refreshWorld }} />
+              ) : null}
               <section className="set-section">
                 <h3>关于</h3>
                 <p className="set-about">

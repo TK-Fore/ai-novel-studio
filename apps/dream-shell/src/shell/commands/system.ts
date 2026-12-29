@@ -266,6 +266,7 @@ export function createSystemCommands(ctx: any, deps: SystemDeps) {
   function openSettings() {
     if (settingsDlg.isOpen()) return;
     syncLogStore();
+    if (commands().world && commands().world.refresh) void commands().world.refresh();
     if (!settingsDlg.open()) return;
     commands().ghost.updateGhostPill();
   }
