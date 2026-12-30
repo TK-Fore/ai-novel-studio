@@ -1476,3 +1476,143 @@
 .set-section .plg-status { font-size: var(--fs-xs, 11px); color: var(--ink-faint); }
 .set-section .plg-status.is-off { color: var(--warn, var(--ink-faint)); }
 .set-section .plg-acts { display: flex; justify-content: flex-end; }
+
+/* ================= T1 · 设定总览（工作台互斥视图，同书架层：不占 layerStack、不新增 Esc 层） =================
+ * 显隐：body.overview-open（commands/overview.ts open/close）；<1240 布局自动收成上下滚动，不锁横向。 */
+.overview-layer {
+  position: fixed; left: 0; right: 0;
+  top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px));
+  bottom: calc(var(--sbh) + env(safe-area-inset-bottom, 0px));
+  z-index: calc(var(--z-shelf) + 1);
+  display: flex; flex-direction: column; overflow: auto;
+  background: var(--bg);
+  opacity: 0; pointer-events: none; transform: translateY(6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+body.overview-open .overview-layer { opacity: 1; pointer-events: auto; transform: none; }
+.ov-head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 16px;
+  padding: 10px max(20px, env(safe-area-inset-left, 0px)) 10px max(20px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.ov-title { display: flex; align-items: baseline; gap: 10px; }
+.ov-title b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.ov-title span { font-size: 11px; color: var(--ink-faint); }
+.ov-body {
+  flex: 1 1 auto; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 18px;
+  padding: 18px clamp(16px, 3vw, 40px) 28px; max-width: 1160px; width: 100%; margin: 0 auto;
+}
+.ov-col-left { width: 236px; flex: 0 0 236px; }
+.ov-col-graph { width: 520px; flex: 0 1 520px; max-width: 100%; }
+.ov-graph { position: relative; }
+.ov-graph .rel { display: block; }
+.ov-graph .rel .e { fill: none; stroke-width: 1.5; }
+.ov-graph .rel .e.ally { stroke: var(--brand); }
+.ov-graph .rel .e.foe { stroke: var(--hard); }
+.ov-graph .rel .e.mentor { stroke: var(--warn); }
+.ov-graph .rel .e.kin { stroke: var(--ai); }
+.ov-graph .rel .e.other { stroke: var(--ink-faint); }
+.ov-graph .rel .lbl { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; fill: var(--ink-faint); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.ov-graph .rel .lbl.ally { fill: var(--brand); }
+.ov-graph .rel .lbl.foe { fill: var(--hard); }
+.ov-graph .rel .lbl.mentor { fill: var(--warn); }
+.ov-graph .rel .lbl.kin { fill: var(--ai); }
+.ov-graph .sgnode {
+  position: absolute; transform: translate(-50%, -50%);
+  min-width: 72px; height: 34px; padding: 0 9px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  font-size: 12px; color: var(--ink); white-space: nowrap; box-shadow: var(--shadow-sm);
+}
+.ov-graph .sgnode.cur { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); font-weight: 600; color: var(--brand); }
+.ov-graph .sgnode .gw { font-size: 10px; color: var(--ink-faint); }
+.ov-graph .sgnode.ghosted { border-style: dashed; color: var(--ink-faint); background: transparent; opacity: .68; }
+.ov-col-left .sgcol,
+.ov-col-left { position: static; }
+.sgcol .sg-h { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; font: 600 10.5px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; color: var(--ink-faint); }
+.sgcol .sg-h .cnt { margin-left: auto; color: var(--ink-faint); opacity: .8; font-weight: 400; }
+.sgcol .sg-item { display: flex; align-items: center; gap: 7px; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; font-size: 12px; color: var(--ink-soft); text-align: left; }
+.sgcol .sg-item.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.sgcol .sg-item .c { margin-left: auto; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); opacity: .85; }
+.sgcol .sg-item .d { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: 0 0 auto; }
+.sgcol .sg-item.on .d { background: var(--brand); }
+.sgcol .sg-item.ov-review { color: var(--warn); }
+.sgcol .sg-item.ov-review .d { background: var(--warn); }
+.sgcol .sg-sep { height: 1px; background: var(--line-soft); margin: 8px 0; }
+.sgcol .sg-note { font-size: 11px; color: var(--ink-faint); line-height: 1.7; padding: 0 8px; }
+.sg-entries { display: flex; flex-direction: column; gap: 2px; max-height: 180px; overflow: auto; }
+.sg-entry { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 8px; border: 0; border-radius: 6px; background: transparent; font-size: 12px; color: var(--ink-soft); text-align: left; }
+.sg-entry:hover { background: var(--hover); color: var(--ink); }
+.sg-entry b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sg-entry span { margin-left: auto; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); }
+.sg-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 0 0 12px; font-size: 11px; color: var(--ink-faint); }
+.sg-legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid var(--ink-faint); vertical-align: middle; margin-right: 5px; }
+.sg-legend i.ally { border-color: var(--brand); }
+.sg-legend i.foe { border-color: var(--hard); border-top-style: dashed; }
+.sg-legend i.mentor { border-color: var(--warn); }
+.sg-legend i.kin { border-color: var(--ai); }
+.sg-legend .ov-pres { margin-left: auto; }
+.sg-time { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 11px; color: var(--ink-faint); }
+.sg-time b { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--brand); }
+.sg-time input[type="range"] { width: 110px; accent-color: var(--brand); }
+.ov-card { width: 268px; flex: 0 1 268px; padding: 10px 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 11.5px; color: var(--ink-soft); box-shadow: var(--shadow-sm); }
+.ov-card .nm { font-size: 12.5px; font-weight: 600; color: var(--ink); display: flex; align-items: center; gap: 6px; }
+.ov-card .nm .st { margin-left: auto; font: 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 5px; border-radius: 4px; background: var(--bg); color: var(--ink-faint); }
+.ov-card .ln { display: flex; gap: 6px; padding: 3px 0; border-top: 1px dashed var(--line-soft); margin-top: 6px; }
+.ov-card .ln .k { flex: 0 0 52px; color: var(--ink-faint); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ov-card .ln .v { color: var(--ink-soft); min-width: 0; overflow-wrap: anywhere; }
+.ov-card-hint { line-height: 1.8; color: var(--ink-faint); margin-top: 6px; }
+.ov-jump { margin-left: 6px; border: 0; background: transparent; color: var(--brand); font-size: 11px; text-decoration: underline; text-underline-offset: 2px; }
+.ov-state, .ov-empty { padding: 40px 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--ink-soft); font-size: 12px; }
+
+#viewSeg.seg { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg); }
+#viewSeg.seg .ui-toggle[disabled] { opacity: .42; cursor: not-allowed; }
+
+/* ================= T1 · 编辑器右侧「资料」抽屉（⌘P，只读；复用 side 层 prio 40，不抢栅格列） =================
+ * 固定浮在右侧（顶到 appbar、底到状态条）；<1240 宽度收窄。显隐：body.ref-open + 快照 open。 */
+.ref-drawer {
+  position: fixed; top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px)); right: 0;
+  bottom: calc(var(--sbh) + env(safe-area-inset-bottom, 0px));
+  width: 320px; max-width: 92vw; z-index: calc(var(--z-drawer) + 2);
+  display: flex; flex-direction: column;
+  background: var(--panel); border-left: 1px solid var(--line);
+  box-shadow: -18px 0 44px rgba(0, 0, 0, .28);
+  transform: translateX(102%); transition: transform 180ms ease;
+}
+.ref-drawer.open { transform: none; }
+.ref-drawer .sd-tabs { display: flex; align-items: center; gap: 2px; padding: 8px 10px 0; border-bottom: 1px solid var(--line); }
+.ref-drawer .sd-tab { padding: 7px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; font-size: 11.5px; color: var(--ink-faint); }
+.ref-drawer .sd-tab.on { color: var(--brand); border-bottom-color: var(--brand); font-weight: 600; }
+.ref-drawer .sd-ro { font-size: 10.5px; color: var(--ink-faint); padding-bottom: 7px; }
+.ref-drawer .sd-close { margin-left: 4px; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); font-size: 12px; }
+.ref-drawer .sd-close:hover { background: var(--hover); color: var(--ink); }
+.ref-drawer .sd-body { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+.ref-drawer .sd-empty { padding: 24px 10px; font-size: 12px; line-height: 1.7; color: var(--ink-faint); text-align: center; }
+.ref-drawer .sd-person { border: 1px solid var(--line-soft); border-radius: 9px; background: var(--editor); }
+.ref-drawer .sd-person.on { border-color: var(--brand); }
+.ref-drawer .sd-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 9px; border: 0; border-radius: 9px; background: transparent; text-align: left; color: var(--ink-soft); }
+.ref-drawer .sd-row:hover { background: var(--hover); }
+.ref-drawer .sd-row .g { flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--brand-soft); color: var(--brand); font-size: 12px; font-weight: 600; }
+.ref-drawer .sd-row .t { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.ref-drawer .sd-row .t b { font-size: 12.5px; color: var(--ink); font-weight: 600; }
+.ref-drawer .sd-row .t span { font-size: 10.5px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ref-drawer .sd-row .where { margin-left: auto; flex: 0 0 auto; font-size: 10.5px; color: var(--ink-faint); }
+.ref-drawer .sd-card { margin: 0 8px 8px; padding: 8px 9px; border: 1px solid var(--line-soft); border-radius: 8px; background: var(--bg); font-size: 11.5px; color: var(--ink-soft); }
+.ref-drawer .sd-card .ln { display: flex; gap: 6px; padding: 3px 0; }
+.ref-drawer .sd-card .ln .k { flex: 0 0 48px; color: var(--ink-faint); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+.ref-drawer .sd-card .ln .v { min-width: 0; overflow-wrap: anywhere; }
+.ref-drawer .sd-card-act { display: flex; justify-content: flex-end; margin-top: 4px; }
+.ref-drawer .sd-jump { border: 1px solid var(--line); border-radius: 7px; padding: 3px 9px; background: transparent; color: var(--brand); font-size: 11px; }
+.ref-drawer .sd-jump:hover { border-color: var(--brand); }
+.ref-drawer .sd-item { display: flex; flex-direction: column; gap: 2px; padding: 7px 9px; border: 1px solid var(--line-soft); border-radius: 9px; background: var(--editor); font-size: 11.5px; color: var(--ink-soft); }
+.ref-drawer .sd-item b { color: var(--ink); font-weight: 600; font-size: 12px; }
+.ref-drawer .sd-foot { padding: 8px 12px 10px; border-top: 1px solid var(--line-soft); font-size: 10.5px; color: var(--ink-faint); }
+
+/* 「跳到该段」高亮（commands/reference.ts jumpToPara 加 1.2s 后摘） */
+#prose p.para.ref-hit { background: var(--brand-soft); box-shadow: -6px 0 0 var(--brand-soft), 6px 0 0 var(--brand-soft); border-radius: 4px; }
+
+@media (max-width: 767px) {
+  .ov-body { padding: 12px 12px 24px; gap: 12px; }
+  .ov-col-left, .ov-card { flex: 1 1 100%; width: auto; }
+  .ov-col-graph { flex: 1 1 100%; overflow-x: auto; }
+}

@@ -40,6 +40,10 @@ import { createShelfCommands } from './commands/shelf.ts';
 import { createSystemCommands } from './commands/system.ts';
 import { createPluginsCommands } from './commands/plugins.ts';
 import { createWorldCommands } from './commands/world.ts';
+import { createOverviewCommands } from './commands/overview.ts';
+import { createReferenceCommands } from './commands/reference.ts';
+import { mountSettingsOverview } from '../ui/features/settings-overview/SettingsOverviewIsland.tsx';
+import { mountReference } from '../ui/features/reference/ReferenceIsland.tsx';
 
 export function createShellRegistry(deps) {
   var ctx = deps.ctx;
@@ -65,6 +69,9 @@ export function createShellRegistry(deps) {
     { key: 'plugins', setup: function () { ctx.commands.plugins = createPluginsCommands(ctx, commandsDeps); } },
     // 世界设定的 deps 带 repo / now；录入入口在设置弹窗「世界设定」段（见 ISLAND_ROWS 的 reactSettingsModal）
     { key: 'world', setup: function () { ctx.commands.world = createWorldCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
+    // T1：设定总览（同一份 worldRepo；只读投影）与 ⌘P 资料抽屉（复用 side 层守卫，不新增层）
+    { key: 'overview', setup: function () { ctx.commands.overview = createOverviewCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId }); } },
+    { key: 'reference', setup: function () { ctx.commands.reference = createReferenceCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId }); } },
   ];
 
   function registerCommands() {
@@ -84,6 +91,7 @@ export function createShellRegistry(deps) {
     { id: 'reactChrome', when: 'main', mount: function () {
       mountChrome(document.getElementById('reactChrome'), { actions: {
         toggleSide: function () { ctx.commands.system.toggleSide(); }, setShelfView: function (view) { ctx.commands.shelf.setShelfView(view); },
+        setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } ctx.commands.overview.close(); },
       } });
     } },
     { id: 'reactExport', when: 'main', mount: function () {
@@ -133,6 +141,20 @@ export function createShellRegistry(deps) {
         openSettings: function () { ctx.commands.system.openSettings(); },
         ghostMain: function () { ctx.commands.ghost.onGhostMain(); }, ghostMoreDown: function () { ctx.commands.ghost.onGhostMoreDown(); },
         ghostMoreClick: function () { ctx.commands.ghost.onGhostMoreClick(); }, ghostBar: function (act) { ctx.commands.ghost.onGhostBar(act); },
+      } });
+    } },
+    { id: 'reactOverview', when: 'main', mount: function () {
+      mountSettingsOverview(document.getElementById('reactOverview'), { actions: {
+        setAt: function (at) { return ctx.commands.overview.setAt(at); }, setGroup: function (group) { ctx.commands.overview.setGroup(group); },
+        pickPerson: function (id) { return ctx.commands.overview.pickPerson(id); }, clearFocus: function () { return ctx.commands.overview.clearFocus(); },
+        refresh: function () { return ctx.commands.overview.refresh(); },
+        jumpToPara: function (name) { return ctx.commands.reference.jumpToPara(name); },
+      } });
+    } },
+    { id: 'reactReference', when: 'main', mount: function () {
+      mountReference(document.getElementById('reactReference'), { actions: {
+        close: function () { ctx.commands.reference.close(); }, setTab: function (tab) { ctx.commands.reference.setTab(tab); },
+        pickPerson: function (id) { ctx.commands.reference.pickPerson(id); }, jumpToPara: function (name) { return ctx.commands.reference.jumpToPara(name); },
       } });
     } },
     { id: 'reactDrawer', when: 'main', mount: function () {

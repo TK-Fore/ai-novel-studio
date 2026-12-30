@@ -158,6 +158,45 @@ export {
   type PersonSummary,
 } from './settings/overview.js';
 
+/* ================= 设定总览 · 布局 / 条目 / 整页视图（T1-UI；零 IO 纯函数） ================= */
+
+export {
+  GRAPH_CX,
+  GRAPH_CY,
+  GRAPH_HEIGHT,
+  GRAPH_WIDTH,
+  layoutRelations,
+  type GraphEdge,
+  type GraphNode,
+  type RelationGraph,
+} from './settings/layout.js';
+
+export {
+  PRESENCE_MARKS,
+  PRESENCE_STATES,
+  isPresence,
+  personAliases,
+  personCard,
+  presenceMark,
+  presenceOf,
+  projectAllEntries,
+  projectEntries,
+  recentChange,
+  type EntryAttr,
+  type EntryView,
+  type PersonCardView,
+  type Presence,
+  type PresenceMark,
+  type RecentChangeView,
+} from './settings/entries.js';
+
+export {
+  buildOverviewPage,
+  timelineRange,
+  type OverviewPageView,
+  type TimelineRange,
+} from './settings/page.js';
+
 /* ================= 世界事件 → 快照（数据源：WorldEvent，2026-12-29 拍板） ================= */
 
 export {

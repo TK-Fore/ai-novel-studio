@@ -34,6 +34,8 @@
     <!-- F9：proto-chip 归 ShelfIsland（#10 tooltip 触发器，portal 回本占位） -->
     <span class="rd-slot" id="slotProtoChip"></span>
   </div>
+  <!-- T1：顶栏四档 seg（列表/章纲/世界树/设定）归 ChromeIsland（portal 回本占位；不新增 Esc 层） -->
+  <span class="rd-slot" id="slotViewSeg"></span>
   <!-- F9：顶栏「书架」按钮归 ShelfIsland（#10 TipButton，portal 回本占位） -->
   <span class="rd-slot" id="slotBtnShelf"></span>
   <div class="book-slot">
@@ -207,8 +209,12 @@
 <div id="reactSettings" hidden></div>
 <!-- F5 对话框（#12）挂载点：4 个 AlertDialog（输入/确认/书架回收站/软件更新）由 ui/features/alerts/AlertsIsland.tsx 渲染 -->
 <div id="reactAlerts" hidden></div>
-<!-- F8 壳层控件挂载点（#10 sideToggle / #13 #shelfViewSeg）：由 ui/features/chrome/ChromeIsland.tsx portal 回 #slotSideToggle / #slotShelfViewSeg -->
+<!-- F8 壳层控件挂载点（#10 sideToggle / #13 #shelfViewSeg / T1 #viewSeg）：由 ui/features/chrome/ChromeIsland.tsx portal 回 #slotSideToggle / #slotShelfViewSeg / #slotViewSeg -->
 <div id="reactChrome" hidden></div>
+<!-- T1 设定总览（工作台互斥视图，同书架层不占 layerStack）：ui/features/settings-overview/SettingsOverviewIsland.tsx 渲染进 #reactOverview -->
+<div id="reactOverview" class="rd-slot"></div>
+<!-- T1 编辑器右侧「资料」抽屉（⌘P，只读，复用 side 层 prio 40）：ui/features/reference/ReferenceIsland.tsx 渲染进 #reactReference -->
+<div id="reactReference" class="rd-slot"></div>
 <!-- F6 ▾ 菜单（#6）挂载点：Base UI Menu（连写 2/3 段、换个写法…）由 ui/features/xmore/XMoreIsland.tsx 渲染 -->
 <div id="reactXMore" hidden></div>
 <!-- 续写就绪播报（读屏专用；只在 ghost ready 时写一句，见 app.js announceGhost） -->

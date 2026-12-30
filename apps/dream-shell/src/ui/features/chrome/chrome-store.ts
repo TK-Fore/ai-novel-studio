@@ -9,14 +9,19 @@ import { createStore, useStore } from '../../store';
 
 export type ShelfView = 'grid' | 'list';
 
+/** T1：顶栏四档视图（列表=编辑台；章纲/世界树占位；设定=总览页互斥视图，不新增 Esc 层）。 */
+export type ActiveView = 'editor' | 'outline' | 'worldtree' | 'overview';
+
 export interface ChromeSnapshot {
   /** 桌面侧栏收起（≥1024；STORAGE_KEYS.sidebarCollapsed 仍在 app.js 读写）。 */
   sideCollapsed: boolean;
   /** 书架视图（#shelfGrid / #shelfList 互斥显示）。 */
   shelfView: ShelfView;
+  /** 顶栏四档 seg 当前档（#slotViewSeg；设定 = 设定总览页）。 */
+  activeView: ActiveView;
 }
 
-export const CHROME_INITIAL: ChromeSnapshot = { sideCollapsed: false, shelfView: 'grid' };
+export const CHROME_INITIAL: ChromeSnapshot = { sideCollapsed: false, shelfView: 'grid', activeView: 'editor' };
 
 const store = createStore<ChromeSnapshot>(CHROME_INITIAL);
 

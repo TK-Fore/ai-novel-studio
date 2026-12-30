@@ -2,32 +2,43 @@
  * F8 壳层控件岛（#10 sideToggle → kit/TipButton；#13 #shelfViewSeg → kit/ToggleGroup）。
  *
  * 挂载：index.html 的 `#reactChrome`（隐藏挂载点），app.js 启动时 mountChrome 一次；
- * 两个节点用 createPortal 落回原 `.rd-slot` 占位（顶栏 #slotSideToggle / 书架工具栏 #slotShelfViewSeg），
+ * 三个节点用 createPortal 落回原 `.rd-slot` 占位（顶栏 #slotSideToggle / 顶栏 #slotViewSeg / 书架工具栏 #slotShelfViewSeg），
  * DOM 位置、id、class 照旧，布局与媒体查询不变。
- *  truth：sideCollapsed / shelfView 仍在 app.js（workbench.side-collapsed + localStorage / renderShelf 分流），
- * 点击经 actions 回注 app.js，app.js 改真源后再推 chrome-store 快照。
+ *  truth：sideCollapsed / shelfView / activeView 在 chrome-store（workbench.side-collapsed + localStorage / renderShelf 分流 /
+ *  T1 顶栏四档 seg：列表=编辑台、设定=总览页互斥视图，章纲/世界树先禁用占位）—— 点击经 actions 回注命令层后再推 chrome-store 快照。
  */
 
 import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Toggle, ToggleGroup, TipButton, TOOLTIP_DELAY_MS, Tooltip } from '../../kit/react';
-import { useChrome, type ShelfView } from './chrome-store';
+import { useChrome, type ActiveView, type ShelfView } from './chrome-store';
 
 export interface ChromeActions {
   toggleSide(): void;
   setShelfView(view: ShelfView): void;
+  /** T1 顶栏四档视图（可缺省：旧测试只传 toggleSide/setShelfView 也安全）。 */
+  setView?(view: ActiveView): void;
 }
 
 function slot(id: string): HTMLElement | null {
   return typeof document === 'undefined' ? null : document.getElementById(id);
 }
 
+const VIEW_SEG: ReadonlyArray<{ key: ActiveView; label: string; disabled?: boolean }> = [
+  { key: 'editor', label: '列表' },
+  { key: 'outline', label: '章纲', disabled: true },
+  { key: 'worldtree', label: '世界树', disabled: true },
+  { key: 'overview', label: '设定' },
+];
+
 export function ChromeIsland({ actions }: { actions: ChromeActions }) {
   const sideCollapsed = useChrome((s) => s.sideCollapsed);
   const shelfView = useChrome((s) => s.shelfView);
+  const activeView = useChrome((s) => s.activeView);
   const sideSlot = slot('slotSideToggle');
   const viewSlot = slot('slotShelfViewSeg');
+  const topSlot = slot('slotViewSeg');
 
   return (
     <Tooltip.Provider delay={TOOLTIP_DELAY_MS}>
@@ -44,6 +55,28 @@ export function ChromeIsland({ actions }: { actions: ChromeActions }) {
               ☰
             </TipButton>,
             sideSlot,
+          )
+        : null}
+      {topSlot
+        ? createPortal(
+            <ToggleGroup
+              id="viewSeg"
+              className="seg"
+              role="group"
+              aria-label="视图"
+              value={[activeView]}
+              onValueChange={(next) => {
+                const pick = next[0];
+                if ((pick === 'editor' || pick === 'overview') && actions.setView) actions.setView(pick);
+              }}
+            >
+              {VIEW_SEG.map((v) => (
+                <Toggle key={v.key} value={v.key} data-view={v.key} disabled={v.disabled}>
+                  {v.label}
+                </Toggle>
+              ))}
+            </ToggleGroup>,
+            topSlot,
           )
         : null}
       {viewSlot

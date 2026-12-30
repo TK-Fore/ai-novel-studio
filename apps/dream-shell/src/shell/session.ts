@@ -305,6 +305,7 @@ export function installSessionKeydown(ctx: any, deps: any) {
     }
     if (mod && e.shiftKey && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); if (!ctx.commands.plugins || !ctx.commands.plugins.isEnabled('plugin-dream')) return; if (ctx.commands.dream.isOpen()) ctx.commands.dream.closeDream(); else ctx.commands.dream.openDream(); return; }
     if (mod && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); ctx.commands.system.toggleExport(); return; }
+    if (mod && (e.key === 'p' || e.key === 'P')) { e.preventDefault(); if (!ctx.commands.reference) return; ctx.commands.reference.toggle(); return; }
     if (mod && e.key === 'Enter') {
       if (ctx.commands.dream.isOpen()) { e.preventDefault(); ctx.commands.dream.mergeDream(); return; }
       if (exportDlg.isOpen() || settingsDlg.isOpen()) return;
