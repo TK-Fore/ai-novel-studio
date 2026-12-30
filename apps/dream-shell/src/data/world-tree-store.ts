@@ -153,6 +153,17 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: true, id: n.id };
   };
 
+  /** 新建/更新分枝元数据（同 id 覆盖；非法形状 → ok:false，不写入）。 */
+  const saveBranch = async (b: TreeBranch): Promise<{ ok: boolean }> => {
+    if (!isBranchLike(b)) return { ok: false };
+    const st = read();
+    if (!st) return { ok: false };
+    const idx = st.branches.findIndex((x) => x.id === b.id);
+    if (idx >= 0) st.branches[idx] = b;
+    else st.branches.push(b);
+    return { ok: write(st) };
+  };
+
   const updateNodeProgress = async (nodeId: string, p: NodeProgress): Promise<{ ok: boolean }> => {
     if (!PROGRESS_SET.has(p)) return { ok: false };
     const st = read();
@@ -174,5 +185,5 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  return { listBranches, listNodes, appendNode, updateNodeProgress, deleteNode };
+  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode };
 }

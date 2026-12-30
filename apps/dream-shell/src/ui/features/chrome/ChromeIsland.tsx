@@ -28,7 +28,7 @@ function slot(id: string): HTMLElement | null {
 const VIEW_SEG: ReadonlyArray<{ key: ActiveView; label: string; disabled?: boolean }> = [
   { key: 'editor', label: '列表' },
   { key: 'outline', label: '章纲', disabled: true },
-  { key: 'worldtree', label: '世界树', disabled: true },
+  { key: 'worldtree', label: '世界树' },
   { key: 'overview', label: '设定' },
 ];
 
@@ -67,7 +67,7 @@ export function ChromeIsland({ actions }: { actions: ChromeActions }) {
               value={[activeView]}
               onValueChange={(next) => {
                 const pick = next[0];
-                if ((pick === 'editor' || pick === 'overview') && actions.setView) actions.setView(pick);
+                if ((pick === 'editor' || pick === 'overview' || pick === 'worldtree') && actions.setView) actions.setView(pick);
               }}
             >
               {VIEW_SEG.map((v) => (

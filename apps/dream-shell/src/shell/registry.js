@@ -44,6 +44,9 @@ import { createOverviewCommands } from './commands/overview.ts';
 import { createReferenceCommands } from './commands/reference.ts';
 import { mountSettingsOverview } from '../ui/features/settings-overview/SettingsOverviewIsland.tsx';
 import { mountReference } from '../ui/features/reference/ReferenceIsland.tsx';
+import { createWorldtreeCommands } from './commands/worldtree.ts';
+import { mountWorldtree } from '../ui/features/worldtree/WorldTreeIsland.tsx';
+import { createLocalWorldTreeRepo } from '../data/world-tree-store.ts';
 
 export function createShellRegistry(deps) {
   var ctx = deps.ctx;
@@ -58,6 +61,7 @@ export function createShellRegistry(deps) {
 
   /* ================= 命令模块表（每域一行）：ctx.commands.<域> = 工厂(ctx, deps) ================= */
   var worldRepo = createLocalWorldEventRepo(); // 世界设定（WorldEvent 数据源）：仓储在 data/world-event-store.ts
+  var worldTreeRepo = createLocalWorldTreeRepo(); // T3 世界树（TreeBranch/TreeNode 数据源）：data/world-tree-store.ts
   var COMMAND_ROWS = [
     { key: 'editor', setup: function () { ctx.commands.editor = createEditorCommands(ctx, commandsDeps); } },
     { key: 'drawer', setup: function () { ctx.commands.drawer = createDrawerCommands(ctx, commandsDeps); } },
@@ -72,6 +76,8 @@ export function createShellRegistry(deps) {
     // T1：设定总览（同一份 worldRepo；只读投影）与 ⌘P 资料抽屉（复用 side 层守卫，不新增层）
     { key: 'overview', setup: function () { ctx.commands.overview = createOverviewCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId }); } },
     { key: 'reference', setup: function () { ctx.commands.reference = createReferenceCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId }); } },
+    // T3：世界树（xyflow+dagre 只读树；分岔/回滚最小切片）
+    { key: 'worldtree', setup: function () { ctx.commands.worldtree = createWorldtreeCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
   ];
 
   function registerCommands() {
@@ -91,7 +97,7 @@ export function createShellRegistry(deps) {
     { id: 'reactChrome', when: 'main', mount: function () {
       mountChrome(document.getElementById('reactChrome'), { actions: {
         toggleSide: function () { ctx.commands.system.toggleSide(); }, setShelfView: function (view) { ctx.commands.shelf.setShelfView(view); },
-        setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } ctx.commands.overview.close(); },
+        setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } if (view === 'worldtree') { ctx.commands.worldtree.open(); return; } ctx.commands.worldtree.close(); ctx.commands.overview.close(); },
       } });
     } },
     { id: 'reactExport', when: 'main', mount: function () {
@@ -149,6 +155,15 @@ export function createShellRegistry(deps) {
         pickPerson: function (id) { return ctx.commands.overview.pickPerson(id); }, clearFocus: function () { return ctx.commands.overview.clearFocus(); },
         refresh: function () { return ctx.commands.overview.refresh(); },
         jumpToPara: function (name) { return ctx.commands.reference.jumpToPara(name); },
+      } });
+    } },
+    { id: 'reactWorldTree', when: 'main', mount: function () {
+      mountWorldtree(document.getElementById('reactWorldTree'), { actions: {
+        pickNode: function (id) { return ctx.commands.worldtree.pickNode(id); }, enterNode: function (id) { return ctx.commands.worldtree.enterNode(id); },
+        closeMoment: function () { ctx.commands.worldtree.closeMoment(); }, switchBranch: function (id) { return ctx.commands.worldtree.switchBranch(id); },
+        forkAt: function (id) { return ctx.commands.worldtree.forkAt(id); }, askRollback: function (id) { ctx.commands.worldtree.askRollback(id); },
+        createRoot: function () { return ctx.commands.worldtree.createRoot(); }, jumpToPara: function (id) { return ctx.commands.worldtree.jumpToPara(id); },
+        close: function () { ctx.commands.worldtree.close(); }, refresh: function () { return ctx.commands.worldtree.refresh(); },
       } });
     } },
     { id: 'reactReference', when: 'main', mount: function () {

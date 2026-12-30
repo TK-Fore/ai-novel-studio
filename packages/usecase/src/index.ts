@@ -239,3 +239,35 @@ export {
   parasForNode,
   refsForParas,
 } from './tree/mapping.js';
+export {
+  buildTreeView,
+  isRootNode,
+  nextOpenNode,
+  nodeDepth,
+  nodesByBranch,
+  orderNodes,
+  type TreeCellView,
+  type TreeRow,
+  type TreeView,
+} from './tree/view.js';
+export {
+  TREE_COL_GAP,
+  TREE_NODE_H,
+  TREE_NODE_W,
+  TREE_PAD_X,
+  TREE_PAD_Y,
+  TREE_ROW_GAP,
+  layoutTree,
+  buildTreeEdges,
+  type PlacedNode,
+  type TreeEdge,
+  type TreeLayout,
+} from './tree/layout.js';
+export {
+  buildMomentView,
+  type MomentChange,
+  type MomentItem,
+  type MomentPara,
+  type MomentPerson,
+  type MomentView,
+} from './tree/moment.js';

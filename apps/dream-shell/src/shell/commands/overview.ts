@@ -70,6 +70,10 @@ export function createOverviewCommands(ctx: any, deps: OverviewDeps) {
   /** 打开总览页：工作台互斥视图（同书架层，不 push layerStack）；顶部 seg 同步到「设定」。 */
   async function open(): Promise<any> {
     if (ctx.commands && ctx.commands.shelf && ctx.commands.shelf.showEditorLayer) ctx.commands.shelf.showEditorLayer();
+    if (ctx.commands && ctx.commands.worldtree && ctx.commands.worldtree.isOpen && ctx.commands.worldtree.isOpen()) {
+      document.body.classList.remove('worldtree-open');
+      if (ctx.commands.worldtree.reset) ctx.commands.worldtree.reset();
+    }
     document.body.classList.add('overview-open');
     setProgress();
     setOverview({ loading: true, error: '' });

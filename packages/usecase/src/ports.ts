@@ -215,6 +215,8 @@ export interface WorldEventRepo {
 export interface WorldTreeRepo {
   listBranches(workId: string): Promise<TreeBranch[]>;
   listNodes(branchId: string): Promise<TreeNode[]>;
+  /** 新建/更新分枝元数据（T3 分岔最小切片：新分枝默认名「分岔 N」）；非法 → `ok:false`。 */
+  saveBranch?(b: TreeBranch): Promise<{ ok: boolean }>;
   appendNode(n: TreeNode): Promise<{ ok: true; id: string } | { ok: false; code: 'stale' | 'conflict' }>;
   updateNodeProgress(nodeId: string, p: NodeProgress): Promise<{ ok: boolean }>;
   deleteNode(nodeId: string): Promise<{ ok: boolean }>;

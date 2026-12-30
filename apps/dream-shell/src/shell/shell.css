@@ -1616,3 +1616,105 @@ body.overview-open .overview-layer { opacity: 1; pointer-events: auto; transform
   .ov-col-left, .ov-card { flex: 1 1 100%; width: auto; }
   .ov-col-graph { flex: 1 1 100%; overflow-x: auto; }
 }
+
+/* ================= T3 · 世界树（工作台互斥视图，同总览层：不占 layerStack、不新增 Esc 层） =================
+ * 显隐：body.worldtree-open（commands/worldtree.ts open/close）；画布只读（可平移缩放），手机横向滚动只读。 */
+.worldtree-layer {
+  position: fixed; left: 0; right: 0;
+  top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px));
+  bottom: calc(var(--sbh) + env(safe-area-inset-bottom, 0px));
+  z-index: calc(var(--z-shelf) + 1);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg);
+  opacity: 0; pointer-events: none; transform: translateY(6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+body.worldtree-open .worldtree-layer { opacity: 1; pointer-events: auto; transform: none; }
+.wt-head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 16px;
+  padding: 10px max(20px, env(safe-area-inset-left, 0px)) 10px max(20px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.wt-title { display: flex; align-items: baseline; gap: 10px; }
+.wt-title b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.wt-title span { font-size: 11px; color: var(--ink-faint); }
+.wt-head-act { margin-left: auto; display: flex; gap: 6px; }
+.wt-state, .wt-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 20px; color: var(--ink-soft); font-size: 12px; }
+.wt-body { flex: 1 1 auto; display: flex; min-height: 0; }
+.wt-canvas { flex: 1 1 auto; min-width: 0; min-height: 0; overflow-x: auto; background: var(--bg); }
+.wt-canvas .react-flow { width: 100%; height: 100%; min-height: 360px; background: var(--bg); }
+.wt-canvas .react-flow__controls { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: var(--shadow-sm); }
+.wt-canvas .react-flow__controls-button { background: var(--panel); border-bottom: 1px solid var(--line-soft); color: var(--ink-soft); fill: var(--ink-soft); }
+.wt-canvas .react-flow__controls-button:hover { background: var(--hover); }
+.wt-canvas .react-flow__edge.wt-edge .react-flow__edge-path { stroke: var(--line); stroke-width: 1.5; }
+.wt-canvas .react-flow__edge.wt-edge-fork .react-flow__edge-path { stroke: var(--brand); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.wt-canvas .react-flow__node { cursor: pointer; }
+.wt-node {
+  width: 100%; height: 100%; box-sizing: border-box; padding: 6px 10px 6px 12px;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+  color: var(--ink); text-align: left; box-shadow: var(--shadow-sm);
+}
+.wt-node:hover { border-color: var(--ink-faint); }
+.wt-node.is-selected { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-soft); }
+.wt-node.is-current { background: var(--brand-soft); }
+.wt-node.prog-planned { border-style: dashed; }
+.wt-node.prog-skipped { opacity: .72; }
+.wt-node.prog-skipped .wt-beat { font-style: italic; }
+.wt-node.is-minor { border-radius: 7px; transform: scale(.94); }
+.wt-node-line { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--ink-faint); }
+.wt-glyph { font-size: 11px; color: var(--brand); flex: 0 0 auto; }
+.wt-node.prog-planned .wt-glyph { color: var(--ink-faint); }
+.wt-node.prog-skipped .wt-glyph { color: var(--ink-faint); }
+.wt-label { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .04em; color: var(--ink-soft); }
+.wt-ptr { margin-left: auto; font-size: 11px; color: var(--brand); }
+.wt-kids { margin-left: auto; font-size: 10px; color: var(--warn); }
+.wt-beat { font-size: 12px; color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-branch-tag {
+  position: absolute; left: 0; top: -19px; display: inline-flex; align-items: center; gap: 4px;
+  font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; pointer-events: none;
+}
+.wt-branch-row.on .wt-branch-cnt, .wt-branch-tag .wt-fork-badge { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
+.wt-branches { flex: 0 0 168px; width: 168px; border-left: 1px solid var(--line); background: var(--panel); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+.wt-branch-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; font-size: 12px; color: var(--ink-soft); text-align: left; }
+.wt-branch-row:hover { background: var(--hover); color: var(--ink); }
+.wt-branch-row.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.wt-branch-row .wt-branch-cnt { margin-left: auto; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); }
+.wt-moment {
+  flex: 0 0 300px; width: 300px; max-width: 92vw; border-left: 1px solid var(--line);
+  background: var(--panel); display: flex; flex-direction: column; min-height: 0;
+  box-shadow: -18px 0 44px rgba(0, 0, 0, .2);
+}
+.wt-moment-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.wt-moment-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.wt-moment-title b { font-size: 13px; color: var(--ink); }
+.wt-moment-beat { font-size: 12px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-moment-time { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); flex: 1 1 100%; }
+.wt-moment-close { margin-left: auto; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); font-size: 12px; }
+.wt-moment-close:hover { background: var(--hover); color: var(--ink); }
+.wt-moment-body { flex: 1 1 auto; overflow: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.wt-sec h4 { margin: 0 0 4px; font: 600 10px ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; color: var(--ink-faint); }
+.wt-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.wt-sec li { font-size: 12px; color: var(--ink-soft); line-height: 1.6; }
+.wt-people li, .wt-items li { display: flex; gap: 6px; align-items: baseline; }
+.wt-people li b, .wt-items li b { color: var(--ink); font-weight: 600; }
+.wt-people li i { margin-left: auto; font-style: normal; font-size: 10.5px; color: var(--ink-faint); }
+.wt-none { margin: 0; font-size: 11.5px; color: var(--ink-faint); line-height: 1.7; }
+.wt-para-btn { display: flex; gap: 6px; align-items: baseline; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; text-align: left; font-size: 11.5px; color: var(--ink-soft); }
+.wt-para-btn:hover:not([disabled]) { background: var(--hover); color: var(--ink); }
+.wt-para-btn[disabled] { opacity: .55; cursor: default; }
+.wt-para-idx { flex: 0 0 auto; font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--brand); }
+.wt-para-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-moment-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
+.wt-legend { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 6px max(20px, env(safe-area-inset-left, 0px)); border-top: 1px solid var(--line-soft); background: var(--panel); font-size: 10.5px; color: var(--ink-faint); }
+.wt-legend-tip { margin-left: auto; }
+
+@media (max-width: 767px) {
+  .wt-body { flex-direction: column; }
+  .wt-canvas { flex: 1 1 auto; overflow-x: auto; overflow-y: hidden; }
+  .wt-canvas .react-flow { min-width: 560px; height: 100%; }
+  .wt-branches { flex: 0 0 auto; width: auto; flex-direction: row; flex-wrap: nowrap; overflow-x: auto; border-left: 0; border-top: 1px solid var(--line); padding: 6px 8px; }
+  .wt-branch-row { width: auto; flex: 0 0 auto; }
+  .wt-moment { flex: 0 0 auto; width: auto; max-width: none; max-height: 52vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .22); }
+  .wt-legend-tip { display: none; }
+}

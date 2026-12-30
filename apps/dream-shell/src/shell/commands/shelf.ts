@@ -218,6 +218,7 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
     var t = ++layerToken;
     closeShelfMenus(); commands().chapters.closeSide();
     if (document.body.classList.contains('overview-open')) { document.body.classList.remove('overview-open'); setChrome({ activeView: 'editor' }); }
+    if (document.body.classList.contains('worldtree-open')) { document.body.classList.remove('worldtree-open'); setChrome({ activeView: 'editor' }); }
     document.body.classList.add('shelf-open');
     if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'false');
     renderShelf();
