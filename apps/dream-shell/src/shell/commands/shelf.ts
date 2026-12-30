@@ -220,6 +220,7 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
     if (document.body.classList.contains('overview-open')) { document.body.classList.remove('overview-open'); setChrome({ activeView: 'editor' }); }
     if (document.body.classList.contains('worldtree-open')) { document.body.classList.remove('worldtree-open'); setChrome({ activeView: 'editor' }); }
     if (document.body.classList.contains('map-open')) { document.body.classList.remove('map-open'); if (commands().map && commands().map.reset) commands().map.reset(); }
+    if (document.body.classList.contains('outline-open')) { document.body.classList.remove('outline-open'); setChrome({ activeView: 'editor' }); if (commands().outline && commands().outline.reset) commands().outline.reset(); }
     document.body.classList.add('shelf-open');
     if (shelfLayer) shelfLayer.setAttribute('aria-hidden', 'false');
     renderShelf();

@@ -364,6 +364,74 @@ export function ghostBadgeText(source: GhostSource, idx: number, total: number):
 /** 单段续写的本地草稿（无模型 / 模型失败兜底；纯模板，来源必须标 template）。 */
 export const CONTINUATION_TEMPLATE_SINGLE = '空气忽然安静下来，像有人按下了暂停。';
 
+/* ===================== T5：续写到下一节点（§13.5 B · mode:'to-next-node'） =====================
+ *
+ * 口径：
+ *  - 从当前写作节点写到下一个 `planned` 节点（`skipped` 跳过）；
+ *  - 写到该节点落地就停，不自动跨到下一个；草稿逐节点确认；
+ *  - 没有下一个 planned / 计划到头 → 给文案（调用方据此 toast，不发请求）；
+ *  - 上下文 = 当前节点上下文 + 下一个 planned 节点的 beat（方向，不强制）+ 已落地摘要。
+ *  - 不新增锚点错误码；`mode` 缺省 = 'continue'（既有行为逐字节不变）。
+ */
+
+/** 续写模式：`continue` 默认续一段；`to-next-node` 写到下一节点（逐节点确认、落地即停）。 */
+export type ContinuationMode = 'continue' | 'to-next-node';
+
+/** 下一个节点的计划（方向提示，不是硬约束）。 */
+export interface NextNodePlan {
+  /** 节点编号（`N3`）或章号文案 */
+  label?: string;
+  /** 一句话走向 */
+  beat?: string;
+  /** 计划态才有：何时/何地/钩子 */
+  plan?: { when?: string; where?: string; hook?: string } | null;
+}
+
+export const TO_NEXT_NODE_COPY = {
+  /** 写到下一节点后的提示（§7 文案表）。 */
+  done: (label: string): string => `这一段写到 ${label} 了。往下写，停在这一步等你。`,
+  /** 下一个节点还没定走向。 */
+  noPlan: '下一个节点还没定走向。先一句话写个打算，再写。',
+  /** 计划到头。 */
+  atEnd: '计划就到这里。要接着写，先补下一个节点。',
+  /** 模式标题。 */
+  title: '写到下一节点',
+} as const;
+
+/**
+ * 把「下一个 planned 节点」拼成 prompt 行（非空才拼；没有 → 空串，保持默认请求逐字节一致）。
+ * 输出：`\n【下一节点】N8 他推开门（方向，不是硬约束）` + 可选 ` 场景：…` / ` 钩子：…`
+ */
+export function nextNodePromptLines(next?: NextNodePlan | null): string {
+  if (!next) return '';
+  const beat = String(next.beat ?? '').trim();
+  const label = String(next.label ?? '').trim();
+  if (!beat && !label) return '';
+  const parts: string[] = [];
+  if (label) parts.push(label);
+  if (beat) parts.push(beat);
+  let out = `\n【下一节点】${parts.join(' ')}（方向：往这里写，不是硬约束）`;
+  const where = String(next.plan?.where ?? '').trim();
+  const hook = String(next.plan?.hook ?? '').trim();
+  if (where) out += `\n【场景】${where}`;
+  if (hook) out += `\n【钩子】${hook}`;
+  return out;
+}
+
+/** 拼「写到下一节点」的请求：默认续写请求 + 下一节点方向行（不提供 next → 与默认逐字节一致）。 */
+export function buildToNextNodeRequest(
+  context: string,
+  next?: NextNodePlan | null,
+  style?: ContinuationStyle | null,
+  cardRules?: readonly StyleCardPromptRule[] | null,
+): ContinuationRequest {
+  const req = buildContinuationRequest(context);
+  const extra = nextNodePromptLines(next) + stylePromptLines(style) + styleCardPromptLines(cardRules);
+  const last = req.messages[req.messages.length - 1];
+  if (extra && last) last.content = last.content + extra;
+  return req;
+}
+
 /** 段数归一：`1` 是显式单段（只在 request 里合法）；其余一律夹到 2..3，缺省 2。 */
 function normN(n: unknown, allowSingle: boolean): number {
   if (allowSingle && Number(n) === 1) return 1;
@@ -378,7 +446,10 @@ function requestFor(
   n: number,
   style?: ContinuationStyle | null,
   cardRules?: readonly StyleCardPromptRule[] | null,
+  mode?: ContinuationMode,
+  nextNode?: NextNodePlan | null,
 ): ContinuationRequest {
+  if (mode === 'to-next-node') return buildToNextNodeRequest(context, nextNode, style, cardRules);
   if (n !== 1) return buildMultiParagraphRequest(context, n, style, cardRules);
   const req = buildContinuationRequest(context);
   const extra = stylePromptLines(style) + styleCardPromptLines(cardRules);
@@ -435,6 +506,10 @@ export interface RequestContinuationInput {
   n?: number;
   style?: ContinuationStyle | null;
   usedCard?: { id: string; name?: string } | null;
+  /** T5：`to-next-node` = 写到下一节点（按 nextNode 方向行，n 夹为 1 段一节点）。缺省 = 'continue'。 */
+  mode?: ContinuationMode;
+  /** T5：下一个 planned 节点的方向（仅 mode='to-next-node' 时拼进请求）。 */
+  nextNode?: NextNodePlan | null;
 }
 
 export interface RequestContinuationResult {
@@ -463,9 +538,12 @@ export async function requestContinuation(
   deps: RequestContinuationDeps = {},
 ): Promise<RequestContinuationResult> {
   const context = String(input?.context ?? '');
-  const n = normN(input?.n, true);
+  const mode: ContinuationMode = input?.mode === 'to-next-node' ? 'to-next-node' : 'continue';
+  // to-next-node：一节点一段（n 固定 1）；缺省仍走原 normN（既有行为逐字节不变）
+  const n = mode === 'to-next-node' ? 1 : normN(input?.n, true);
   const style = input?.style ?? null;
   const usedCard = input?.usedCard && input.usedCard.id ? { id: String(input.usedCard.id) } : null;
+  const nextNode = mode === 'to-next-node' ? input?.nextNode ?? null : undefined;
   const model = deps?.model ?? null;
 
   if (model) {
@@ -473,7 +551,7 @@ export async function requestContinuation(
       const opts: { onToken?: (delta: string) => void; signal?: AbortSignal } = {};
       if (deps.onToken) opts.onToken = deps.onToken;
       if (deps.signal) opts.signal = deps.signal;
-      const raw = await model.generate(requestFor(context, n, style), opts);
+      const raw = await model.generate(requestFor(context, n, style, null, mode, nextNode), opts);
       const paras = n === 1
         ? [cleanContinuation(String(raw ?? ''))].filter((s) => s.length > 0)
         : parseParagraphs(String(raw ?? ''), n);
@@ -498,6 +576,28 @@ export async function requestContinuation(
 }
 
 /* ---------------- 3) 提交单段写入（只增不改 + CAS，交给 DocWriter） ---------------- */
+
+/**
+ * 续写到下一节点：先判定能不能写（§13.5 B 的「无计划 / 计划到头」）。
+ *  - `nextNode` 为空 → `{ ok:false, code: nextPlanned ? 'at-end' : 'no-plan' }`；
+ *  - 有方向 → `{ ok:true, nextNode }`（调用方再走 requestContinuation(mode:'to-next-node')）。
+ */
+export interface ResolveNextNodeInput {
+  /** 是否还有下一个 planned 节点（true 但没给 direction 也视为没定走向）。 */
+  hasNext?: boolean;
+  nextNode?: NextNodePlan | null;
+}
+
+export type ResolveNextNodeResult =
+  | { ok: true; nextNode: NextNodePlan }
+  | { ok: false; code: 'no-plan' | 'at-end' };
+
+export function resolveToNextNode(input: ResolveNextNodeInput): ResolveNextNodeResult {
+  const nn = input && input.nextNode ? input.nextNode : null;
+  const hasContent = !!nn && (String(nn.beat ?? '').trim() !== '' || String(nn.label ?? '').trim() !== '');
+  if (nn && hasContent) return { ok: true, nextNode: nn };
+  return { ok: false, code: input && input.hasNext ? 'no-plan' : 'at-end' };
+}
 
 export interface CommitContinuationInput {
   docId: string;

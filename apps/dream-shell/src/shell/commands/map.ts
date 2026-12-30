@@ -184,6 +184,7 @@ export function createMapCommands(ctx: any, deps: MapDeps) {
   /** 打开地图（可带节点 id：看该刻地图；缺省 = 底图）。 */
   async function openAt(nodeId?: string): Promise<boolean> {
     if (ctx.commands && ctx.commands.shelf && ctx.commands.shelf.showEditorLayer) ctx.commands.shelf.showEditorLayer();
+    if (typeof document !== 'undefined' && document.body.classList.contains('outline-open')) { document.body.classList.remove('outline-open'); if (ctx.commands && ctx.commands.outline && ctx.commands.outline.reset) ctx.commands.outline.reset(); }
     if (typeof document !== 'undefined') document.body.classList.add('map-open');
     undoPast = [];
     redoFuture = [];

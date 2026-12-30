@@ -152,8 +152,8 @@ describe('F6 · 渲染与交互', () => {
     expect(menu.getAttribute('aria-label')).toBe('更多续写选项');
     expect(menu.classList.contains('x-more')).toBe(true);
     const items = screen.getAllByRole('menuitem');
-    expect(items.map((el) => el.getAttribute('data-xmore'))).toEqual(['cont2', 'cont3', 'style']);
-    expect(items.map((el) => el.textContent)).toEqual(['连写 2 段', '连写 3 段', '换个写法…']);
+    expect(items.map((el) => el.getAttribute('data-xmore'))).toEqual(['cont2', 'cont3', 'toNext', 'style']);
+    expect(items.map((el) => el.textContent)).toEqual(['连写 2 段', '连写 3 段', '写到下一节点', '换个写法…']);
     expect(screen.getAllByRole('separator').length).toBe(1);
     expect(document.querySelector('.ui-backdrop, .internal-backdrop')).toBeNull();
   });
@@ -205,8 +205,8 @@ describe('F6 · mountXMore', () => {
     expect(mountXMore(null, { host: createReactMenuHost(createLayerStack({ history: null })), actions: asActions(makeActions()) })).toBeNull();
   });
 
-  it('XMoreAction 三值', () => {
-    const acts: XMoreAction[] = ['cont2', 'cont3', 'style'];
-    expect(acts.length).toBe(3);
+  it('XMoreAction 四值（T5 加 toNext 写到下一节点）', () => {
+    const acts: XMoreAction[] = ['cont2', 'cont3', 'toNext', 'style'];
+    expect(acts.length).toBe(4);
   });
 });

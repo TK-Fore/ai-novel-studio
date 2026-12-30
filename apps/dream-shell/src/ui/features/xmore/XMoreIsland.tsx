@@ -7,14 +7,14 @@
  *    （xmore prio 110 最高）；关后由 app.js 的 onOpenChange(open,'layer') 回焦 #ghostPillMore；
  *  - 点外 / 点条目：原语 closeOnPressOutside / closeOnClick 关（host.close，不回焦）；
  *  - finalFocus={false}：焦点归还全部由 app.js 管（Esc 回焦、其余不回，旧行为）。
- *  - 业务（连写 2/3 段 / 换写法）在 app.js —— 经 actions.pick 注入；文案与 data-xmore 保留。
+ *  - 业务（连写 2/3 段 / 写到下一节点 / 换写法）在 registry.js —— 经 actions.pick 注入；文案与 data-xmore 保留。
  */
 
 import { createRoot, type Root } from 'react-dom/client';
 import { useRef } from 'react';
 import { HostedMenu, Menu, type ReactMenuHost } from '../../kit/react';
 
-export type XMoreAction = 'cont2' | 'cont3' | 'style';
+export type XMoreAction = 'cont2' | 'cont3' | 'toNext' | 'style';
 
 export interface XMoreActions {
   pick(action: XMoreAction): void;
@@ -40,6 +40,9 @@ export function XMoreIsland({ host, actions }: { host: ReactMenuHost; actions: X
             </Menu.Item>
             <Menu.Item className="x-more-item" data-xmore="cont3" onClick={() => actions.pick('cont3')}>
               连写 3 段
+            </Menu.Item>
+            <Menu.Item className="x-more-item" data-xmore="toNext" onClick={() => actions.pick('toNext')}>
+              写到下一节点
             </Menu.Item>
             <Menu.Separator className="x-more-sep" />
             <Menu.Item className="x-more-item" data-xmore="style" onClick={() => actions.pick('style')}>

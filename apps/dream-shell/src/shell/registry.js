@@ -50,6 +50,8 @@ import { createLocalWorldTreeRepo } from '../data/world-tree-store.ts';
 import { createMapCommands } from './commands/map.ts';
 import { mountMap } from '../ui/features/map/MapIsland.tsx';
 import { createLocalMapRepo } from '../data/map-store.ts';
+import { createOutlineCommands } from './commands/outline.ts';
+import { mountOutline } from '../ui/features/outline/OutlineIsland.tsx';
 
 export function createShellRegistry(deps) {
   var ctx = deps.ctx;
@@ -84,6 +86,8 @@ export function createShellRegistry(deps) {
     { key: 'worldtree', setup: function () { ctx.commands.worldtree = createWorldtreeCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
     // T4：世界地图（自研 SVG 画布 + 版式编辑不入世界历史；读 treeRepo 算节点时刻增量）
     { key: 'map', setup: function () { ctx.commands.map = createMapCommands(ctx, { repo: mapRepo, treeRepo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
+    // T5：章纲视图（互斥视图；读同一份 worldTreeRepo；续写到下一节点经抽屉逐节点确认）
+    { key: 'outline', setup: function () { ctx.commands.outline = createOutlineCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId }); } },
   ];
 
   function registerCommands() {
@@ -103,7 +107,7 @@ export function createShellRegistry(deps) {
     { id: 'reactChrome', when: 'main', mount: function () {
       mountChrome(document.getElementById('reactChrome'), { actions: {
         toggleSide: function () { ctx.commands.system.toggleSide(); }, setShelfView: function (view) { ctx.commands.shelf.setShelfView(view); },
-        setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } if (view === 'worldtree') { ctx.commands.worldtree.open(); return; } ctx.commands.worldtree.close(); ctx.commands.overview.close(); },
+        setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } if (view === 'worldtree') { ctx.commands.worldtree.open(); return; } if (view === 'outline') { ctx.commands.outline.open(); return; } ctx.commands.worldtree.close(); ctx.commands.overview.close(); ctx.commands.outline.close(); },
       } });
     } },
     { id: 'reactExport', when: 'main', mount: function () {
@@ -128,6 +132,7 @@ export function createShellRegistry(deps) {
           var at = ctx.commands.editor.paraText(anchorEl).length;
           ctx.commands.ghost.closeXMore(false);
           if (act === 'cont2' || act === 'cont3') { ctx.commands.ghost.removeGhost(); ctx.commands.drawer.startContFlow(anchorEl, act === 'cont3' ? 3 : 2); return; }
+          if (act === 'toNext') { ctx.commands.ghost.removeGhost(); ctx.commands.outline.writeToNext(anchorEl); return; }
           if (act === 'style') { ctx.commands.drawer.openStylePanel(anchorEl, at); }
         },
       } });
@@ -181,6 +186,18 @@ export function createShellRegistry(deps) {
         rename: function (kind, id, name, aliases) { return ctx.commands.map.rename(kind, id, name, aliases); }, remove: function (kind, id) { ctx.commands.map.remove(kind, id); },
         undo: function () { return ctx.commands.map.undo(); }, redo: function () { return ctx.commands.map.redo(); },
         refresh: function () { return ctx.commands.map.refresh(); }, close: function () { ctx.commands.map.close(); },
+      } });
+    } },
+    { id: 'reactOutline', when: 'main', mount: function () {
+      mountOutline(document.getElementById('reactOutline'), { actions: {
+        refresh: function () { return ctx.commands.outline.refresh(); },
+        close: function () { ctx.commands.outline.close(); },
+        select: function (id) { ctx.commands.outline.select(id); },
+        toggleVolume: function (volumeNo) { ctx.commands.outline.toggleVolume(volumeNo); },
+        writeHere: function (id) { return ctx.commands.outline.writeHere(id); },
+        writeNext: function () { return ctx.commands.outline.writeToNext(); },
+        addAfter: function (id) { ctx.commands.outline.askAddAfter(id); },
+        hookAnswer: function (choice, text) { return ctx.commands.outline.answerHook(choice, text); },
       } });
     } },
     { id: 'reactReference', when: 'main', mount: function () {

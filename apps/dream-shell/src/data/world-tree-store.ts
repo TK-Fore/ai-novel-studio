@@ -185,5 +185,69 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode };
+  /**
+   * T5 章纲：改节点走向（beat / plan 合并）。
+   * 已落地节点冻结成事实 → 改 beat / when / where 一律 ok:false；**唯一例外**：
+   * 只补/改 `plan.hook`（章末钩子软提示正是对已落地的一章问的，§13.8）。
+   */
+  const updateNodePlan = async (
+    nodeId: string,
+    patch: { beat?: string; plan?: { when?: string; where?: string; hook?: string } },
+  ): Promise<{ ok: boolean }> => {
+    if (!patch || typeof patch !== 'object') return { ok: false };
+    const st = read();
+    if (!st) return { ok: false };
+    const node = st.nodes.find((x) => x.id === nodeId);
+    if (!node) return { ok: false };
+    const hasBeat = 'beat' in patch && typeof patch.beat === 'string';
+    const hasPlanObj = !!patch.plan && typeof patch.plan === 'object';
+    const planKeys = hasPlanObj ? Object.keys(patch.plan as object) : [];
+    const hookOnly = !hasBeat && hasPlanObj && planKeys.length === 1 && planKeys[0] === 'hook';
+    if (node.progress === 'landed' && !hookOnly) return { ok: false };
+    if (typeof patch.beat === 'string') {
+      const b = patch.beat.trim();
+      if (!b) return { ok: false };
+      node.beat = b;
+    }
+    if (patch.plan && typeof patch.plan === 'object') {
+      const next: { when?: string; where?: string; hook?: string } = { ...(node.plan || {}) };
+      const clean = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+      if ('when' in patch.plan) {
+        const v = clean(patch.plan.when);
+        if (v) next.when = v;
+        else delete next.when;
+      }
+      if ('where' in patch.plan) {
+        const v = clean(patch.plan.where);
+        if (v) next.where = v;
+        else delete next.where;
+      }
+      if ('hook' in patch.plan) {
+        const v = clean(patch.plan.hook);
+        if (v) next.hook = v;
+        else delete next.hook;
+      }
+      if (Object.keys(next).length) node.plan = next;
+      else delete node.plan;
+    }
+    return { ok: write(st) };
+  };
+
+  /** T5 续写到下一节点：把新写入的段落 id 追加进 p_refs（去重、保序；不动 progress）。 */
+  const appendNodeRefs = async (nodeId: string, paraIds: readonly string[]): Promise<{ ok: boolean }> => {
+    const st = read();
+    if (!st) return { ok: false };
+    const node = st.nodes.find((x) => x.id === nodeId);
+    if (!node) return { ok: false };
+    const add: string[] = [];
+    for (const raw of Array.isArray(paraIds) ? paraIds : []) {
+      const x = String(raw || '').trim();
+      if (!!x && node.p_refs.indexOf(x) < 0 && add.indexOf(x) < 0) add.push(x);
+    }
+    if (!add.length) return { ok: true };
+    node.p_refs = node.p_refs.concat(add);
+    return { ok: write(st) };
+  };
+
+  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, updateNodePlan, appendNodeRefs };
 }

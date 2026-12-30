@@ -75,6 +75,7 @@ export function createOverviewCommands(ctx: any, deps: OverviewDeps) {
       if (ctx.commands.worldtree.reset) ctx.commands.worldtree.reset();
     }
     if (ctx.commands && ctx.commands.map && ctx.commands.map.isOpen && ctx.commands.map.isOpen()) ctx.commands.map.close();
+    if (document.body.classList.contains('outline-open')) { document.body.classList.remove('outline-open'); if (ctx.commands && ctx.commands.outline && ctx.commands.outline.reset) ctx.commands.outline.reset(); }
     document.body.classList.add('overview-open');
     setProgress();
     setOverview({ loading: true, error: '' });

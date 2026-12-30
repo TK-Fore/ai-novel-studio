@@ -5,7 +5,7 @@
  * 三个节点用 createPortal 落回原 `.rd-slot` 占位（顶栏 #slotSideToggle / 顶栏 #slotViewSeg / 书架工具栏 #slotShelfViewSeg），
  * DOM 位置、id、class 照旧，布局与媒体查询不变。
  *  truth：sideCollapsed / shelfView / activeView 在 chrome-store（workbench.side-collapsed + localStorage / renderShelf 分流 /
- *  T1 顶栏四档 seg：列表=编辑台、设定=总览页互斥视图，章纲/世界树先禁用占位）—— 点击经 actions 回注命令层后再推 chrome-store 快照。
+ *  T1 顶栏四档 seg：列表=编辑台、章纲=章纲视图（T5）、世界树=世界树视图、设定=总览页——四者皆为互斥视图）—— 点击经 actions 回注命令层后再推 chrome-store 快照。
  */
 
 import { createPortal } from 'react-dom';
@@ -27,7 +27,7 @@ function slot(id: string): HTMLElement | null {
 
 const VIEW_SEG: ReadonlyArray<{ key: ActiveView; label: string; disabled?: boolean }> = [
   { key: 'editor', label: '列表' },
-  { key: 'outline', label: '章纲', disabled: true },
+  { key: 'outline', label: '章纲' },
   { key: 'worldtree', label: '世界树' },
   { key: 'overview', label: '设定' },
 ];
@@ -67,7 +67,7 @@ export function ChromeIsland({ actions }: { actions: ChromeActions }) {
               value={[activeView]}
               onValueChange={(next) => {
                 const pick = next[0];
-                if ((pick === 'editor' || pick === 'overview' || pick === 'worldtree') && actions.setView) actions.setView(pick);
+                if ((pick === 'editor' || pick === 'outline' || pick === 'overview' || pick === 'worldtree') && actions.setView) actions.setView(pick);
               }}
             >
               {VIEW_SEG.map((v) => (

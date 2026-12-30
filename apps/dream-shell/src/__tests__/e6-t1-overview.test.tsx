@@ -432,7 +432,7 @@ describe('T1 · ReferenceIsland（只读三 tab）', () => {
 /* ======================= chrome 四档 seg ======================= */
 
 describe('T1 · 顶栏四档 seg（ChromeIsland）', () => {
-  it('列表/章纲(禁用)/世界树/设定；点设定与世界树与列表 → actions.setView；快照 activeView 翻 aria-pressed', () => {
+  it('列表/章纲(启用)/世界树/设定；点章纲与世界树与设定与列表 → actions.setView；快照 activeView 翻 aria-pressed', () => {
     document.body.innerHTML = '<span class="rd-slot" id="slotViewSeg"></span><span class="rd-slot" id="slotSideToggle"></span><span class="rd-slot" id="slotShelfViewSeg"></span>';
     const calls: string[] = [];
     const actions: ChromeActions = { toggleSide: () => calls.push('side'), setShelfView: () => {}, setView: (v) => calls.push('view:' + v) };
@@ -446,13 +446,17 @@ describe('T1 · 顶栏四档 seg（ChromeIsland）', () => {
     expect(seg.getAttribute('aria-label')).toBe('视图');
     const items = Array.from(seg.querySelectorAll('[data-view]')) as HTMLButtonElement[];
     expect(items.map((i) => i.textContent)).toEqual(['列表', '章纲', '世界树', '设定']);
-    expect(items[1]!.disabled).toBe(true);
+    expect(items[1]!.disabled).toBe(false);
     expect(items[2]!.disabled).toBe(false);
     expect(items[0]!.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(items[1]!);
+    expect(calls).toContain('view:outline');
     fireEvent.click(items[2]!);
     expect(calls).toContain('view:worldtree');
     fireEvent.click(items[3]!);
     expect(calls).toContain('view:overview');
+    act(() => { setChrome({ activeView: 'outline' }); });
+    expect((document.querySelector('#viewSeg [data-view="outline"]') as HTMLElement).getAttribute('aria-pressed')).toBe('true');
     act(() => { setChrome({ activeView: 'overview' }); });
     expect((document.querySelector('#viewSeg [data-view="overview"]') as HTMLElement).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(document.querySelector('#viewSeg [data-view="editor"]')!);
@@ -477,7 +481,7 @@ describe('T1 · 静态接线（index.html / registry / session / shell.css）', 
     expect(REGISTRY).toContain("createReferenceCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId })");
     expect(REGISTRY).toContain("mountSettingsOverview(document.getElementById('reactOverview')");
     expect(REGISTRY).toContain("mountReference(document.getElementById('reactReference')");
-    expect(REGISTRY).toContain("setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } if (view === 'worldtree') { ctx.commands.worldtree.open(); return; } ctx.commands.worldtree.close(); ctx.commands.overview.close(); }");
+    expect(REGISTRY).toContain("setView: function (view) { if (view === 'overview') { ctx.commands.overview.open(); return; } if (view === 'worldtree') { ctx.commands.worldtree.open(); return; } if (view === 'outline') { ctx.commands.outline.open(); return; } ctx.commands.worldtree.close(); ctx.commands.overview.close(); ctx.commands.outline.close(); }");
     // 旧字面仍在（13 个测试文件的接线断言不必改）
     expect(REGISTRY).toContain("mountChrome(document.getElementById('reactChrome')");
     expect(REGISTRY).toContain('toggleSide: function ()');

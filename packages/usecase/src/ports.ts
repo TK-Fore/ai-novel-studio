@@ -220,6 +220,20 @@ export interface WorldTreeRepo {
   appendNode(n: TreeNode): Promise<{ ok: true; id: string } | { ok: false; code: 'stale' | 'conflict' }>;
   updateNodeProgress(nodeId: string, p: NodeProgress): Promise<{ ok: boolean }>;
   deleteNode(nodeId: string): Promise<{ ok: boolean }>;
+  /**
+   * T5 章纲：改节点的走向（beat / plan）。已落地节点冻结成事实 → 除「只补 `plan.hook`」
+   * （章末钩子软提示）外一律 `ok:false`；`plan` 按字段合并（空串 = 删掉该字段）；
+   * 缺省实现（旧仓）不存在时命令层回退 `ok:false`。
+   */
+  updateNodePlan?(nodeId: string, patch: NodePlanPatch): Promise<{ ok: boolean }>;
+  /** T5 续写到下一节点：把新写入的段落 id 追加进 `p_refs`（去重，保持原顺序）。 */
+  appendNodeRefs?(nodeId: string, paraIds: readonly string[]): Promise<{ ok: boolean }>;
+}
+
+/** T5：节点走向补丁（beat 与 plan 都可缺省；plan 字段空串 = 删除该字段）。 */
+export interface NodePlanPatch {
+  beat?: string;
+  plan?: { when?: string; where?: string; hook?: string };
 }
 
 /** 地图仓端口（T4 落地；契约见 `@novel/contracts` 的 `map.ts`）。 */

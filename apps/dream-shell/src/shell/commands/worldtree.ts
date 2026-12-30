@@ -133,6 +133,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     if (ctx.commands && ctx.commands.shelf && ctx.commands.shelf.showEditorLayer) ctx.commands.shelf.showEditorLayer();
     if (ctx.commands && ctx.commands.overview && ctx.commands.overview.isOpen && ctx.commands.overview.isOpen()) ctx.commands.overview.close();
     if (ctx.commands && ctx.commands.map && ctx.commands.map.isOpen && ctx.commands.map.isOpen()) ctx.commands.map.close();
+    if (typeof document !== 'undefined' && document.body.classList.contains('outline-open')) { document.body.classList.remove('outline-open'); if (ctx.commands && ctx.commands.outline && ctx.commands.outline.reset) ctx.commands.outline.reset(); }
     if (typeof document !== 'undefined') document.body.classList.add('worldtree-open');
     setChrome({ activeView: 'worldtree' });
     setWorldtree({ open: true, loading: true, error: '' });

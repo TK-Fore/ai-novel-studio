@@ -138,3 +138,51 @@ describe('createLocalWorldTreeRepo · updateNodeProgress / deleteNode', () => {
     expect((await repo.listNodes('b-main')).map((n) => n.id)).toEqual(['m1', 'm2']);
   });
 });
+
+describe('createLocalWorldTreeRepo · T5 updateNodePlan / appendNodeRefs', () => {
+  it('updateNodePlan：planned 节点改 beat / plan（按字段合并、空串删字段、空 plan 删对象）', async () => {
+    const st = seed([], [node({ id: 'n1', progress: 'planned', plan: { when: '夜', where: '雾港' } })]);
+    const repo = createLocalWorldTreeRepo({ storage: st });
+    expect(await repo.updateNodePlan!('n1', { beat: '  新走向  ' })).toEqual({ ok: true });
+    expect(await repo.updateNodePlan!('n1', { plan: { hook: ' 谁在门外 ' } })).toEqual({ ok: true });
+    let n = (await repo.listNodes('b-main'))[0]!;
+    expect(n.beat).toBe('新走向');
+    expect(n.plan).toEqual({ when: '夜', where: '雾港', hook: '谁在门外' });
+    // 空串 = 删字段；全空 = 删 plan
+    expect(await repo.updateNodePlan!('n1', { plan: { when: '', where: '', hook: '' } })).toEqual({ ok: true });
+    n = (await repo.listNodes('b-main'))[0]!;
+    expect(n.plan).toBeUndefined();
+    // 非法：空 beat / 节点不存在 / patch 非法
+    expect(await repo.updateNodePlan!('n1', { beat: '   ' })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('nope', { beat: 'x' })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('n1', null as never)).toEqual({ ok: false });
+  });
+
+  it('updateNodePlan：landed 冻结成事实，但允许「只补 plan.hook」（章末钩子软提示）', async () => {
+    const st = seed([], [node({ id: 'n1', progress: 'landed', p_refs: ['p1'], beat: '已写', plan: { where: '雾港' } })]);
+    const repo = createLocalWorldTreeRepo({ storage: st });
+    expect(await repo.updateNodePlan!('n1', { beat: '改已落地' })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('n1', { plan: { where: '改地点' } })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('n1', { plan: { hook: '钥匙', where: 'x' } })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('n1', { plan: { hook: '钥匙', where: undefined } })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('n1', { beat: 'x', plan: { hook: '钥匙' } })).toEqual({ ok: false });
+    expect(await repo.updateNodePlan!('n1', { plan: { hook: ' 那把小铜钥匙是谁的？ ' } })).toEqual({ ok: true });
+    const n = (await repo.listNodes('b-main'))[0]!;
+    expect(n.beat).toBe('已写');
+    expect(n.plan).toEqual({ where: '雾港', hook: '那把小铜钥匙是谁的？' });
+  });
+
+  it('appendNodeRefs：去重、保序、不动 progress；节点不存在 → ok:false（空列表 → ok:true）', async () => {
+    const st = seed([], [node({ id: 'n1', progress: 'planned', p_refs: ['p1'] })]);
+    const repo = createLocalWorldTreeRepo({ storage: st });
+    expect(await repo.appendNodeRefs!('n1', ['p1', 'p2', ' p3 ', '', 'p2'])).toEqual({ ok: true });
+    let n = (await repo.listNodes('b-main'))[0]!;
+    expect(n.p_refs).toEqual(['p1', 'p2', 'p3']);
+    expect(n.progress).toBe('planned');
+    expect(await repo.appendNodeRefs!('n1', ['p2'])).toEqual({ ok: true });
+    expect(await repo.appendNodeRefs!('n1', [])).toEqual({ ok: true });
+    expect(await repo.appendNodeRefs!('nope', ['p1'])).toEqual({ ok: false });
+    n = (await repo.listNodes('b-main'))[0]!;
+    expect(n.p_refs).toEqual(['p1', 'p2', 'p3']);
+  });
+});

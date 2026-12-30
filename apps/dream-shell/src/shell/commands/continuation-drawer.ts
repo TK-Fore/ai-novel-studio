@@ -10,6 +10,8 @@ import {
   prepareContinuation,
   requestContinuation,
   recordChoice,
+  TO_NEXT_NODE_COPY,
+  CONTINUATION_TEMPLATE_SINGLE,
 } from '../continuation';
 import {
   openStylePanelState,
@@ -127,9 +129,13 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     const st = drawerState;
     if (st.loading || !st.cands.length) return [];
     if (st.kind === 'cont') {
+      const toNext = !!st.cont && st.cont.mode === 'to-next-node';
       return st.cands.map(function (text: string, i: number) {
         const paras = st.candParas[i] || [text];
-        return { idx: i, active: i === st.idx, text: text, label: STYLE_COPY.planCardHead(i, paras) };
+        const head = toNext
+          ? TO_NEXT_NODE_COPY.title + (st.cont.nextLabel ? ' · 写到 ' + st.cont.nextLabel : '') + ' · 共 ' + textLen(paras.join('')) + ' 字'
+          : STYLE_COPY.planCardHead(i, paras);
+        return { idx: i, active: i === st.idx, text: text, label: head };
       });
     }
     const baseLen = st.sel ? textLen(st.sel.text) : 0;
@@ -326,8 +332,45 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     });
   }
 
+  /** T5：「写到下一节点」（§13.5 B）—— 逐节点确认、落地即停；由章纲/续写处调（目标节点已解析好）。 */
+  function startToNextNodeFlow(next: any): void {
+    if (!next || !next.id) return;
+    const doc = activeDoc();
+    if (!doc) return;
+    let anchorEl = next.anchorEl && next.anchorEl.isConnected ? next.anchorEl : null;
+    if (!anchorEl) {
+      const list = prose && prose.querySelectorAll ? Array.prototype.slice.call(prose.querySelectorAll('p.para')) as any[] : [];
+      anchorEl = list.length ? list[list.length - 1] : null;
+    }
+    if (!anchorEl || !anchorEl.isConnected) { toast('先写一句开头，续写才接得上'); return; }
+    const paraId = anchorEl.dataset.id || '';
+    const at = (ctx.commands as any).editor.paraText(anchorEl).length;
+    const index1 = Array.prototype.indexOf.call(prose.children, anchorEl) + 1;
+    (ctx.commands as any).editor.hideToolbar();
+    prepareContinuation(
+      { docId: doc.id, paraId: paraId, at: at, n: 1 },
+      {
+        getDoc: function (id: string) {
+          const d = docById(id);
+          return d ? { id: d.id, title: d.title, paras: d.paras.map(function (pp: any) { return { id: pp.id, text: pp.text, ai: !!pp.ai }; }) } : null;
+        },
+      }
+    ).then(function (prep: any) {
+      if (!prep || !prep.ok) {
+        if (prep && (prep.code === 'need-first-line' || prep.code === 'no-context')) toast('先写一句开头，续写才接得上');
+        else if (prep && prep.code === 'at-start') toast('光标在句首：把光标放进句子里或段尾');
+        else toast('这一段变了，续写已取消');
+        return;
+      }
+      openContDrawer(doc, anchorEl, paraId, prep, index1, next);
+    }).catch(function (err: any) {
+      recordError('model.generate', err, 'continuation:prepare');
+      toast('这一段变了，续写已取消');
+    });
+  }
+
   /** 进候选抽屉（kind='cont'）：壳复用现有 .drawer + cand 层，改写族分支一个字不动。 */
-  function openContDrawer(doc: any, anchorEl: any, paraId: string, prep: any, index1: number): void {
+  function openContDrawer(doc: any, anchorEl: any, paraId: string, prep: any, index1: number, next?: any): void {
     if (drawerShown) closeDrawer(undefined);
     (ctx.commands as any).ghost.removeGhost();
     deps.host.setLastAccept(null);
@@ -339,32 +382,41 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
       generate: function (req: any, opts: any) { return ad.generate(req, opts); },
       cancel: function () { try { ad.cancel(); } catch (e) {} },
     } : null;
+    const toNext = !!(next && next.id && next.nextNode);
+    const contN = toNext ? 1 : prep.n;
     const cont = {
-      anchorEl: anchorEl, docId: doc.id, paraId: paraId, at: prep.at, n: prep.n,
+      anchorEl: anchorEl, docId: doc.id, paraId: paraId, at: prep.at, n: contN,
       context: prep.context, source: modelPort ? 'model' : 'template',
       hasModel: !!modelPort, ctrl: null,
+      mode: toNext ? 'to-next-node' : 'continue',
+      nextNodeId: toNext ? String(next.id) : '',
+      nextLabel: toNext ? String((next.nextNode && next.nextNode.label) || '') : '',
+      nextNode: toNext ? next.nextNode : null,
+      landing: false,
     } as any;
     const seq = ++drawerSeq;
     drawerState = {
-      action: '续写', cands: [], idx: 0, sel: null, touched: false, loading: true, live: true,
+      action: toNext ? '写到下一节点' : '续写', cands: [], idx: 0, sel: null, touched: false, loading: true, live: true,
       adapter: null, kind: 'cont', cont: cont, candParas: [],
     };
     drawerO.ctx = { lead: STYLE_COPY.planContext(doc.title || '未命名', index1), doc: '', tail: '' };
-    drawerO.title = STYLE_COPY.planTitle(prep.n);
+    drawerO.title = toNext ? (TO_NEXT_NODE_COPY.title + (cont.nextLabel ? ' · ' + cont.nextLabel : '')) : STYLE_COPY.planTitle(contN);
     renderCands();
     showDrawerShell();
     const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     cont.ctrl = ctrl;
     const same = function () { return seq === drawerSeq && drawerState.kind === 'cont' && drawerState.cont === cont; };
     requestContinuation(
-      { context: prep.context, n: prep.n },
+      toNext
+        ? { context: prep.context, n: 1, mode: 'to-next-node', nextNode: cont.nextNode }
+        : { context: prep.context, n: prep.n },
       { model: modelPort as any, signal: ctrl ? ctrl.signal : undefined }
     ).then(function (res: any) {
       if (!same()) return;
-      const first = (res && res.paras && res.paras.length) ? res.paras.slice(0, prep.n) : [''];
+      const first = (res && res.paras && res.paras.length) ? res.paras.slice(0, contN) : [''];
       const all = [first];
-      // 本地草稿只回一个方案 → 用模板池补齐到 2 个方案（每方案 n 段，来源仍是 template）
-      if (!res || res.source !== 'model') {
+      // 本地草稿只回一个方案 → 用模板池补齐到 2 个方案（每方案 n 段，来源仍是 template）；写到下一节点只给 1 份草稿
+      if (!toNext && (!res || res.source !== 'model')) {
         const pool = ghostMultiCandidates(prep.context, prep.n);
         for (let i = 0; i < pool.length && all.length < 2; i++) {
           const cand = (pool[i] || []).slice(0, prep.n);
@@ -379,13 +431,26 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
       drawerState.cands = all.map(function (ps: any) { return ps.join('\n\n'); });
       drawerState.idx = 0;
       if (isMobile() && all.length === 1) { applyCandidate(); return; }
-      drawerO.title = STYLE_COPY.planTitle(prep.n) + ' · ' + all.length + ' 个方案';
+      drawerO.title = toNext
+        ? (TO_NEXT_NODE_COPY.title + (cont.nextLabel ? ' · ' + cont.nextLabel : '') + ' · ' + all.length + ' 个方案')
+        : (STYLE_COPY.planTitle(prep.n) + ' · ' + all.length + ' 个方案');
       renderCands();
     }).catch(function (err: any) {
       if (!same()) return;
       if (err && err.name === 'AbortError') return;
       recordError('model.generate', err, 'continuation');
       toast('模型没回话，先用本地草稿垫着（不是模型写的）');
+      if (toNext) {
+        cont.source = 'template';
+        drawerState.loading = false;
+        drawerState.candParas = [[CONTINUATION_TEMPLATE_SINGLE]];
+        drawerState.cands = [CONTINUATION_TEMPLATE_SINGLE];
+        drawerState.idx = 0;
+        if (isMobile()) { applyCandidate(); return; }
+        drawerO.title = TO_NEXT_NODE_COPY.title + (cont.nextLabel ? ' · ' + cont.nextLabel : '');
+        renderCands();
+        return;
+      }
       const tpl = ghostMultiCandidates(prep.context, prep.n).map(function (ps: any) { return (ps || []).slice(0, prep.n); })
         .filter(function (ps: any) { return ps.length > 0; });
       cont.source = 'template';
@@ -405,15 +470,21 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     if (!c) return;
     const el = c.anchorEl;
     if (!el || !el.isConnected) { closeDrawer(undefined); return; }
+    const toNext = c.mode === 'to-next-node' && !!c.nextNodeId;
     let paras = (drawerState.candParas[drawerState.idx] || []).slice();
-    if (!paras.length) paras = splitPlan({ text: drawerState.cands[drawerState.idx] || '' }, c.n);
+    if (toNext) paras = paras.slice(0, 1);
+    if (!paras.length) paras = splitPlan({ text: drawerState.cands[drawerState.idx] || '' }, toNext ? 1 : c.n);
     if (!paras.length) { closeDrawer(undefined); return; }
+    if (toNext && c.landing) return;
     (ctx.commands as any).editor.pushUndo();   // 整批插入算一步（只 push 一次，绝不 undoStack.clear()）
     let ref = el, lastP: any = null;
+    const newIds: string[] = [];
     paras.forEach(function (t: string) {
       const np = document.createElement('p');
       np.className = 'para is-ai cycling';
-      np.dataset.id = uid('p');
+      const pid = uid('p');
+      np.dataset.id = pid;
+      newIds.push(pid);
       np.textContent = t;
       ref.after(np);
       ref = np;
@@ -421,6 +492,7 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
       setTimeout(function () { np.classList.remove('cycling'); }, 520);
     });
     deps.host.setLastAccept(null);
+    if (toNext) c.landing = true;
     closeDrawer(undefined);
     (ctx.commands as any).editor.clearSelection();
     (ctx.commands as any).editor.hideToolbar();
@@ -430,8 +502,19 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     }
     (ctx.commands as any).editor.syncActiveFromDom();
     (ctx.commands as any).editor.syncStats();
-    toast(STYLE_COPY.acceptToast(paras.length), '撤销', (ctx.commands as any).editor.undo);
     noteChoice('accept', c.docId, c.paraId, c.at);
+    if (toNext) {
+      // T5：写到下一节点 → 落地即停（记 p_refs + 标 landed），文案固定；不自动连写下一个
+      const label = c.nextLabel || '下一节点';
+      const outline = (ctx.commands as any).outline;
+      Promise.resolve(outline && typeof outline.landNext === 'function' ? outline.landNext(c.nextNodeId, newIds) : null)
+        .catch(function () { return null; })
+        .then(function () {
+          toast(TO_NEXT_NODE_COPY.done(label), '撤销', (ctx.commands as any).editor.undo);
+        });
+      return;
+    }
+    toast(STYLE_COPY.acceptToast(paras.length), '撤销', (ctx.commands as any).editor.undo);
   }
 
   /* ---- ▾「换个写法…」= 文风卡面板（E3；本期只读）----
@@ -610,7 +693,7 @@ export function createDrawerCommands(ctx: any, deps: DrawerDeps) {
     drawerState, drawerSeq, drawerShown, drawerO, candHost, candDlg, stylePanelState, stylePanelAnchorEl,
     shortErr, candidateRequest, parseCandidates, showDrawerShell, ctxSel, candVMs, pushDrawer, renderCands,
     openDrawer, pickCand, moveCand, closeDrawer, applyCandidate,
-    startContFlow, openContDrawer, applyContPlan, pushStyle, openStylePanel, loadStyleCard, closeStylePanel,
+    startContFlow, startToNextNodeFlow, openContDrawer, applyContPlan, pushStyle, openStylePanel, loadStyleCard, closeStylePanel,
     noteChoice, noteGhostChoice,
     isDrawerOpen, isStyleOpen, getStylePanelState, setStylePanelState, getStylePanelAnchorEl,
     styleSwitchLayer, styleRetry,
