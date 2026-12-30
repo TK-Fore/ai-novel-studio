@@ -1,0 +1,211 @@
+/* shell/registry.js（可读性优化 #1）：组合根的「功能注册表」—— 每个功能/岛一行。
+ *
+ * 为什么单独一个文件：app.js 只保留「启动顺序」（建 ctx → 存命令 → 载档 → 挂岛 → 装会话 → boot）；
+ * 具体哪个命令工厂挂到 ctx.commands.<域>、哪个岛 mount 到哪个 #reactXxx、actions 回注到哪个
+ * ctx.commands.<域>.<fn>，全部集中在下面两张表里 —— 新增一个功能只加一行 + 一个 import。
+ *
+ * 两张表：
+ *   COMMAND_ROWS：{ key, setup } —— setup 里一行 `ctx.commands.<key> = 工厂(ctx, deps)`
+ *   ISLAND_ROWS ：{ id, when, mount } —— mount 里一行 `mountX(document.getElementById('reactX'), { … })`
+ *                 when（挂载时机，由 app.js 的启动顺序决定）：
+ *                   'main'（默认：载档后、installSettings 前）/ 'settings'（installSettings 后）/
+ *                   'shelf'（install 之后、boot 之前）
+ *
+ * 静态断言口径：本文件已纳入 e2-source.ts 的 shellFileSources()（app.js 之后）；
+ * mount/actions 的字面写法与旧 app.js 逐字一致（13 个测试文件的接线断言不必改）。
+ */
+import { mountExport } from '../ui/features/export/ExportIsland.tsx';
+import { mountTrash } from '../ui/features/trash/TrashIsland.tsx';
+import { mountLog } from '../ui/features/log/LogIsland.tsx';
+import { mountXMore } from '../ui/features/xmore/XMoreIsland.tsx';
+import { mountAlerts } from '../ui/features/alerts/AlertsIsland.tsx';
+import { mountSheet } from '../ui/features/sheet/SheetIsland.tsx';
+import { mountMobileDock } from '../ui/features/mobile/MobileDock.tsx';
+import { mountDream } from '../ui/features/dream/DreamIsland.tsx';
+import { mountChrome } from '../ui/features/chrome/ChromeIsland.tsx';
+import { mountEditor } from '../ui/features/editor/EditorIsland.tsx';
+import { mountDrawer } from '../ui/features/drawer/DrawerIsland.tsx';
+import { mountSettings } from '../ui/features/settings/SettingsIsland.tsx';
+import { mountSettingsDialog } from '../ui/features/settings/SettingsModal.tsx';
+import { mountShelf } from '../ui/features/shelf/ShelfIsland.tsx';
+// 保留：e6-f9-shelf 的 import 字面断言（`app.js 不直接 import 书架组件内部实现`）读聚合源，拆表后这行必须留在这里
+import { setShelf } from '../ui/features/shelf/shelf-store.ts';
+import { createLocalWorldEventRepo } from '../data/world-event-store.ts';
+import { createEditorCommands } from './commands/editor.ts';
+import { createDrawerCommands } from './commands/continuation-drawer.ts';
+import { createGhostCommands } from './commands/ghost.ts';
+import { createDreamCommands } from './commands/dream.ts';
+import { createChaptersCommands } from './commands/chapters.ts';
+import { createShelfCommands } from './commands/shelf.ts';
+import { createSystemCommands } from './commands/system.ts';
+import { createPluginsCommands } from './commands/plugins.ts';
+import { createWorldCommands } from './commands/world.ts';
+
+export function createShellRegistry(deps) {
+  var ctx = deps.ctx;
+  var dom = deps.dom;
+  var commandsDeps = deps.commandsDeps;
+
+  // 局部委托：mount actions 的静态字面保持原样（实现仍在命令模块内）
+  var restoreBook = function (id) { return ctx.commands.shelf.restoreBook(id); };
+  var purgeShelfTrash = function (id) { return ctx.commands.shelf.purgeShelfTrash(id); };
+  var emptyShelfTrash = function () { return ctx.commands.shelf.emptyShelfTrash(); };
+  var closeStylePanel = function () { return ctx.commands.drawer.closeStylePanel(); };
+
+  /* ================= 命令模块表（每域一行）：ctx.commands.<域> = 工厂(ctx, deps) ================= */
+  var worldRepo = createLocalWorldEventRepo(); // 世界设定（WorldEvent 数据源）：仓储在 data/world-event-store.ts
+  var COMMAND_ROWS = [
+    { key: 'editor', setup: function () { ctx.commands.editor = createEditorCommands(ctx, commandsDeps); } },
+    { key: 'drawer', setup: function () { ctx.commands.drawer = createDrawerCommands(ctx, commandsDeps); } },
+    { key: 'ghost', setup: function () { ctx.commands.ghost = createGhostCommands(ctx, commandsDeps); } },
+    { key: 'dream', setup: function () { ctx.commands.dream = createDreamCommands(ctx, commandsDeps); } },
+    { key: 'chapters', setup: function () { ctx.commands.chapters = createChaptersCommands(ctx, commandsDeps); } },
+    { key: 'shelf', setup: function () { ctx.commands.shelf = createShelfCommands(ctx, commandsDeps); } },
+    { key: 'system', setup: function () { ctx.commands.system = createSystemCommands(ctx, commandsDeps); } },
+    { key: 'plugins', setup: function () { ctx.commands.plugins = createPluginsCommands(ctx, commandsDeps); } },
+    // 世界设定的 deps 带 repo / now；录入入口在设置弹窗「世界设定」段（见 ISLAND_ROWS 的 reactSettingsModal）
+    { key: 'world', setup: function () { ctx.commands.world = createWorldCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
+  ];
+
+  function registerCommands() {
+    COMMAND_ROWS.forEach(function (row) { row.setup(); });
+  }
+
+  /* ================= 岛挂载表（每岛一行）：mountX(document.getElementById('reactX'), deps) ================= */
+  var ISLAND_ROWS = [
+    // ---- 载档后立即挂（旧版顺序：Dream → Chrome → Export → Trash → Log → XMore → Alerts → Sheet → Dock → Editor → Drawer） ----
+    { id: 'reactDream', when: 'main', mount: function () {
+      mountDream(document.getElementById('reactDream'), { actions: {
+        setTab: function (tab) { ctx.commands.dream.setTab(tab); }, setView: function (view) { ctx.commands.dream.setView(view); },
+        setOriginCollapsed: function (collapsed) { ctx.commands.system.setOriginCollapsed(collapsed); },
+        merge: function () { ctx.commands.dream.mergeDream(); }, discard: function () { ctx.commands.dream.discardDream(); },
+      } });
+    } },
+    { id: 'reactChrome', when: 'main', mount: function () {
+      mountChrome(document.getElementById('reactChrome'), { actions: {
+        toggleSide: function () { ctx.commands.system.toggleSide(); }, setShelfView: function (view) { ctx.commands.shelf.setShelfView(view); },
+      } });
+    } },
+    { id: 'reactExport', when: 'main', mount: function () {
+      mountExport(document.getElementById('reactExport'), { host: ctx.commands.system.exportHost });
+    } },
+    { id: 'reactTrash', when: 'main', mount: function () {
+      mountTrash(document.getElementById('reactTrash'), { host: ctx.commands.system.trashHost, actions: {
+        restore: function (id) { ctx.commands.system.restoreTrash(id); }, purge: function (entry) { ctx.commands.system.confirmPurgeTrash(entry); },
+        empty: function () { ctx.commands.system.askEmptyTrash(); },
+      } });
+    } },
+    { id: 'reactLog', when: 'main', mount: function () {
+      mountLog(document.getElementById('reactLog'), { host: ctx.commands.system.logHost, actions: {
+        copy: function () { ctx.commands.system.copyLogToClipboard(); }, clear: function () { ctx.commands.system.clearLogByUser(); },
+      } });
+    } },
+    { id: 'reactXMore', when: 'main', mount: function () {
+      mountXMore(document.getElementById('reactXMore'), { host: ctx.commands.ghost.xmoreHost, actions: {
+        pick: function (act) {
+          var anchorEl = ctx.commands.ghost.getPillAnchor() || ctx.commands.ghost.caretPara();
+          if (!anchorEl || !anchorEl.isConnected) { ctx.commands.ghost.closeXMore(true); return; }
+          var at = ctx.commands.editor.paraText(anchorEl).length;
+          ctx.commands.ghost.closeXMore(false);
+          if (act === 'cont2' || act === 'cont3') { ctx.commands.ghost.removeGhost(); ctx.commands.drawer.startContFlow(anchorEl, act === 'cont3' ? 3 : 2); return; }
+          if (act === 'style') { ctx.commands.drawer.openStylePanel(anchorEl, at); }
+        },
+      } });
+    } },
+    { id: 'reactAlerts', when: 'main', mount: function () {
+      mountAlerts(document.getElementById('reactAlerts'), { host: ctx.commands.system.alertsHost, actions: {
+        inputOk: function (value) { ctx.commands.system.commitInputAlert(value); }, confirmOk: function () { ctx.commands.system.commitConfirmAlert(); },
+        updatePrimary: function () { ctx.commands.system.applyUpdate(); },
+        trashRestore: function (id) { restoreBook(id); }, trashPurge: function (id) { purgeShelfTrash(id); }, trashEmpty: function () { emptyShelfTrash(); },
+      } });
+    } },
+    { id: 'reactSheet', when: 'main', mount: function () {
+      mountSheet(document.getElementById('reactSheet'), { host: ctx.commands.chapters.sheetHost, actions: {
+        pick: function (index) { ctx.commands.chapters.pickSheetItem(index); },
+      } });
+    } },
+    { id: 'reactDock', when: 'main', mount: function () {
+      mountMobileDock(document.getElementById('reactDock'));
+    } },
+    { id: 'reactEditor', when: 'main', mount: function () {
+      mountEditor(document.getElementById('reactEditor'), { host: ctx.commands.editor.selHost, actions: {
+        act: function (act) { ctx.commands.editor.doSelAct(act); }, dismiss: function () { ctx.commands.editor.clearSelection(); ctx.commands.editor.hideToolbar(); },
+        openSettings: function () { ctx.commands.system.openSettings(); },
+        ghostMain: function () { ctx.commands.ghost.onGhostMain(); }, ghostMoreDown: function () { ctx.commands.ghost.onGhostMoreDown(); },
+        ghostMoreClick: function () { ctx.commands.ghost.onGhostMoreClick(); }, ghostBar: function (act) { ctx.commands.ghost.onGhostBar(act); },
+      } });
+    } },
+    { id: 'reactDrawer', when: 'main', mount: function () {
+      mountDrawer(document.getElementById('reactDrawer'), { host: ctx.commands.drawer.candHost, actions: {
+        close: function () { ctx.commands.drawer.closeDrawer(); },
+        apply: function () { ctx.commands.drawer.applyCandidate(); },
+        candPick: function (index) { ctx.commands.drawer.pickCand(index); },
+        styleClose: function () { closeStylePanel(); },
+        styleWriteFirst: function () {
+          var el = ctx.commands.drawer.getStylePanelAnchorEl();
+          closeStylePanel();
+          ctx.commands.editor.hideToolbar();
+          try { dom.prose.focus(); } catch (e) {}
+          if (el && el.isConnected) ctx.commands.editor.placeCaretEnd(el);
+        },
+        styleRetry: function () { ctx.commands.drawer.styleRetry(); },
+        styleSwitchLayer: function (layer) { ctx.commands.drawer.styleSwitchLayer(layer); },
+        styleToggleRule: function (ruleId, enabled) { ctx.commands.drawer.styleToggleRule(ruleId, enabled); },
+        styleApplyDraft: function () { ctx.commands.drawer.styleApplyDraft(); },
+        styleResetDraft: function () { ctx.commands.drawer.styleResetRule(); },
+        styleDismissDraft: function () { ctx.commands.drawer.styleDismissRule(); },
+      } });
+    } },
+
+    // ---- 设置 / 主题 / 字号 / 导出排版接线：session.installSettings() 之后挂 ----
+    { id: 'reactSettings', when: 'settings', mount: function () {
+      mountSettings(document.getElementById('reactSettings'));
+    } },
+    { id: 'reactSettingsModal', when: 'settings', mount: function () {
+      mountSettingsDialog(document.getElementById('reactSettingsModal'), { host: ctx.commands.system.settingsHost, actions: {
+        openLog: function () { ctx.commands.system.openLog(); },
+        setPluginEnabled: function (id, enabled, opts) { return ctx.commands.plugins.setEnabled(id, enabled, opts); },
+        uninstallPlugin: function (id) { return ctx.commands.plugins.uninstall(id); },
+        addWorldEvent: function (draft) { return ctx.commands.world.addEvent(draft); },
+        refreshWorld: function () { return ctx.commands.world.refresh(); },
+      } });
+    } },
+
+    // ---- 书架岛（F9；业务在 commands/shelf.ts）：session.install() + initCollapsed 之后挂 ----
+    { id: 'reactShelf', when: 'shelf', mount: function () {
+      mountShelf(document.getElementById('reactShelf'), {
+        host: ctx.commands.shelf.shelfHost,
+        actions: {
+          toggleShelf: function () { ctx.commands.shelf.toggleShelf(); },
+          openBook: function (id) { ctx.commands.shelf.openBook(id); },
+          newBook: function () { ctx.commands.shelf.askNewBook(); },
+          openShelfTrash: function () { ctx.commands.shelf.openShelfTrashDlg(); },
+          checkUpdate: function () { ctx.commands.system.checkUpdate(); },
+          openExport: function () { ctx.commands.system.openExport(); },
+          cardMenuOpen: function (id) { ctx.commands.shelf.openCardMenu(id); },
+          cardMenuClose: function () { ctx.commands.shelf.closeCardMenu(); },
+          cardMenuPick: function (op, id) { ctx.commands.shelf.closeCardMenu(); ctx.commands.shelf.doBookOp(op, id); },
+          bookOp: function (op, id) { ctx.commands.shelf.doBookOp(op, id); },
+          pickBook: function (id) { ctx.commands.shelf.pickBook(id); },
+          pickerMore: function () { ctx.commands.shelf.pickerMore(); },
+        },
+        pickerMark: function () { ctx.commands.shelf.pickerMark(); },
+        pickerToggle: function () { ctx.commands.shelf.pickerToggle(); },
+      });
+    } },
+  ];
+
+  function mountWhen(when) {
+    ISLAND_ROWS.forEach(function (row) {
+      if ((row.when || 'main') !== when) return;
+      row.mount();
+    });
+  }
+
+  return {
+    registerCommands: registerCommands,
+    mountIslands: function () { mountWhen('main'); },
+    mountSettings: function () { mountWhen('settings'); },
+    mountShelf: function () { mountWhen('shelf'); },
+  };
+}

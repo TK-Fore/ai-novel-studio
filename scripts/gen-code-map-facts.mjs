@@ -67,7 +67,7 @@ function htmlAnchors() {
 const APP = join(SRC, 'shell/app.js');
 const CMD_DIR = join(SRC, 'shell/commands');
 
-/** Phase 1 起命令逻辑拆在 shell/commands/*.ts；每项 { file, lines, text }，app.js 在前。 */
+/** Phase 1 起命令逻辑拆在 shell/commands/*.ts；可读性优化后 app.js 只留启动顺序，注册表在 shell/registry.js。 */
 function shellFiles() {
   const out = [];
   const push = (abs, label) => {
@@ -75,6 +75,7 @@ function shellFiles() {
     if (t) out.push({ file: label, lines: t.split('\n'), text: t });
   };
   push(APP, 'app.js');
+  push(join(SRC, 'shell/registry.js'), 'registry.js');
   if (existsSync(CMD_DIR)) {
     for (const f of readdirSync(CMD_DIR).sort()) {
       if (/\.ts$/.test(f)) push(join(CMD_DIR, f), `commands/${f}`);
@@ -87,17 +88,26 @@ const SHELL = shellFiles();
 
 function appIndex() {
   const fns = [];
+  const reg = [];
   let total = 0;
   // 只看含这些关键字的函数名，避免 200 行噪声
   const KEY = /^(updateToolbar|hideToolbar|doSelAct|clearSelection|updateGhostPill|updateMobileBar|removeGhost|armGhostGuard|openXMore|closeXMore|updateStatusBar|updateModelIndicator|currentBlocked|showSheet|hideSheet|pickSheetItem|openSettings|closeSettings|renderDocList|renderEditor|renderShelf|bootShelf|syncStats|syncActiveFromDom|renderCands|openDrawer|closeDrawer|applyCandidate|applyContPlan|startGhostFlow|cancelGhost|cycleGhost|dismissGhost|acceptGhost|placeCaretBeforeGhost|mount|onGhostMain|onGhostMoreDown|onGhostMoreClick|onGhostBar|pillVisible|pillMoreEl|hidePill|pushLayer|closeLayer|persistNow|renderTrash|renderLog|syncTrashStore|syncLogStore)/;
   for (const src of SHELL) {
     total += src.lines.length;
     for (let i = 0; i < src.lines.length; i++) {
-      const m = src.lines[i].match(/^ {2}function (\w+)\(/);
+      const line = src.lines[i];
+      const m = line.match(/^ {2}function (\w+)\(/);
       if (m && KEY.test(m[1])) fns.push({ name: m[1], line: `${src.file}:${i + 1}` });
+      // 注册表索引（可读性优化 #1）：各岛 mount 行 + 各域命令注册行 —— 看「某功能挂在哪」先看这里，不翻 app.js
+      if (src.file === 'registry.js') {
+        const mm = line.match(/^\s*mount([A-Z]\w*)\(document\.getElementById\('(react\w+)'\)/);
+        if (mm) reg.push({ name: `mount${mm[1]} → #${mm[2]}`, line: `${src.file}:${i + 1}` });
+        const cc = line.match(/ctx\.commands\.(\w+) = (create\w+)\(/);
+        if (cc) reg.push({ name: `ctx.commands.${cc[1]} = ${cc[2]}`, line: `${src.file}:${i + 1}` });
+      }
     }
   }
-  return { lines: total, fns };
+  return { lines: total, fns, reg };
 }
 
 /* ---- 5. 测试文件清单 ---- */
@@ -145,7 +155,7 @@ L.push('1. **层序**：见下表；`xmore 110 > cardMenu 105 > picker 104 > she
 L.push('2. **Esc 不吞**：Popover/Menu/Dialog 一律 `escClosable={false}` → `details.cancel(); details.allowPropagation(); return;`；回调 reason 只有 `api`/`layer` 两种，`layer` 才回焦/清选区。');
 L.push('3. **岛模式**：feature 只 `import { ... } from \'../../kit/react\'`（+ `../../store`、`../../services/*`）；`@base-ui/*` 只在 `primitives.ts`；`flushSync` 从 `react-dom` import（不是 `react-dom/client`）。');
 L.push('4. **岛挂在 #reactXxx 隐藏 mount 里**；需要回原位置用 `createPortal(..., document.getElementById(\'slotXxx\'))`，占位是 `.rd-slot{display:contents}`。');
-L.push('5. **真源不搬家**：业务/状态在 app.js，岛只收快照（`setXxx(...)`）+ 回注 `actions`；`createStore` 引用相等不通知，selector 只返回原语/稳定引用。');
+L.push('5. **真源不搬家**：业务/状态在命令模块（`shell/commands/*.ts`）+ 组合根 `app.js` 的 `state`；岛只收快照（`setXxx(...)`）+ 回注 `actions`；**新功能在 `shell/registry.js` 的 `COMMAND_ROWS`/`ISLAND_ROWS` 各加一行**（图/挂/actions 都在这张表，见 `docs/design/code-map.md` §7）；`createStore` 引用相等不通知，selector 只返回原语/稳定引用。');
 L.push('6. **静态断言别撞**：`e2-kit` 用 `code.indexOf(\'onOpenChange: function (open, reason)\')` 定位 export/trash/log 三处 → 新注册的 onOpenChange **不要**用 `reason` 当形参名；`e2-blocked` 钉 `var blocked = currentBlocked();` 恰 2 处、`\\\\bblocked\\\\s*=` 恰 2 处（正则 `\\bblocked\\s*=`）。');
 L.push('7. **F10 后的现状**：`#selToolbar`/`#ghostPill`/`#ghostBar`/`#sbDoc`/`#sbAi`/`#sbModel` 静态节点已删，归 `features/editor`（`#reactEditor`）；index.html 只剩 `btnBookPick` 一个 `title=`（F11 收）。');
 L.push('8. **测试样板**：DOM 测试首行 `// @vitest-environment jsdom` + `installDomStubs()`；RTL 不自动 cleanup（afterEach 自己调）；Base UI Popover `modal=false` 点外是 `intentional`（`pointerDown`+`mouseUp` 同元素）；tooltip 用 `vi.useFakeTimers()` + `stubHover()` + `TOOLTIP_DELAY_MS`。');
@@ -171,11 +181,17 @@ L.push('');
 L.push('- 挂载点 `#react*`：' + (mounts.join(' ') || '—'));
 L.push('- portal 占位 `.rd-slot#slot*`：' + (slots.join(' ') || '—'));
 L.push('');
-L.push('## shell 关键函数行号（app.js + commands/*.ts 共 ' + ai.lines + ' 行，' + ai.fns.length + ' 个关键函数；`文件:行`）');
+L.push('## shell 关键函数行号（app.js + registry.js + commands/*.ts 共 ' + ai.lines + ' 行，' + ai.fns.length + ' 个关键函数；`文件:行`）');
 L.push('');
 L.push('| 函数 | 行 |');
 L.push('|---|---|');
 for (const f of ai.fns) L.push(`| \`${f.name}\` | ${f.line} |`);
+L.push('');
+L.push('## 注册表索引（`shell/registry.js`：岛挂载 + 命令注册，每功能一行）');
+L.push('');
+L.push('| 行 | 位置 |');
+L.push('|---|---|');
+for (const r of ai.reg) L.push(`| \`${r.name}\` | ${r.line} |`);
 L.push('');
 L.push('## 测试文件（' + tests.length + ' 文件 / 约 ' + tests.reduce((s, t) => s + t.its, 0) + ' 个 it）');
 L.push('');

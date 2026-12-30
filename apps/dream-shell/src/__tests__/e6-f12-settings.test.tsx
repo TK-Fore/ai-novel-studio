@@ -472,17 +472,20 @@ describe('F12 静态接线', () => {
     expect(facade.split('\n').length).toBeLessThan(30);
   });
 
-  it('SettingsModal 复用 kit Field/HostedDialog/Dialog，无 innerHTML 注入面', () => {
+  it('SettingsModal 复用 kit Field/HostedDialog/Dialog，无 innerHTML 注入面（外壳 + 分段文件）', () => {
     const tsx = readFileSync('apps/dream-shell/src/ui/features/settings/SettingsModal.tsx', 'utf8');
+    const sections = ['CurrentModelSection.tsx', 'ProviderSection.tsx', 'PluginSection.tsx', 'SimpleSections.tsx', 'types.ts']
+      .map((name) => readFileSync(`apps/dream-shell/src/ui/features/settings/${name}`, 'utf8'));
+    const all = [tsx, ...sections].join('\n');
     expect(tsx).toContain('HostedDialog host={host} id="settings" escClosable={false}');
     expect(tsx).toContain('Dialog.Backdrop className="modal-backdrop"');
     expect(tsx).toContain('Dialog.Popup id="settingsPanel" className="modal-panel" aria-modal="true"');
     expect(tsx).toContain('<Dialog.Title id="settingsTitle">设置</Dialog.Title>');
-    expect(tsx).toContain('<Field');
-    expect(tsx).toContain('id="msPicker"');
-    expect(tsx).not.toContain('dangerouslySetInnerHTML');
-    expect(tsx).not.toContain('innerHTML');
-    expect(tsx).not.toContain('insertAdjacentHTML');
+    expect(all).toContain('<Field');
+    expect(all).toContain('id="msPicker"');
+    expect(all).not.toContain('dangerouslySetInnerHTML');
+    expect(all).not.toContain('innerHTML');
+    expect(all).not.toContain('insertAdjacentHTML');
   });
 });
 

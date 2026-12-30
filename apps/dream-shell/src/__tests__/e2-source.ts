@@ -51,7 +51,7 @@ export function shellFileSources(): Array<{ path: string; text: string }> {
   const list: Array<{ path: string; text: string }> = [
     { path: 'app.js', text: readFileSync(appPath, 'utf8') },
   ];
-  for (const extra of ['dom.ts', 'session.ts']) {
+  for (const extra of ['dom.ts', 'session.ts', 'registry.js']) {
     const abs = join(SHELL_DIR, extra);
     if (existsSync(abs)) list.push({ path: extra, text: readFileSync(abs, 'utf8') });
   }
