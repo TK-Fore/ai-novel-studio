@@ -11,6 +11,7 @@
  */
 
 import type { ID, ISODate, Interval, EntityType, StateValue } from './core.js';
+import type { NodeMapDiff } from './map.js';
 
 export type NodeTier = 'major' | 'minor';
 export type NodeProgress = 'planned' | 'writing' | 'landed' | 'skipped';
@@ -43,13 +44,8 @@ export interface NodeEntityDiff {
   valid?: Interval;
 }
 
-/** 地图增量（§12.5.1）：新增/移动/改名 Place 等；T4 消费，本处只给形状。 */
-export interface NodeMapDiff {
-  op: 'add' | 'move' | 'rename';
-  placeId?: ID;
-  blockId?: ID;
-  patch?: Record<string, unknown>;
-}
+/** 地图增量（§12.5.1）：新增/移动/改名 Place 等；定义在 `map.ts`（保持单一定义），此处再导出。 */
+export type { NodeMapDiff } from './map.js';
 
 /** 相对父节点的世界增量（COW）。 */
 export interface NodeSnapshotDelta {

@@ -47,6 +47,9 @@ import { mountReference } from '../ui/features/reference/ReferenceIsland.tsx';
 import { createWorldtreeCommands } from './commands/worldtree.ts';
 import { mountWorldtree } from '../ui/features/worldtree/WorldTreeIsland.tsx';
 import { createLocalWorldTreeRepo } from '../data/world-tree-store.ts';
+import { createMapCommands } from './commands/map.ts';
+import { mountMap } from '../ui/features/map/MapIsland.tsx';
+import { createLocalMapRepo } from '../data/map-store.ts';
 
 export function createShellRegistry(deps) {
   var ctx = deps.ctx;
@@ -62,6 +65,7 @@ export function createShellRegistry(deps) {
   /* ================= 命令模块表（每域一行）：ctx.commands.<域> = 工厂(ctx, deps) ================= */
   var worldRepo = createLocalWorldEventRepo(); // 世界设定（WorldEvent 数据源）：仓储在 data/world-event-store.ts
   var worldTreeRepo = createLocalWorldTreeRepo(); // T3 世界树（TreeBranch/TreeNode 数据源）：data/world-tree-store.ts
+  var mapRepo = createLocalMapRepo(); // T4 世界地图（MapDef 数据源）：data/map-store.ts
   var COMMAND_ROWS = [
     { key: 'editor', setup: function () { ctx.commands.editor = createEditorCommands(ctx, commandsDeps); } },
     { key: 'drawer', setup: function () { ctx.commands.drawer = createDrawerCommands(ctx, commandsDeps); } },
@@ -78,6 +82,8 @@ export function createShellRegistry(deps) {
     { key: 'reference', setup: function () { ctx.commands.reference = createReferenceCommands(ctx, { repo: worldRepo, currentBookId: commandsDeps.currentBookId }); } },
     // T3：世界树（xyflow+dagre 只读树；分岔/回滚最小切片）
     { key: 'worldtree', setup: function () { ctx.commands.worldtree = createWorldtreeCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
+    // T4：世界地图（自研 SVG 画布 + 版式编辑不入世界历史；读 treeRepo 算节点时刻增量）
+    { key: 'map', setup: function () { ctx.commands.map = createMapCommands(ctx, { repo: mapRepo, treeRepo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
   ];
 
   function registerCommands() {
@@ -164,6 +170,17 @@ export function createShellRegistry(deps) {
         forkAt: function (id) { return ctx.commands.worldtree.forkAt(id); }, askRollback: function (id) { ctx.commands.worldtree.askRollback(id); },
         createRoot: function () { return ctx.commands.worldtree.createRoot(); }, jumpToPara: function (id) { return ctx.commands.worldtree.jumpToPara(id); },
         close: function () { ctx.commands.worldtree.close(); }, refresh: function () { return ctx.commands.worldtree.refresh(); },
+        openMap: function (id) { return ctx.commands.map.openAt(id); },
+      } });
+    } },
+    { id: 'reactMap', when: 'main', mount: function () {
+      mountMap(document.getElementById('reactMap'), { actions: {
+        select: function (kind, id) { ctx.commands.map.select(kind, id); }, clearSelect: function () { ctx.commands.map.clearSelect(); },
+        addBlock: function (x, y, w, h, name) { return ctx.commands.map.addBlock(x, y, w, h, name); }, addPlace: function (blockId, x, y, w, h, name) { return ctx.commands.map.addPlace(blockId, x, y, w, h, name); },
+        moveBlock: function (id, patch) { return ctx.commands.map.moveBlock(id, patch); }, movePlace: function (id, patch) { return ctx.commands.map.movePlace(id, patch); },
+        rename: function (kind, id, name, aliases) { return ctx.commands.map.rename(kind, id, name, aliases); }, remove: function (kind, id) { ctx.commands.map.remove(kind, id); },
+        undo: function () { return ctx.commands.map.undo(); }, redo: function () { return ctx.commands.map.redo(); },
+        refresh: function () { return ctx.commands.map.refresh(); }, close: function () { ctx.commands.map.close(); },
       } });
     } },
     { id: 'reactReference', when: 'main', mount: function () {

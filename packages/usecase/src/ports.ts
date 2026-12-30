@@ -13,7 +13,7 @@
  */
 
 import type { ModelAdapter } from '@novel/dream-core';
-import type { ID, ProposedEvent, WorldEvent, WorldSnapshotAt, TreeNode, TreeBranch, NodeProgress } from '@novel/contracts';
+import type { ID, ProposedEvent, WorldEvent, WorldSnapshotAt, TreeNode, TreeBranch, NodeProgress, BlockDef, MapDef, PlaceDef } from '@novel/contracts';
 import type { ChoiceEvent, ChoiceKind, StyleCard } from './style/types.js';
 import type { RelationView } from './settings/relations.js';
 
@@ -222,40 +222,13 @@ export interface WorldTreeRepo {
   deleteNode(nodeId: string): Promise<{ ok: boolean }>;
 }
 
-/** 地图仓端口（T4 才实现；本轮只占形状）。 */
-export interface MapDef {
-  id: ID;
-  worldId: ID;
-  width: number;
-  height: number;
-  coord: 'grid' | 'free';
-  blocks: BlockDef[];
-}
-
-export interface BlockDef {
-  id: ID;
-  name: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  kind: 'region' | 'building' | 'passage' | 'water' | 'void';
-}
-
-export interface PlaceDef {
-  id: ID;
-  blockId: ID;
-  name: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  kind: 'site' | 'room' | 'outdoor';
-  aliases: string[];
-}
+/** 地图仓端口（T4 落地；契约见 `@novel/contracts` 的 `map.ts`）。 */
+export type { BlockDef, MapDef, PlaceDef };
 
 export interface MapRepo {
+  /** 一本书一份世界地图；没有返回 null。 */
   getMap(workId: string): Promise<MapDef | null>;
+  /** 整图保存（版式编辑只改这里，不写世界事件）；非法返回 ok:false。 */
   saveMap(m: MapDef): Promise<{ ok: boolean }>;
 }
 

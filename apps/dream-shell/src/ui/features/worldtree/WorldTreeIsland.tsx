@@ -25,6 +25,8 @@ export interface WorldTreeActions {
   switchBranch(branchId: string): void;
   forkAt(nodeId: string): void;
   askRollback(nodeId: string): void;
+  /** T4：看这一刻的地图（打开地图层并叠该节点时刻的 mapDiffs）。 */
+  openMap?(nodeId: string): void;
   createRoot(): void;
   jumpToPara(paraId: string): void;
   close(): void;
@@ -275,6 +277,11 @@ function MomentPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: Worl
         </section>
       </div>
       <footer className="wt-moment-foot">
+        {actions.openMap ? (
+          <Button variant="ghost" data-testid="wtMapBtn" onClick={() => actions.openMap!(moment.nodeId)}>
+            看地图
+          </Button>
+        ) : null}
         <Button variant="ghost" data-testid="wtForkBtn" onClick={() => actions.forkAt(moment.nodeId)}>
           在这里分岔
         </Button>

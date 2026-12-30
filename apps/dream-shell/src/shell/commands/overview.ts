@@ -74,6 +74,7 @@ export function createOverviewCommands(ctx: any, deps: OverviewDeps) {
       document.body.classList.remove('worldtree-open');
       if (ctx.commands.worldtree.reset) ctx.commands.worldtree.reset();
     }
+    if (ctx.commands && ctx.commands.map && ctx.commands.map.isOpen && ctx.commands.map.isOpen()) ctx.commands.map.close();
     document.body.classList.add('overview-open');
     setProgress();
     setOverview({ loading: true, error: '' });

@@ -1718,3 +1718,63 @@ body.worldtree-open .worldtree-layer { opacity: 1; pointer-events: auto; transfo
   .wt-moment { flex: 0 0 auto; width: auto; max-width: none; max-height: 52vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .22); }
   .wt-legend-tip { display: none; }
 }
+
+/* ============ T4 世界地图（§12.5；互斥层，z-index 在 worldtree 之上，不新增 layerStack 层） ============ */
+.map-layer {
+  position: fixed; left: 0; right: 0;
+  top: calc(var(--appbar-h) + env(safe-area-inset-top, 0px));
+  bottom: calc(var(--sbh) + env(safe-area-inset-bottom, 0px));
+  z-index: calc(var(--z-shelf) + 2);
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg);
+  opacity: 0; pointer-events: none; transform: translateY(6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+body.map-open .map-layer { opacity: 1; pointer-events: auto; transform: none; }
+.map-head {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 10px max(20px, env(safe-area-inset-left, 0px)) 10px max(20px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line); background: var(--panel);
+}
+.map-title { display: flex; align-items: baseline; gap: 10px; }
+.map-title b { font-size: 14px; font-weight: 600; color: var(--ink); }
+.map-title span { font-size: 11px; color: var(--ink-faint); }
+.map-tools { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+.map-state, .map-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 20px; color: var(--ink-soft); font-size: 12px; }
+.map-body { flex: 1 1 auto; display: flex; min-height: 0; }
+.map-canvas { flex: 1 1 auto; min-width: 0; min-height: 0; overflow: auto; padding: 12px; background: var(--bg); }
+.map-svg { width: 100%; height: 100%; min-height: 360px; max-height: 100%; display: block; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; touch-action: none; }
+.map-block rect { fill: var(--hover); stroke: var(--line); stroke-width: .4; cursor: move; }
+.map-block.kind-building rect { fill: color-mix(in srgb, var(--brand) 12%, var(--panel)); }
+.map-block.kind-passage rect { fill: color-mix(in srgb, var(--ink-soft) 10%, var(--panel)); }
+.map-block.kind-water rect { fill: color-mix(in srgb, var(--ai) 14%, var(--panel)); }
+.map-block.kind-void rect { fill: transparent; stroke-dasharray: 1.2 1; }
+.map-block.on rect { stroke: var(--brand); stroke-width: .7; }
+.map-block.bad rect { stroke: var(--hard); stroke-width: .8; }
+.map-block-name { fill: var(--ink-soft); pointer-events: none; user-select: none; }
+.map-place rect { fill: var(--panel); stroke: var(--ink-faint); stroke-width: .35; cursor: move; }
+.map-place.on rect { stroke: var(--brand); stroke-width: .7; fill: color-mix(in srgb, var(--brand) 10%, var(--panel)); }
+.map-place.bad rect { stroke: var(--hard); stroke-width: .8; }
+.map-place-name { fill: var(--ink); pointer-events: none; user-select: none; }
+.map-marker circle { fill: var(--brand); stroke: var(--panel); stroke-width: .3; }
+.map-marker text { fill: var(--ink); pointer-events: none; user-select: none; }
+.map-hint { margin: 6px 2px 0; font-size: 11px; color: var(--ink-soft); }
+.map-side { flex: 0 0 220px; max-width: 220px; overflow-y: auto; border-left: 1px solid var(--line); padding: 10px 12px; display: flex; flex-direction: column; gap: 12px; }
+.map-prop h4, .map-people h4 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--ink); }
+.map-prop-row { display: flex; flex-wrap: wrap; gap: 6px; font-size: 10px; color: var(--ink-faint); margin: 4px 0 8px; }
+.map-prop-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.map-kind-btn { font-size: 11px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink-soft); cursor: pointer; }
+.map-kind-btn.on { border-color: var(--brand); color: var(--ink); }
+.map-people ul { margin: 0; padding: 0; list-style: none; font-size: 11px; color: var(--ink-soft); display: flex; flex-direction: column; gap: 4px; }
+.map-people-on { color: var(--ink); font-weight: 600; }
+.map-issues { flex: 0 0 auto; margin: 0; padding: 6px max(20px, env(safe-area-inset-left, 0px)); list-style: none; font-size: 11px; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); border-top: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line)); }
+.map-issues li { padding: 1px 0; }
+.map-legend { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; padding: 6px 16px; font-size: 11px; color: var(--ink-faint); border-top: 1px solid var(--line-soft); background: var(--panel); }
+.map-legend-tip { margin-left: auto; }
+@media (max-width: 767px) {
+  .map-body { flex-direction: column; overflow-y: auto; }
+  .map-canvas { overflow-x: auto; min-height: 260px; flex: 0 0 auto; }
+  .map-svg { min-width: 560px; min-height: 260px; }
+  .map-side { flex: 0 0 auto; max-width: none; border-left: 0; border-top: 1px solid var(--line); max-height: 40vh; }
+  .map-legend-tip { display: none; }
+}

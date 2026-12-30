@@ -271,3 +271,27 @@ export {
   type MomentPerson,
   type MomentView,
 } from './tree/moment.js';
+
+/* ================= 世界地图（T4；纯函数，零 IO） ================= */
+
+export {
+  MAP_DEFAULT_SIZE,
+  MAP_MAX_BLOCKS,
+  MAP_MAX_PLACES,
+  applyMapDelta,
+  buildMapPeople,
+  clampRect,
+  emptyMap,
+  placeCenter,
+  placeContains,
+  placeOf,
+  rectsOverlap,
+  snapToGrid,
+  validateMap,
+  type CharWhere,
+  type MapIssue,
+  type MapIssueCode,
+  type MapMarker,
+  type MapPeopleView,
+  type WhereState,
+} from './map/model.js';

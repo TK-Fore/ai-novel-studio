@@ -132,6 +132,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
   async function open(): Promise<TreeView | null> {
     if (ctx.commands && ctx.commands.shelf && ctx.commands.shelf.showEditorLayer) ctx.commands.shelf.showEditorLayer();
     if (ctx.commands && ctx.commands.overview && ctx.commands.overview.isOpen && ctx.commands.overview.isOpen()) ctx.commands.overview.close();
+    if (ctx.commands && ctx.commands.map && ctx.commands.map.isOpen && ctx.commands.map.isOpen()) ctx.commands.map.close();
     if (typeof document !== 'undefined') document.body.classList.add('worldtree-open');
     setChrome({ activeView: 'worldtree' });
     setWorldtree({ open: true, loading: true, error: '' });

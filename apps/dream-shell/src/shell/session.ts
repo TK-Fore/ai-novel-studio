@@ -324,12 +324,15 @@ export function installSessionKeydown(ctx: any, deps: any) {
       }
       return;
     }
+    if (mod && e.shiftKey && (e.key === 'z' || e.key === 'Z') && document.body.classList.contains('map-open')) { e.preventDefault(); ctx.commands.map.redo(); return; }
     if (mod && (e.key === 'z' || e.key === 'Z') && !e.shiftKey) {
       var ae = document.activeElement;
       var inField = ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
       if (inField) return;
       if (!dreamLayer.hidden) return;
       e.preventDefault();
+      // T4：地图编辑层的 undo 栈与正文 ⌘Z 隔离（§12.5.6 #7）
+      if (document.body.classList.contains('map-open')) { if (e.shiftKey) ctx.commands.map.redo(); else ctx.commands.map.undo(); return; }
       ctx.commands.editor.undo();
       return;
     }

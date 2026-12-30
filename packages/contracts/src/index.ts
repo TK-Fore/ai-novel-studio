@@ -8,3 +8,4 @@ export * from './world.js';
 export * from './conflict.js';
 export * from './events.js';
 export * from './tree.js';
+export * from './map.js';
