@@ -13,8 +13,9 @@
  */
 
 import type { ModelAdapter } from '@novel/dream-core';
-import type { ProposedEvent, WorldEvent } from '@novel/contracts';
+import type { ID, ProposedEvent, WorldEvent, WorldSnapshotAt, TreeNode, TreeBranch, NodeProgress } from '@novel/contracts';
 import type { ChoiceEvent, ChoiceKind, StyleCard } from './style/types.js';
+import type { RelationView } from './settings/relations.js';
 
 /* ================= 文档读写（DocReader / DocWriter） ================= */
 
@@ -200,6 +201,78 @@ export interface WorldEventRepo {
   list(scope: Partial<WorldEventScope>): Promise<WorldEvent[]>;
 }
 
+/* ================= 世界树 / 地图 / 视口（T2，补篇 §5.1） ================= */
+
+/**
+ * 世界树仓端口：分枝 + 节点（append-only，节点快照只存 COW diff）。
+ * 语义：
+ *  - `appendNode` 只增不改；按 `id` 幂等，同 id 不同内容 → `conflict`；
+ *    父节点缺失 / 父节点不在同一分枝 / 已有子节点时改 `parentId` → `stale`；
+ *  - `updateNodeProgress` 手改进度（四态）；`deleteNode` 只允许 `minor` 且 `progress !== 'landed'`（§13.1），
+ *    不允许删大节点或已落地节点；
+ *  - 所有方法 Promise + 可序列化纯数据。
+ */
+export interface WorldTreeRepo {
+  listBranches(workId: string): Promise<TreeBranch[]>;
+  listNodes(branchId: string): Promise<TreeNode[]>;
+  appendNode(n: TreeNode): Promise<{ ok: true; id: string } | { ok: false; code: 'stale' | 'conflict' }>;
+  updateNodeProgress(nodeId: string, p: NodeProgress): Promise<{ ok: boolean }>;
+  deleteNode(nodeId: string): Promise<{ ok: boolean }>;
+}
+
+/** 地图仓端口（T4 才实现；本轮只占形状）。 */
+export interface MapDef {
+  id: ID;
+  worldId: ID;
+  width: number;
+  height: number;
+  coord: 'grid' | 'free';
+  blocks: BlockDef[];
+}
+
+export interface BlockDef {
+  id: ID;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'region' | 'building' | 'passage' | 'water' | 'void';
+}
+
+export interface PlaceDef {
+  id: ID;
+  blockId: ID;
+  name: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  kind: 'site' | 'room' | 'outdoor';
+  aliases: string[];
+}
+
+export interface MapRepo {
+  getMap(workId: string): Promise<MapDef | null>;
+  saveMap(m: MapDef): Promise<{ ok: boolean }>;
+}
+
+/**
+ * 设定总览/资料侧栏读端口（T2 只声明形状；实现 = `WorldEventRepo.list` → `snapshotFromEvents`，
+ * 归 T3 之后接）。
+ */
+export interface WorldViewRepo {
+  snapshotAt(workId: string, branchId: string, at: number): Promise<WorldSnapshotAt>;
+  relationsAt(workId: string, branchId: string, at: number): Promise<RelationView[]>;
+  recentChange(entityId: string): Promise<{ nodeId: string; at: number } | null>;
+}
+
+/** 选择事件仓端口（S5b）：只建表 + 端口，旧 localStorage 数据不迁。 */
+export interface ChoiceEventRepo {
+  append(events: readonly ChoiceEvent[]): Promise<{ ok: true; appended: number } | { ok: false; code: 'write-failed' }>;
+  list(workId: string): Promise<ChoiceEvent[]>;
+}
+
 /* ================= 用例层拿到的端口包 ================= */
 
 /**
@@ -217,6 +290,10 @@ export interface Ports {
   secrets?: SecretStore;
   sync?: SyncPort;
   worldEvents?: WorldEventRepo;
+  worldTree?: WorldTreeRepo;
+  map?: MapRepo;
+  worldView?: WorldViewRepo;
+  choiceEvents?: ChoiceEventRepo;
 }
 
 /** 记账事件里出现的 kind 全量（供 adapter 做白名单校验，避免脏数据进库）。 */

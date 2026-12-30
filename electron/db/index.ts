@@ -11,6 +11,7 @@
  */
 
 import SqliteCtor from 'better-sqlite3';
+import type { WorldEvent } from '@novel/contracts';
 import {
   DEFAULT_EXPORT_OPTS,
   type ModelEntry,
@@ -626,6 +627,109 @@ export class Database {
       this.conn.prepare('DELETE FROM book_trash').run();
     } catch (err) {
       throw dbError(err);
+    }
+  }
+
+  /* ================= 世界事件（schema v2；WorldEventRepo 的 SQLite 同形表） ================= */
+
+  /**
+   * append-only 写入世界事件；按 `id` / `content_hash` 幂等（INSERT OR IGNORE，重复 = 不新增）。
+   * 返回实际新增条数；写失败不抛，返回 `{ok:false, code:'write-failed'}`（与端口语义一致）。
+   */
+  appendWorldEvents(events: readonly WorldEvent[]): { ok: true; appended: number } | { ok: false; code: 'write-failed' } {
+    try {
+      const ins = this.conn.prepare(
+        `INSERT OR IGNORE INTO world_events(
+           id, project_id, branch_id, timeline_id, story_time, type, entity_id, entity_type,
+           attribute, value_json, valid_from, valid_to, cause_event_ids_json, requires_json,
+           source, content_hash, recorded_at
+         ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const e of events) {
+        if (!e || typeof e.id !== 'string' || !e.id || typeof e.contentHash !== 'string' || !e.contentHash) {
+          return { ok: false, code: 'write-failed' };
+        }
+      }
+      const tx = this.conn.transaction((list: readonly WorldEvent[]) => {
+        let n = 0;
+        for (const e of list) {
+          if (!e || typeof e.id !== 'string' || !e.id) continue;
+          const r = ins.run(
+            e.id,
+            String(e.projectId ?? ''),
+            String(e.branchId ?? ''),
+            String(e.timelineId ?? ''),
+            int(e.storyTime),
+            String(e.type ?? ''),
+            String(e.entityId ?? ''),
+            String(e.entityType ?? ''),
+            String(e.attribute ?? ''),
+            JSON.stringify(e.value === undefined ? null : e.value),
+            int(e.valid?.from),
+            e.valid && e.valid.to !== null && e.valid.to !== undefined ? int(e.valid.to) : null,
+            JSON.stringify(Array.isArray(e.causeEventIds) ? e.causeEventIds : []),
+            JSON.stringify(Array.isArray(e.requires) ? e.requires : []),
+            String(e.source ?? 'user'),
+            String(e.contentHash ?? ''),
+            String(e.recordedAt ?? ''),
+          );
+          n += Number(r.changes ?? 0);
+        }
+        return n;
+      });
+      return { ok: true, appended: tx(events) };
+    } catch {
+      return { ok: false, code: 'write-failed' };
+    }
+  }
+
+  /** 按 scope 过滤读取世界事件（给了的字段才比）；按写入顺序（rowid）返回。 */
+  listWorldEvents(scope: Partial<{ projectId: string; branchId: string; timelineId: string }> = {}): WorldEvent[] {
+    try {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (scope.projectId !== undefined) {
+        where.push('project_id = ?');
+        args.push(scope.projectId);
+      }
+      if (scope.branchId !== undefined) {
+        where.push('branch_id = ?');
+        args.push(scope.branchId);
+      }
+      if (scope.timelineId !== undefined) {
+        where.push('timeline_id = ?');
+        args.push(scope.timelineId);
+      }
+      const sql = `SELECT * FROM world_events${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY rowid`;
+      const rows = this.conn.prepare(sql).all(...args) as Array<Record<string, unknown>>;
+      const out: WorldEvent[] = [];
+      for (const r of rows) {
+        try {
+          out.push({
+            id: String(r.id),
+            projectId: String(r.project_id),
+            branchId: String(r.branch_id),
+            timelineId: String(r.timeline_id),
+            storyTime: Number(r.story_time),
+            type: String(r.type),
+            entityId: String(r.entity_id),
+            entityType: String(r.entity_type) as WorldEvent['entityType'],
+            attribute: String(r.attribute),
+            value: JSON.parse(String(r.value_json)),
+            valid: { from: Number(r.valid_from), to: r.valid_to === null ? null : Number(r.valid_to) },
+            causeEventIds: JSON.parse(String(r.cause_event_ids_json)) as string[],
+            requires: JSON.parse(String(r.requires_json)) as WorldEvent['requires'],
+            source: String(r.source),
+            contentHash: String(r.content_hash),
+            recordedAt: String(r.recorded_at),
+          });
+        } catch {
+          /* 坏行跳过 */
+        }
+      }
+      return out;
+    } catch {
+      return [];
     }
   }
 

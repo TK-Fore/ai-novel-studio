@@ -1,0 +1,178 @@
+/**
+ * 世界树仓的本地实现（WorldTreeRepo → localStorage / 内存兜底）。
+ *
+ * 分层位置：`ui → usecase → ports ← adapters`，本文件是 **adapter**（浏览器端）。
+ * 桌面端（SQLite `tree_branches` / `tree_nodes` 表）与云端（Prisma）以后各写一份同形状实现。
+ *
+ * 语义（对齐 `packages/usecase/src/ports.ts` 的 `WorldTreeRepo`）：
+ *  - `appendNode` 只增不改：同 id 同内容 = 幂等（返回 ok:true 同 id）；同 id 不同内容 → `conflict`；
+ *    父节点缺失 / 父节点不在同一分枝 → `stale`；
+ *  - 写入按 `created_at` 不早于父节点的顺序保留（父必须先存在）；
+ *  - `updateNodeProgress` 只改四态；`deleteNode` 仅允许 minor 且未落地（§13.1）；
+ *  - 读/写失败不抛：读 → []，写 → `{ok:false}`；
+ *  - 脏数据逐条跳过，坏 JSON 从空仓重来（同 world-event-store.ts 口径）。
+ *
+ * 键名只在本文件出现。
+ */
+import type { NodeProgress, TreeBranch, TreeNode } from '@novel/contracts';
+import type { WorldTreeRepo } from '@novel/usecase';
+import type { StorageLike } from './style-card-store.js';
+
+export const WORLD_TREE_STORAGE_KEY = 'ai-novel-studio:world-tree-v1';
+
+export interface WorldTreeRepoOptions {
+  storage?: StorageLike | null;
+}
+
+function defaultStorage(): StorageLike | null {
+  try {
+    const g = globalThis as { localStorage?: StorageLike };
+    return g.localStorage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function memoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (k) => (map.has(k) ? (map.get(k) as string) : null),
+    setItem: (k, v) => {
+      map.set(k, v);
+    },
+    removeItem: (k) => {
+      map.delete(k);
+    },
+  };
+}
+
+interface TreeState {
+  branches: TreeBranch[];
+  nodes: TreeNode[];
+}
+
+const PROGRESS_SET = new Set(['planned', 'writing', 'landed', 'skipped']);
+
+function isBranchLike(item: unknown): item is TreeBranch {
+  if (!item || typeof item !== 'object') return false;
+  const b = item as Partial<TreeBranch>;
+  return typeof b.id === 'string' && !!b.id && typeof b.workId === 'string' && typeof b.name === 'string' && typeof b.isMain === 'boolean';
+}
+
+function isNodeLike(item: unknown): item is TreeNode {
+  if (!item || typeof item !== 'object') return false;
+  const n = item as Partial<TreeNode>;
+  if (typeof n.id !== 'string' || !n.id) return false;
+  if (typeof n.branchId !== 'string' || !n.branchId) return false;
+  if (!(n.parentId === null || typeof n.parentId === 'string')) return false;
+  if (n.tier !== 'major' && n.tier !== 'minor') return false;
+  if (typeof n.beat !== 'string') return false;
+  if (!Array.isArray(n.p_refs)) return false;
+  if (typeof n.progress !== 'string' || !PROGRESS_SET.has(n.progress)) return false;
+  if (!n.snapshot || typeof n.snapshot !== 'object') return false;
+  if (!Array.isArray(n.factRefs)) return false;
+  if (n.createdBy !== 'human' && n.createdBy !== 'ai') return false;
+  if (typeof n.createdAt !== 'string') return false;
+  return true;
+}
+
+function parseState(raw: string | null | undefined): TreeState {
+  if (raw === null || raw === undefined || raw === '') return { branches: [], nodes: [] };
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object') return { branches: [], nodes: [] };
+  const obj = parsed as { branches?: unknown; nodes?: unknown };
+  const branches = Array.isArray(obj.branches) ? obj.branches.filter(isBranchLike) : [];
+  const nodes = Array.isArray(obj.nodes) ? obj.nodes.filter(isNodeLike) : [];
+  return { branches, nodes };
+}
+
+/** 节点内容相等（用于 appendNode 幂等 / conflict 判定；忽略 JSON 字段顺序）。 */
+function sameNode(a: TreeNode, b: TreeNode): boolean {
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
+function canonical(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(canonical);
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(v as Record<string, unknown>).sort()) {
+      out[k] = canonical((v as Record<string, unknown>)[k]);
+    }
+    return out;
+  }
+  return v;
+}
+
+export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): WorldTreeRepo {
+  const store: StorageLike = opts?.storage ?? defaultStorage() ?? memoryStorage();
+
+  const read = (): TreeState | null => {
+    try {
+      return parseState(store.getItem(WORLD_TREE_STORAGE_KEY));
+    } catch {
+      return null;
+    }
+  };
+  const write = (st: TreeState): boolean => {
+    try {
+      store.setItem(WORLD_TREE_STORAGE_KEY, JSON.stringify(st));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const listBranches = async (workId: string): Promise<TreeBranch[]> => {
+    const st = read();
+    if (!st) return [];
+    return st.branches.filter((b) => b.workId === workId);
+  };
+
+  const listNodes = async (branchId: string): Promise<TreeNode[]> => {
+    const st = read();
+    if (!st) return [];
+    return st.nodes.filter((n) => n.branchId === branchId);
+  };
+
+  const appendNode = async (
+    n: TreeNode,
+  ): Promise<{ ok: true; id: string } | { ok: false; code: 'stale' | 'conflict' }> => {
+    if (!isNodeLike(n)) return { ok: false, code: 'conflict' };
+    const st = read();
+    if (!st) return { ok: false, code: 'stale' };
+    const existing = st.nodes.find((x) => x.id === n.id);
+    if (existing) {
+      return sameNode(existing, n) ? { ok: true, id: n.id } : { ok: false, code: 'conflict' };
+    }
+    if (n.parentId !== null) {
+      const parent = st.nodes.find((x) => x.id === n.parentId);
+      if (!parent || parent.branchId !== n.branchId) return { ok: false, code: 'stale' };
+    }
+    st.nodes.push(n);
+    if (!write(st)) return { ok: false, code: 'stale' };
+    return { ok: true, id: n.id };
+  };
+
+  const updateNodeProgress = async (nodeId: string, p: NodeProgress): Promise<{ ok: boolean }> => {
+    if (!PROGRESS_SET.has(p)) return { ok: false };
+    const st = read();
+    if (!st) return { ok: false };
+    const node = st.nodes.find((x) => x.id === nodeId);
+    if (!node) return { ok: false };
+    node.progress = p;
+    return { ok: write(st) };
+  };
+
+  const deleteNode = async (nodeId: string): Promise<{ ok: boolean }> => {
+    const st = read();
+    if (!st) return { ok: false };
+    const idx = st.nodes.findIndex((x) => x.id === nodeId);
+    if (idx < 0) return { ok: false };
+    const node = st.nodes[idx]!;
+    if (node.tier !== 'minor' || node.progress === 'landed') return { ok: false };
+    st.nodes.splice(idx, 1);
+    return { ok: write(st) };
+  };
+
+  return { listBranches, listNodes, appendNode, updateNodeProgress, deleteNode };
+}

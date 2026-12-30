@@ -30,13 +30,18 @@ export type {
 } from './style/types.js';
 
 export type {
+  BlockDef,
   CardErrorCode,
   CardReadResult,
+  ChoiceEventRepo,
   DocReader,
   DocView,
+  MapDef,
+  MapRepo,
   ModelPort,
   ModelPortKind,
   ParaView,
+  PlaceDef,
   Ports,
   RecordChoiceInput,
   ReplaceParaErrorCode,
@@ -49,6 +54,8 @@ export type {
   SyncPort,
   WorldEventRepo,
   WorldEventScope,
+  WorldTreeRepo,
+  WorldViewRepo,
   WorksPort,
   WorkspacePort,
   WorkMetaView,
@@ -212,3 +219,23 @@ export {
   type DraftErrorCode,
   type WorldEventDraft,
 } from './world/snapshot.js';
+
+/* ================= 世界树用例（T2；零 IO 纯函数） ================= */
+
+export { ancestorChain, snapshotAt } from './tree/snapshot.js';
+export {
+  PROGRESS_MARKS,
+  PROGRESS_ORDER,
+  deriveProgress,
+  effectiveProgress,
+  isNodeProgress,
+  isProgressOverridden,
+  type ParaLike,
+} from './tree/progress.js';
+export {
+  mainParaOf,
+  missingRefs,
+  nodesForPara,
+  parasForNode,
+  refsForParas,
+} from './tree/mapping.js';

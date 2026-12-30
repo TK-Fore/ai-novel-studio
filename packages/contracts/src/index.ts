@@ -7,3 +7,4 @@ export * from './core.js';
 export * from './world.js';
 export * from './conflict.js';
 export * from './events.js';
+export * from './tree.js';
