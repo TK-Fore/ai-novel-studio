@@ -185,7 +185,7 @@ describe('T3 · commands/worldtree', () => {
     expect(getWorldtree().open).toBe(false);
   });
 
-  it('pickNode：选中不跳页；再点同节点开时刻面板；点空白取消选中', async () => {
+  it('pickNode：单击节点选中并开时刻面板；再点同节点收起；点空白取消选中', async () => {
     const repo = createLocalWorldTreeRepo({ storage: memStore({ branches: [branch()], nodes: SEED_NODES }) });
     const ctx = makeCtx();
     const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
@@ -196,16 +196,14 @@ describe('T3 · commands/worldtree', () => {
       await wt.pickNode('n1');
     });
     expect(getWorldtree().selectedId).toBe('n1');
-    expect(getWorldtree().detailOpen).toBe(false);
+    expect(getWorldtree().detailOpen).toBe(true);
     expect(getWorldtree().moment!.label).toBe('N1');
-    // 再点同一节点 → 开时刻面板
-    const cur = getWorldtree();
-    setWorldtree({ detailOpen: true });
+    // 再点同一节点 → 收起时刻面板
     await act(async () => {
       await wt.pickNode('n1');
     });
     expect(getWorldtree().detailOpen).toBe(false);
-    expect(cur.selectedId).toBe('n1');
+    expect(getWorldtree().selectedId).toBe('n1');
     // enterNode 直接开面板
     await act(async () => {
       await wt.enterNode('n2');

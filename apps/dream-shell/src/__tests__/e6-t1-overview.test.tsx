@@ -16,9 +16,10 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EntityState, WorldEvent, WorldSnapshotAt } from '@novel/contracts';
 import { buildOverviewPage } from '@novel/usecase';
-import { act, cleanup, fireEvent, installDomStubs, screen } from '../ui/test-utils';
+import { act, cleanup, fireEvent, installDomStubs, screen, waitFor } from '../ui/test-utils';
 import { layerStack } from '../ui/services/layer-stack';
 import { createOverviewCommands } from '../shell/commands/overview';
+import { createWorldCommands } from '../shell/commands/world';
 import { createReferenceCommands } from '../shell/commands/reference';
 import { mountSettingsOverview, type OverviewActions } from '../ui/features/settings-overview/SettingsOverviewIsland';
 import { mountReference, type ReferenceActions } from '../ui/features/reference/ReferenceIsland';
@@ -83,6 +84,7 @@ const VIEW = buildOverviewPage(SNAP, EVENTS);
 function ovActions(): OverviewActions & Record<string, ReturnType<typeof vi.fn>> {
   return {
     setAt: vi.fn(), setGroup: vi.fn(), pickPerson: vi.fn(), clearFocus: vi.fn(), refresh: vi.fn(), jumpToPara: vi.fn(() => true),
+    addPerson: vi.fn(), openSettings: vi.fn(),
   } as unknown as OverviewActions & Record<string, ReturnType<typeof vi.fn>>;
 }
 
@@ -138,12 +140,16 @@ describe('buildOverviewPage · 四态与位置映射（岛用）', () => {
 /* ======================= 设定总览岛（行为） ======================= */
 
 describe('T1 · SettingsOverviewIsland 三栏渲染', () => {
-  it('空态（无视图）：loading 文案；有视图但无设定：EmptyState 文案', () => {
+  it('空态（无视图）：loading 文案；有视图但无设定：EmptyState 文案 + 两个入口按钮', () => {
     const a = ovActions();
     mountOv(a);
     expect(screen.getByTestId('ovLoading').textContent).toContain('还没有读取设定');
     act(() => { setOverview({ view: buildOverviewPage(snap({}, 0), [], '', 0), loading: false }); });
     expect(document.body.textContent).toContain('这本书还没有设定');
+    fireEvent.click(screen.getByTestId('ovAddPerson'));
+    expect(a.addPerson).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('ovOpenWorld'));
+    expect(a.openSettings).toHaveBeenCalledTimes(1);
   });
 
   it('错误态：显示错误 + 重试按钮 → actions.refresh', () => {
@@ -289,6 +295,71 @@ describe('T1 · commands/overview', () => {
     expect(getOverview().error).toContain('读取世界事件失败');
     expect(getOverview().loading).toBe(false);
   });
+
+  it('addPerson：空名不写；合法 → 写一条 character.name 事件 → 总览出现新人物并选中；同名幂等', async () => {
+    resetOverview();
+    const events: WorldEvent[] = [];
+    const repo = {
+      append: vi.fn(async (evs: WorldEvent[]) => { events.push(...evs); return { ok: true as const, appended: evs.length }; }),
+      list: vi.fn(async () => events),
+    };
+    const ctx = makeCtx();
+    ctx.commands.world = createWorldCommands(ctx, { repo, currentBookId: () => 'book1', now: () => '2026-12-29T00:00:00.000Z' });
+    const ov = createOverviewCommands(ctx, { repo, currentBookId: () => 'book1' });
+    await act(async () => { await ov.open(); });
+    expect(getOverview().view!.total).toBe(0);
+    const bad = await ov.addPerson('   ');
+    expect(bad.ok).toBe(false);
+    expect(repo.append).not.toHaveBeenCalled();
+
+    let r: any;
+    await act(async () => { r = await ov.addPerson('林澈'); });
+    expect(r.ok).toBe(true);
+    expect(r.id).toMatch(/^c-/);
+    expect(events.length).toBe(1);
+    expect(events[0]!.entityType).toBe('character');
+    expect(events[0]!.attribute).toBe('name');
+    expect(events[0]!.value).toBe('林澈');
+    expect(events[0]!.entityId).toBe(r.id);
+    expect(getOverview().group).toBe('characters');
+    expect(getOverview().view!.total).toBe(1);
+    expect(getOverview().view!.focusId).toBe(r.id);
+    expect(getOverview().view!.card!.name).toBe('林澈');
+    expect(getOverview().view!.people.length).toBe(1);
+
+    // 同名再点：同实体 id、同一事件（contentHash 相同 → 幂等）、人物数不涨
+    const again = await ov.addPerson('林澈');
+    expect(again.ok).toBe(true);
+    expect(again.id).toBe(r.id);
+    expect(getOverview().view!.people.length).toBe(1);
+  });
+
+  it('addPerson：world 命令缺失 → ok:false 不抛', async () => {
+    const ctx = makeCtx();
+    const ov = createOverviewCommands(ctx, { repo: fakeRepo(), currentBookId: () => 'book1' });
+    const r = await ov.addPerson('林澈');
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('未就绪');
+  });
+
+  it('askAddPerson：弹系统输入框（标题「新人物」）→ 回调里写事件', async () => {
+    const events: WorldEvent[] = [];
+    const repo = {
+      append: vi.fn(async (evs: WorldEvent[]) => { events.push(...evs); return { ok: true as const, appended: evs.length }; }),
+      list: vi.fn(async () => events),
+    };
+    const ctx = makeCtx();
+    let cb: any = null;
+    ctx.commands.system = { openInputDlg: vi.fn((_t: string, _d: string, _v: string, f: any) => { cb = f; }) };
+    ctx.commands.world = createWorldCommands(ctx, { repo, currentBookId: () => 'book1', now: () => '2026-12-29T00:00:00.000Z' });
+    const ov = createOverviewCommands(ctx, { repo, currentBookId: () => 'book1' });
+    ov.askAddPerson();
+    expect(ctx.commands.system.openInputDlg).toHaveBeenCalledTimes(1);
+    expect(ctx.commands.system.openInputDlg.mock.calls[0]![0]).toBe('新人物');
+    await act(async () => { cb('苏九'); await Promise.resolve(); });
+    await waitFor(() => expect(events.length).toBe(1));
+    expect(events[0]!.value).toBe('苏九');
+  });
 });
 
 /* ======================= commands/reference ======================= */
@@ -367,7 +438,10 @@ describe('T1 · commands/reference（⌘P 资料抽屉）', () => {
 /* ======================= 资料抽屉岛（行为） ======================= */
 
 function refActions(): ReferenceActions & Record<string, ReturnType<typeof vi.fn>> {
-  return { close: vi.fn(), setTab: vi.fn(), pickPerson: vi.fn(), jumpToPara: vi.fn(() => true) } as unknown as ReferenceActions & Record<string, ReturnType<typeof vi.fn>>;
+  return {
+    close: vi.fn(), setTab: vi.fn(), pickPerson: vi.fn(), jumpToPara: vi.fn(() => true),
+    addPerson: vi.fn(), openSettings: vi.fn(),
+  } as unknown as ReferenceActions & Record<string, ReturnType<typeof vi.fn>>;
 }
 
 describe('T1 · ReferenceIsland（只读三 tab）', () => {
@@ -416,14 +490,23 @@ describe('T1 · ReferenceIsland（只读三 tab）', () => {
   });
 
   it('空态：人物 → 「这本书还没写设定。点『+ 人物』或去『设定』页。」；地点/关系也有空态；error 显示错误', () => {
-    mountRef(refActions());
+    const a = refActions();
+    mountRef(a);
     const empty = buildOverviewPage(snap({}, 0), [], '', 0);
     act(() => { setReference({ open: true, tab: 'characters', view: empty }); });
     expect(document.body.textContent).toContain('这本书还没写设定。点『+ 人物』或去『设定』页。');
+    fireEvent.click(screen.getByTestId('refAddPerson'));
+    expect(a.addPerson).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('refOpenWorld'));
+    expect(a.openSettings).toHaveBeenCalledTimes(1);
     act(() => { setReference({ tab: 'locations', view: empty }); });
     expect(document.body.textContent).toContain('还没有地点设定');
+    fireEvent.click(screen.getByTestId('refLocOpenWorld'));
+    expect(a.openSettings).toHaveBeenCalledTimes(2);
     act(() => { setReference({ tab: 'relations', view: empty }); });
     expect(document.body.textContent).toContain('还没有人物关系');
+    fireEvent.click(screen.getByTestId('refRelOpenWorld'));
+    expect(a.openSettings).toHaveBeenCalledTimes(3);
     act(() => { setReference({ error: '读取世界事件失败（存储不可用）', view: null }); });
     expect(document.getElementById('refDrawer')!.textContent).toContain('读取世界事件失败');
   });
@@ -486,6 +569,26 @@ describe('T1 · 静态接线（index.html / registry / session / shell.css）', 
     expect(REGISTRY).toContain("mountChrome(document.getElementById('reactChrome')");
     expect(REGISTRY).toContain('toggleSide: function ()');
     expect(REGISTRY).toContain('setShelfView: function (view)');
+  });
+
+  it('registry.js：总览/资料两岛回注 addPerson（overview.askAddPerson）与 openSettings（system.openSettingsSection）', () => {
+    expect(REGISTRY).toContain('addPerson: function () { ctx.commands.overview.askAddPerson(); },');
+    expect(REGISTRY).toContain("openSettings: function () { ctx.commands.system.openSettingsSection('world'); },");
+    // 空态两个按钮的 data-testid 在岛里
+    const OV = readFileSync('apps/dream-shell/src/ui/features/settings-overview/SettingsOverviewIsland.tsx', 'utf8');
+    const REF = readFileSync('apps/dream-shell/src/ui/features/reference/ReferenceIsland.tsx', 'utf8');
+    expect(OV).toContain('data-testid="ovAddPerson"');
+    expect(OV).toContain('data-testid="ovOpenWorld"');
+    expect(REF).toContain('data-testid="refAddPerson"');
+    expect(REF).toContain('data-testid="refOpenWorld"');
+  });
+
+  it('openSettings 关窗后：总览开着就刷新、资料抽屉刷新（设置里录完事件回总览不用手点）', () => {
+    const SYS = readFileSync('apps/dream-shell/src/shell/commands/system.ts', 'utf8');
+    expect(SYS).toContain('function openSettingsSection(section: string): void');
+    expect(SYS).toContain("section === 'world' ? '#worldEventSection' : ''");
+    expect(SYS).toContain('if (commands().overview && commands().overview.isOpen && commands().overview.isOpen()) void commands().overview.refresh();');
+    expect(SYS).toContain('if (commands().reference && commands().reference.refresh) void commands().reference.refresh();');
   });
 
   it('session.ts：⌘P 接 reference.toggle；Esc 仍是唯一权威 closeTop', () => {

@@ -1588,6 +1588,8 @@ body.overview-open .overview-layer { opacity: 1; pointer-events: auto; transform
 .ref-drawer .sd-close:hover { background: var(--hover); color: var(--ink); }
 .ref-drawer .sd-body { flex: 1; overflow: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .ref-drawer .sd-empty { padding: 24px 10px; font-size: 12px; line-height: 1.7; color: var(--ink-faint); text-align: center; }
+.ref-drawer .sd-empty p { margin: 0 0 10px; }
+.ref-drawer .sd-empty-acts { display: flex; justify-content: center; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ref-drawer .sd-person { border: 1px solid var(--line-soft); border-radius: 9px; background: var(--editor); }
 .ref-drawer .sd-person.on { border-color: var(--brand); }
 .ref-drawer .sd-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 9px; border: 0; border-radius: 9px; background: transparent; text-align: left; color: var(--ink-soft); }

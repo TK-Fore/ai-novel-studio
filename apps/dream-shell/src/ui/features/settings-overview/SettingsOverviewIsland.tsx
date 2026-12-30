@@ -23,6 +23,10 @@ export interface OverviewActions {
   refresh(): void;
   /** 可选：定位到当前章提到该名字的段落（§13.3；回注 ctx.commands.reference.jumpToPara）。 */
   jumpToPara?(name: string): boolean;
+  /** 可选：空态「+ 人物」→ 弹输入框录一条 character.name 世界事件（回注 ctx.commands.overview.askAddPerson）。 */
+  addPerson?(): void;
+  /** 可选：空态「去设置 → 世界设定」→ 打开设置弹窗并定位到「世界设定」段（回注 ctx.commands.system.openSettingsSection）。 */
+  openSettings?(): void;
 }
 
 const REL_LABEL: Record<string, string> = {
@@ -319,7 +323,14 @@ export function SettingsOverviewIsland({ actions }: { actions: OverviewActions }
           <EmptyState
             title="这本书还没有设定"
             desc="这本书还没写设定。点『+ 人物』或去『设置 → 世界设定』录入第一条。"
-          />
+          >
+            <Button variant="primary" data-testid="ovAddPerson" onClick={() => actions.addPerson && actions.addPerson()}>
+              + 人物
+            </Button>
+            <Button variant="ghost" data-testid="ovOpenWorld" onClick={() => actions.openSettings && actions.openSettings()}>
+              去设置 → 世界设定
+            </Button>
+          </EmptyState>
         </div>
       ) : (
         <>

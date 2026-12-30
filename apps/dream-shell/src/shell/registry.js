@@ -166,6 +166,8 @@ export function createShellRegistry(deps) {
         pickPerson: function (id) { return ctx.commands.overview.pickPerson(id); }, clearFocus: function () { return ctx.commands.overview.clearFocus(); },
         refresh: function () { return ctx.commands.overview.refresh(); },
         jumpToPara: function (name) { return ctx.commands.reference.jumpToPara(name); },
+        addPerson: function () { ctx.commands.overview.askAddPerson(); },
+        openSettings: function () { ctx.commands.system.openSettingsSection('world'); },
       } });
     } },
     { id: 'reactWorldTree', when: 'main', mount: function () {
@@ -204,6 +206,8 @@ export function createShellRegistry(deps) {
       mountReference(document.getElementById('reactReference'), { actions: {
         close: function () { ctx.commands.reference.close(); }, setTab: function (tab) { ctx.commands.reference.setTab(tab); },
         pickPerson: function (id) { ctx.commands.reference.pickPerson(id); }, jumpToPara: function (name) { return ctx.commands.reference.jumpToPara(name); },
+        addPerson: function () { ctx.commands.overview.askAddPerson(); },
+        openSettings: function () { ctx.commands.system.openSettingsSection('world'); },
       } });
     } },
     { id: 'reactDrawer', when: 'main', mount: function () {

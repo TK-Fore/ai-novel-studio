@@ -11,7 +11,7 @@
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { presenceMark, type OverviewPageView } from '@novel/usecase';
-import { EmptyState } from '../../kit/react';
+import { Button, EmptyState } from '../../kit/react';
 import { useReference, type ReferenceTab } from './reference-store';
 
 export interface ReferenceActions {
@@ -19,6 +19,10 @@ export interface ReferenceActions {
   setTab(tab: ReferenceTab): void;
   pickPerson(id: string): void;
   jumpToPara(name: string): boolean;
+  /** 可选：空态「+ 人物」→ 弹输入框录一条 character.name 世界事件（回注 ctx.commands.overview.askAddPerson）。 */
+  addPerson?(): void;
+  /** 可选：空态「去设置 → 世界设定」→ 打开设置弹窗并定位到「世界设定」段（回注 ctx.commands.system.openSettingsSection）。 */
+  openSettings?(): void;
 }
 
 const TABS: ReadonlyArray<{ key: ReferenceTab; label: string }> = [
@@ -39,7 +43,19 @@ function PeopleTab({ view, profileId, actions }: { view: OverviewPageView; profi
   const people = view.people;
   const card = view.card;
   if (people.length === 0) {
-    return <div className="sd-empty">这本书还没写设定。点『+ 人物』或去『设定』页。</div>;
+    return (
+      <div className="sd-empty">
+        <p>这本书还没写设定。点『+ 人物』或去『设定』页。</p>
+        <div className="sd-empty-acts">
+          <Button variant="primary" data-testid="refAddPerson" onClick={() => actions.addPerson && actions.addPerson()}>
+            + 人物
+          </Button>
+          <Button variant="ghost" data-testid="refOpenWorld" onClick={() => actions.openSettings && actions.openSettings()}>
+            去设置 → 世界设定
+          </Button>
+        </div>
+      </div>
+    );
   }
   return (
     <>
@@ -117,9 +133,20 @@ function PeopleTab({ view, profileId, actions }: { view: OverviewPageView; profi
   );
 }
 
-function LocationsTab({ view }: { view: OverviewPageView }) {
+function LocationsTab({ view, actions }: { view: OverviewPageView; actions: ReferenceActions }) {
   const list = view.entries.locations ?? [];
-  if (list.length === 0) return <div className="sd-empty">还没有地点设定。去『设定』页录第一条。</div>;
+  if (list.length === 0) {
+    return (
+      <div className="sd-empty">
+        <p>还没有地点设定。去『设定』页录第一条。</p>
+        <div className="sd-empty-acts">
+          <Button variant="ghost" data-testid="refLocOpenWorld" onClick={() => actions.openSettings && actions.openSettings()}>
+            去设置 → 世界设定
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       {list.map((loc) => (
@@ -136,8 +163,19 @@ function LocationsTab({ view }: { view: OverviewPageView }) {
   );
 }
 
-function RelationsTab({ view }: { view: OverviewPageView }) {
-  if (view.relations.length === 0) return <div className="sd-empty">还没有人物关系。去『设定』页录第一条。</div>;
+function RelationsTab({ view, actions }: { view: OverviewPageView; actions: ReferenceActions }) {
+  if (view.relations.length === 0) {
+    return (
+      <div className="sd-empty">
+        <p>还没有人物关系。去『设定』页录第一条。</p>
+        <div className="sd-empty-acts">
+          <Button variant="ghost" data-testid="refRelOpenWorld" onClick={() => actions.openSettings && actions.openSettings()}>
+            去设置 → 世界设定
+          </Button>
+        </div>
+      </div>
+    );
+  }
   return (
     <>
       {view.relations.map((r, i) => {
@@ -196,8 +234,8 @@ export function ReferenceIsland({ actions }: { actions: ReferenceActions }) {
             ) : (
               <>
                 {tab === 'characters' ? <PeopleTab view={view} profileId={profileId} actions={actions} /> : null}
-                {tab === 'locations' ? <LocationsTab view={view} /> : null}
-                {tab === 'relations' ? <RelationsTab view={view} /> : null}
+                {tab === 'locations' ? <LocationsTab view={view} actions={actions} /> : null}
+                {tab === 'relations' ? <RelationsTab view={view} actions={actions} /> : null}
               </>
             )}
           </div>

@@ -53,7 +53,12 @@ export function createSystemCommands(ctx: any, deps: SystemDeps) {
     onOpenChange: function (open, reason) {
       void reason;
       syncBodyScrollLock();
-      if (!open) commands().ghost.updateGhostPill();
+      if (!open) {
+        commands().ghost.updateGhostPill();
+        // 设置弹窗里录完「世界设定」事件后关窗：总览 / 资料抽屉开着就顺带重读，别让人再手动刷新
+        if (commands().overview && commands().overview.isOpen && commands().overview.isOpen()) void commands().overview.refresh();
+        if (commands().reference && commands().reference.refresh) void commands().reference.refresh();
+      }
     },
   });
 
@@ -271,6 +276,22 @@ export function createSystemCommands(ctx: any, deps: SystemDeps) {
     commands().ghost.updateGhostPill();
   }
   $('#settingsBtn').addEventListener('click', openSettings);
+  /** 打开设置并定位到「世界设定」段（设定总览/资料抽屉空态里的「去设置 → 世界设定」按钮）。 */
+  function openSettingsSection(section: string): void {
+    openSettings();
+    if (!settingsDlg.isOpen()) return;
+    var sel = section === 'world' ? '#worldEventSection' : '';
+    if (!sel) return;
+    var scroll = function () {
+      var el = $(sel);
+      if (el && typeof el.scrollIntoView === 'function') {
+        try { el.scrollIntoView({ block: 'start' }); } catch (e) {}
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scroll);
+    else setTimeout(scroll, 0);
+  }
+
 
   /* ================= 版本 / 更新（tauri-plugin-updater，见 shell/app-updater.ts） ================= */
   var updater = createUpdater({ onChange: paintUpdate });
@@ -388,7 +409,7 @@ export function createSystemCommands(ctx: any, deps: SystemDeps) {
     logHost, logDlg, syncLogStore, openLog, closeLog, clearLogByUser, copyLogToClipboard,
     alertsHost, inputAlert, confirmAlert, shelfTrashAlert, updateAlert,
     openInputDlg, commitInputAlert, openConfirmDlg, commitConfirmAlert, openShelfTrashDlg,
-    openSettings,
+    openSettings, openSettingsSection,
     updater, paintUpdate, openUpdateDlg, closeUpdateDlg, paintVersion, checkUpdate, applyUpdate,
     applyOriginCollapsed, setOriginCollapsed, applySideCollapsed, toggleSide, initCollapsed,
     exportOrSettingsOpen, toggleExport,

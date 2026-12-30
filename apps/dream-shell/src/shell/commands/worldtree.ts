@@ -151,7 +151,8 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     return typeof document !== 'undefined' && document.body.classList.contains('worldtree-open');
   }
 
-  /** 点节点：选中（不跳页）；再点同一节点 → 切时刻面板开合；点空白（id 空）→ 取消选中。 */
+  /** 点节点：单击 = 选中并打开时刻面板（视觉稿流程 C：点 N3 → 抽屉出该刻世界，不跳页）；
+   *  面板开着再点同一节点 → 收起；点空白（id 空）→ 取消选中并关面板。 */
   async function pickNode(id: string): Promise<TreeView | null> {
     var cur = getWorldtree();
     if (!id) {
@@ -159,7 +160,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
       return cur.view;
     }
     var same = cur.selectedId === id && cur.detailOpen;
-    return load({ selectedId: id, momentOf: id, detailOpen: same ? false : cur.detailOpen });
+    return load({ selectedId: id, momentOf: id, detailOpen: same ? false : true });
   }
 
   /** 进入这一刻：选中并打开时刻面板（再点/双击的等价入口）。 */

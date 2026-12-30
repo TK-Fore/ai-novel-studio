@@ -12,10 +12,11 @@
  *  - 不新增 Esc 层 —— 总览页是工作台层的互斥视图（同书架层：切层不 push layerStack）；
  *  - 状态全部在本工厂闭包内（无顶层 var，不 import 兄弟命令，跨域只经 ctx.commands）。
  */
-import { buildOverviewPage, snapshotFromEvents, type WorldEventRepo, type WorldEventScope } from '@novel/usecase';
+import { buildOverviewPage, snapshotFromEvents, stableHash, type WorldEventRepo, type WorldEventScope } from '@novel/usecase';
 import type { WorldEvent } from '@novel/contracts';
 import { getOverview, resetOverview, setOverview } from '../../ui/features/settings-overview/overview-store';
 import { setChrome } from '../../ui/features/chrome/chrome-store';
+import { toast } from '../../ui/features/feedback/toast-bridge';
 
 export interface OverviewDeps {
   repo: WorldEventRepo;
@@ -138,5 +139,49 @@ export function createOverviewCommands(ctx: any, deps: OverviewDeps) {
     resetOverview();
   }
 
-  return { open, close, isOpen, refresh, setAt, setGroup, pickPerson, clearFocus, reset, scope: () => scope() };
+  /**
+   * 空态「+ 人物」：给一个名字 → 写一条 `character.name` 世界事件（经 ctx.commands.world.addEvent）
+   * → 重读总览并选中这个新人物；资料抽屉开着也顺带重读。
+   * 实体 ID 由「书 id + 名字」稳定哈希得出（同名同书 = 同一个人，重复点不会造出第二条实体）。
+   */
+  async function addPerson(name: string): Promise<{ ok: boolean; message?: string; id?: string }> {
+    var nm = String(name || '').trim();
+    if (!nm) return { ok: false, message: '名字不能为空' };
+    var sc = scope();
+    var world = ctx.commands && ctx.commands.world;
+    if (!world || typeof world.addEvent !== 'function') return { ok: false, message: '世界设定命令未就绪' };
+    var cur = getOverview();
+    var top = cur.view && cur.view.timeline ? cur.view.timeline.max : 0;
+    var id = 'c-' + stableHash(sc.projectId + '|' + nm).replace(/^h:/, '');
+    var r = await world.addEvent({
+      entityId: id,
+      entityType: 'character',
+      attribute: 'name',
+      value: nm,
+      storyTime: top,
+      type: 'state_set',
+    });
+    if (!r || !r.ok) return { ok: false, message: (r && r.message) || '保存失败' };
+    setOverview({ group: 'characters' });
+    await refresh();
+    var fresh = getOverview().view;
+    if (!fresh || fresh.focusId !== id) await pickPerson(id);
+    if (ctx.commands && ctx.commands.reference && typeof ctx.commands.reference.refresh === 'function') {
+      void ctx.commands.reference.refresh();
+    }
+    return { ok: true, id: id };
+  }
+
+  /** 空态「+ 人物」入口：弹输入框问名字 → 回调里写世界事件（system 缺失时降级 no-op）。 */
+  function askAddPerson(): void {
+    var sys = ctx.commands && ctx.commands.system;
+    if (!sys || typeof sys.openInputDlg !== 'function') return;
+    sys.openInputDlg('新人物', '给 TA 起个名字（会记成「人物 name」的一条世界事件）', '', function (val: any) {
+      void addPerson(String(val || '')).then(function (r: { ok: boolean; message?: string }) {
+        if (r && !r.ok) toast(r.message || '保存失败');
+      });
+    });
+  }
+
+  return { open, close, isOpen, refresh, setAt, setGroup, pickPerson, clearFocus, reset, addPerson, askAddPerson, scope: () => scope() };
 }
