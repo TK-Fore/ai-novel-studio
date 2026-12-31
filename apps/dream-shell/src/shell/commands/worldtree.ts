@@ -546,7 +546,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     return true;
   }
 
-  /** 删除空枝（仅「无节点」；有节点一律只能归档/废弃；主枝不能删）。 */
+  /** 删除分枝（枝 + 该枝全部节点一并删除，不可恢复；主枝不能删；删当前枝 → 自动回到母枝/主线）。 */
   async function deleteBranch(branchId: string): Promise<{ ok: boolean }> {
     var hit = findRow(branchId);
     if (!hit) return { ok: false };
@@ -554,27 +554,24 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
       toast('主线不能删除');
       return { ok: false };
     }
-    if (!hit.isEmpty) {
-      toast('这条分枝还有节点，只能归档或废弃');
-      return { ok: false };
-    }
     if (typeof repo.deleteBranch !== 'function') {
-      toast('删除空枝失败（存储不可用）');
+      toast('删除分枝失败（存储不可用）');
       return { ok: false };
     }
+    var n = hit.nodeCount || 0;
+    var wasCurrent = getWorldtree().activeBranchId === branchId;
+    var fallback = hit.parentBranchId || '';
     var r = await repo.deleteBranch(branchId);
     if (!r || !r.ok) {
-      toast('删除空枝失败（存储不可用）');
+      toast('删除分枝失败（存储不可用）');
       return { ok: false };
     }
-    var cur = getWorldtree();
-    var wasCurrent = cur.activeBranchId === branchId;
-    toast('已删除空枝（名字已释放）');
+    toast(n > 0 ? `已删除分枝「${hit.displayName}」（连带 ${n} 个节点，不可恢复）` : `已删除分枝「${hit.displayName}」（名字已释放）`);
     if (wasCurrent) {
       var wid = workId();
       var branches = await repo.listBranches(wid);
-      var main = branches.find(function (b) { return b.isMain; }) || branches[0] || null;
-      await load({ activeBranchId: main ? main.id : '', selectedId: '', momentOf: '', detailOpen: false });
+      var back = branches.find(function (b) { return b.id === fallback; }) || branches.find(function (b) { return b.isMain; }) || branches[0] || null;
+      await load({ activeBranchId: back ? back.id : '', selectedId: '', momentOf: '', detailOpen: false });
     } else {
       await load();
     }
@@ -585,10 +582,11 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     var hit = findRow(branchId);
     if (!hit) return false;
     if (hit.isMain) { toast('主线不能删除'); return false; }
-    if (!hit.isEmpty) { toast('这条分枝还有节点，只能归档或废弃'); return false; }
-    var desc = `删除空枝「${hit.displayName}」后不可恢复；名字会被释放。有节点的分枝不能删除。`;
+    var desc = hit.nodeCount > 0
+      ? `删除分枝「${hit.displayName}」会连带删掉它的 ${hit.nodeCount} 个节点（无法恢复，正文段落不会删）。想保留就改「归档」或「废弃」。`
+      : `删除空枝「${hit.displayName}」后不可恢复；名字会被释放。`;
     if (ctx.commands && ctx.commands.system && typeof ctx.commands.system.openConfirmDlg === 'function') {
-      ctx.commands.system.openConfirmDlg('删除这条空枝？', desc, function () { void deleteBranch(branchId); });
+      ctx.commands.system.openConfirmDlg(hit.nodeCount > 0 ? '删除这条分枝？' : '删除这条空枝？', desc, function () { void deleteBranch(branchId); });
       return true;
     }
     void deleteBranch(branchId);

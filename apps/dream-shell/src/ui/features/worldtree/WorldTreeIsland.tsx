@@ -490,7 +490,7 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
             {row.status === 'discarded' ? '↺ 恢复' : '× 废弃'}
           </button>
         ) : null}
-        {row.isEmpty && !row.isMain ? (
+        {!row.isMain ? (
           <button
             type="button"
             className="wt-brow-act wt-brow-danger"
@@ -499,7 +499,7 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
               if (actions.askDeleteBranch) actions.askDeleteBranch(row.branchId);
             }}
           >
-            ⌫ 删除空枝
+            ⌫ 删除
           </button>
         ) : null}
       </div>

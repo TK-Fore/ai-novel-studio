@@ -253,15 +253,15 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  /** S6：删除空枝（仅无节点；有节点/主枝 → ok:false）。 */
+  /** S6：删除分枝（枝 + 该枝全部节点一并删除；主枝不能删 → ok:false；名字释放）。 */
   const deleteBranch = async (branchId: string): Promise<{ ok: boolean }> => {
     const st = read();
     if (!st) return { ok: false };
     const idx = st.branches.findIndex((x) => x.id === branchId);
     if (idx < 0) return { ok: false };
     if (st.branches[idx]!.isMain) return { ok: false };
-    if (st.nodes.some((n) => n.branchId === branchId)) return { ok: false };
     st.branches.splice(idx, 1);
+    st.nodes = st.nodes.filter((n) => n.branchId !== branchId);
     return { ok: write(st) };
   };
 

@@ -200,22 +200,26 @@ describe('createLocalWorldTreeRepo · S6 分枝管理（status / note / deleteBr
     expect((await repo.listBranches('book-1'))[0]!.status).toBe('archived');
   });
 
-  it('deleteBranch：空枝删除成功、名字释放；主枝 / 有节点 / 不存在 → ok:false', async () => {
+  it('deleteBranch：删除非主线枝（空枝/有节点都删，连带该枝节点）；主枝 / 不存在 → ok:false', async () => {
     const branches = [
       branch(),
       branch({ id: 'empty', name: '分岔 1', isMain: false }),
       branch({ id: 'full', name: '分岔 2', isMain: false }),
     ];
-    const st = seed(branches, [node({ id: 'n0' }), node({ id: 'f0', branchId: 'full' })]);
+    const st = seed(branches, [node({ id: 'n0' }), node({ id: 'f0', branchId: 'full' }), node({ id: 'f1', branchId: 'full', parentId: 'f0' })]);
     const repo = createLocalWorldTreeRepo({ storage: st });
     expect(await repo.deleteBranch!('main')).toEqual({ ok: false });
-    expect(await repo.deleteBranch!('full')).toEqual({ ok: false });
     expect(await repo.deleteBranch!('nope')).toEqual({ ok: false });
+    expect(await repo.deleteBranch!('full')).toEqual({ ok: true });
+    expect((await repo.listBranches('book-1')).map((b) => b.id)).toEqual(['b-main', 'empty']);
+    // 连带该枝节点一并删；别的枝节点不动
+    expect(await repo.listNodes('full')).toEqual([]);
+    expect((await repo.listNodes('b-main')).map((n) => n.id)).toEqual(['n0']);
     expect(await repo.deleteBranch!('empty')).toEqual({ ok: true });
-    expect((await repo.listBranches('book-1')).map((b) => b.id)).toEqual(['b-main', 'full']);
+    expect((await repo.listBranches('book-1')).map((b) => b.id)).toEqual(['b-main']);
     // 删除后可复用同名再建
-    expect(await repo.saveBranch!(branch({ id: 'empty2', name: '分岔 1', isMain: false }))).toEqual({ ok: true });
-    expect((await repo.listBranches('book-1')).map((b) => b.name)).toEqual(['主线', '分岔 2', '分岔 1']);
+    expect(await repo.saveBranch!(branch({ id: 'again', name: '分岔 2', isMain: false }))).toEqual({ ok: true });
+    expect((await repo.listBranches('book-1')).map((b) => b.name)).toEqual(['主线', '分岔 2']);
   });
 
   it('脏 status（不在三态）的枝在读取时被跳过', async () => {

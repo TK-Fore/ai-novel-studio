@@ -483,12 +483,12 @@ describe('T3 · commands/worldtree', () => {
     expect((await repo.listNodes('fork1')).map((n) => n.id)).toEqual(['f0']);
   });
 
-  it('S6 废弃 / 删除空枝：主线/当前枝拒绝废弃 + 确认弹窗；askDeleteBranch 非空枝拒绝、空枝确认后删除并释放名字', async () => {
+  it('S6 废弃 / 删除分枝：主线/当前枝拒绝废弃 + 确认弹窗；删除非主线枝（有节点/空枝）确认后连带节点删除，删当前枝回母枝', async () => {
     const branches = [
       branch(),
       branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1' }),
       branch({ id: 'fork2', name: '分岔 2', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n2' }),
-      branch({ id: 'empty1', name: '分岔 3', isMain: false }),
+      branch({ id: 'empty1', name: '分岔 3', isMain: false, parentBranchId: 'main' }),
     ];
     const nodes = [...SEED_NODES, node({ id: 'f0', branchId: 'fork1', beat: '另一条路' }), node({ id: 'g0', branchId: 'fork2', beat: '又一条路' })];
     const openConfirmDlg = vi.fn((_t: string, _d: string, cb: () => void) => cb());
@@ -544,36 +544,52 @@ describe('T3 · commands/worldtree', () => {
     expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork2')!.status).toBe('active');
     expect(toast).toHaveBeenCalledWith('已恢复在用');
 
-    // 删除空枝：非空枝拒绝（不弹确认）；空枝弹确认 → 删除成功
+    // 删除有节点的非当前枝：确认弹窗写明连带节点数 → 枝与节点一并删、名字释放
     openConfirmDlg.mockClear();
     vi.mocked(toast).mockClear();
-    expect(wt.askDeleteBranch('fork1')).toBe(false);
-    expect(openConfirmDlg).not.toHaveBeenCalled();
-    expect(toast).toHaveBeenCalledWith('这条分枝还有节点，只能归档或废弃');
-    expect(await wt.deleteBranch('fork1')).toEqual({ ok: false });
+    await act(async () => {
+      wt.askDeleteBranch('fork2');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(openConfirmDlg).toHaveBeenCalledTimes(1);
+    expect(String(openConfirmDlg.mock.calls[0]![0])).toContain('删除这条分枝？');
+    expect(String(openConfirmDlg.mock.calls[0]![1])).toContain('1 个节点');
+    expect(toast).toHaveBeenCalledWith('已删除分枝「分岔 2」（连带 1 个节点，不可恢复）');
+    expect(getWorldtree().branchList!.rows.map((x) => x.branchId)).toEqual(['main', 'fork1', 'empty1']);
+    expect(await repo.listNodes('fork2')).toEqual([]);
+    expect((await repo.listBranches('book1')).map((b) => b.id)).toEqual(['main', 'fork1', 'empty1']);
+
+    // 删除当前枝（fork1 当前）：自动回到母枝（main）
+    await act(async () => {
+      wt.askDeleteBranch('fork1');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(getWorldtree().activeBranchId).toBe('main');
+    expect(getWorldtree().selectedId).toBe('n0');
+    // 删除空枝：确认弹窗标题「删除这条空枝？」；成功
+    openConfirmDlg.mockClear();
     await act(async () => {
       wt.askDeleteBranch('empty1');
       await new Promise((res) => setTimeout(res, 0));
     });
-    expect(openConfirmDlg).toHaveBeenCalledTimes(1);
     expect(String(openConfirmDlg.mock.calls[0]![0])).toContain('删除这条空枝？');
-    expect(getWorldtree().branchList!.rows.map((x) => x.branchId)).toEqual(['main', 'fork1', 'fork2']);
-    expect((await repo.listBranches('book1')).map((b) => b.id)).toEqual(['main', 'fork1', 'fork2']);
+    expect(getWorldtree().branchList!.rows.map((x) => x.branchId)).toEqual(['main']);
+    expect((await repo.listBranches('book1')).map((b) => b.id)).toEqual(['main']);
 
-    // 重命名 / 改备注弹窗入口：走系统输入弹窗并落库
+    // 重命名 / 改备注弹窗入口：走系统输入弹窗并落库（用 fork1 已删 → 换 main 不能删但可改名）
     await act(async () => {
-      wt.askRenameBranch('fork1');
+      wt.askRenameBranch('main');
       await new Promise((res) => setTimeout(res, 0));
     });
     expect(openInputDlg).toHaveBeenCalledTimes(1);
     expect(String(openInputDlg.mock.calls[0]![0])).toBe('重命名分枝');
-    expect((await repo.listBranches('book1')).find((b) => b.id === 'fork1')!.name).toBe('手改的名字');
+    expect((await repo.listBranches('book1')).find((b) => b.id === 'main')!.name).toBe('手改的名字');
     await act(async () => {
-      wt.askNoteBranch('fork1');
+      wt.askNoteBranch('main');
       await new Promise((res) => setTimeout(res, 0));
     });
     expect(String(openInputDlg.mock.calls[1]![0])).toBe('改备注');
-    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork1')!.note).toBe('手改的名字');
+    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'main')!.note).toBe('手改的名字');
   });
 
   it('S6 newBranch / switchToBranch：新建空枝默认「分岔 N」、成为当前、空枝选中清空；切回该枝回世界树视图', async () => {
@@ -627,7 +643,7 @@ describe('T3 · commands/worldtree', () => {
       del = await wt.deleteBranch(res.branchId);
     });
     expect(del).toEqual({ ok: true });
-    expect(toast).toHaveBeenCalledWith('已删除空枝（名字已释放）');
+    expect(toast).toHaveBeenCalledWith('已删除分枝「分岔 1」（名字已释放）');
     snap = getWorldtree();
     expect(snap.activeBranchId).toBe('main');
     expect(snap.branchList!.rows.map((r) => r.branchId)).toEqual(['main', res2.branchId]);
@@ -786,6 +802,7 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     const emptyRow = rows.find((r) => r.dataset.branchId === 'empty1')!;
     expect(emptyRow.querySelector('[data-testid="wtBranchName"]')!.textContent).toBe('未命名分枝');
     expect(emptyRow.querySelector('[data-testid="wtBranchDelete"]')).not.toBeNull();
+    expect(forkRow.querySelector('[data-testid="wtBranchDelete"]')).not.toBeNull();
     expect(mainRow.querySelector('[data-testid="wtBranchDelete"]')).toBeNull();
     // 统计条
     expect(document.querySelector('[data-testid="wtListStats"]')!.textContent).toContain('当前：主线');
@@ -809,7 +826,8 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     expect(actions.askDiscard).toHaveBeenCalledWith('fork1');
     fireEvent.click(emptyRow.querySelector('[data-testid="wtBranchDelete"]')!);
     expect(actions.askDeleteBranch).toHaveBeenCalledWith('empty1');
-    expect(forkRow.querySelector('[data-testid="wtBranchDelete"]')).toBeNull();
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchDelete"]')!);
+    expect(actions.askDeleteBranch).toHaveBeenCalledWith('fork1');
     // 新建分枝
     fireEvent.click(document.querySelector('[data-testid="wtNewBranchBtn"]')!);
     expect(actions.newBranch).toHaveBeenCalled();
