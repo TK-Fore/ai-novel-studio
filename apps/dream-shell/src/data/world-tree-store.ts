@@ -52,11 +52,15 @@ interface TreeState {
 }
 
 const PROGRESS_SET = new Set(['planned', 'writing', 'landed', 'skipped']);
+const BRANCH_STATUS_SET = new Set(['active', 'archived', 'discarded']);
 
 function isBranchLike(item: unknown): item is TreeBranch {
   if (!item || typeof item !== 'object') return false;
   const b = item as Partial<TreeBranch>;
-  return typeof b.id === 'string' && !!b.id && typeof b.workId === 'string' && typeof b.name === 'string' && typeof b.isMain === 'boolean';
+  if (!(typeof b.id === 'string' && !!b.id && typeof b.workId === 'string' && typeof b.name === 'string' && typeof b.isMain === 'boolean')) return false;
+  if (b.status !== undefined && !BRANCH_STATUS_SET.has(b.status)) return false;
+  if (b.note !== undefined && typeof b.note !== 'string') return false;
+  return true;
 }
 
 function isNodeLike(item: unknown): item is TreeNode {
@@ -249,5 +253,17 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, updateNodePlan, appendNodeRefs };
+  /** S6：删除空枝（仅无节点；有节点/主枝 → ok:false）。 */
+  const deleteBranch = async (branchId: string): Promise<{ ok: boolean }> => {
+    const st = read();
+    if (!st) return { ok: false };
+    const idx = st.branches.findIndex((x) => x.id === branchId);
+    if (idx < 0) return { ok: false };
+    if (st.branches[idx]!.isMain) return { ok: false };
+    if (st.nodes.some((n) => n.branchId === branchId)) return { ok: false };
+    st.branches.splice(idx, 1);
+    return { ok: write(st) };
+  };
+
+  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, updateNodePlan, appendNodeRefs, deleteBranch };
 }

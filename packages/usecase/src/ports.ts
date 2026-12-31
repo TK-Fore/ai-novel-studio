@@ -228,6 +228,8 @@ export interface WorldTreeRepo {
   updateNodePlan?(nodeId: string, patch: NodePlanPatch): Promise<{ ok: boolean }>;
   /** T5 续写到下一节点：把新写入的段落 id 追加进 `p_refs`（去重，保持原顺序）。 */
   appendNodeRefs?(nodeId: string, paraIds: readonly string[]): Promise<{ ok: boolean }>;
+  /** S6 分枝管理：删除空枝（仅当该枝无节点；有节点 → `ok:false`，不删）。缺省实现不存在时命令层回退 `ok:false`。 */
+  deleteBranch?(branchId: string): Promise<{ ok: boolean }>;
 }
 
 /** T5：节点走向补丁（beat 与 plan 都可缺省；plan 字段空串 = 删除该字段）。 */

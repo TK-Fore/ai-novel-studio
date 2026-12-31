@@ -5,7 +5,7 @@
  * buildMomentView → setWorldtree 推到这里；岛只吃快照（TreeView / TreeLayout / 节点位置 / 时刻面板）、发 actions。
  * 字段全部可序列化纯数据（坐标是普通数字，无 DOM 引用）。
  */
-import type { MomentView, TreeEdge, TreeLayout, TreeView } from '@novel/usecase';
+import type { BranchListView, MomentView, NodeCardDigest, TreeEdge, TreeLayout, TreeView } from '@novel/usecase';
 import { createStore, useStore } from '../../store';
 
 export interface WorldTreeSnapshot {
@@ -23,6 +23,12 @@ export interface WorldTreeSnapshot {
   activeBranchId: string;
   /** 当前指针（「回到这里」移动的 current；空串 = 跟 selected 一致）。 */
   pointerId: string;
+  /** 节点卡摘要（§12.3）：节点 id → 人数/物品/地点 + hover 的 stateDelta 前 2 条。 */
+  digests: Record<string, NodeCardDigest>;
+  /** S6 分枝管理列表投影（与世界树同源；page='list' 时渲染）。 */
+  branchList: BranchListView | null;
+  /** 页内切换：'tree' 世界树（时间视图，默认） / 'list' 分枝管理（管理视图，S6）。 */
+  page: 'tree' | 'list';
   /** 时刻面板（点中节点后的该刻世界；detailOpen 为 true 时才显示）。 */
   moment: MomentView | null;
   detailOpen: boolean;
@@ -39,6 +45,9 @@ export const WORLDTREE_INITIAL: WorldTreeSnapshot = {
   selectedId: '',
   activeBranchId: '',
   pointerId: '',
+  digests: {},
+  branchList: null,
+  page: 'tree',
   moment: null,
   detailOpen: false,
   loading: false,

@@ -32,6 +32,12 @@ export interface TreeBranch {
   forkedAtNodeId?: ID;
   /** 锁文风卡版本（§6.3） */
   styleRef?: { cardId: ID; versionId: ID; locked: boolean };
+  /** 一行备注（S6 分枝管理列表显示；缺省空） */
+  note?: string;
+  /** 状态：active 在用 / archived 归档（默认不显示于主序） / discarded 废弃（默认不显示，仍占名字）；缺省 active */
+  status?: 'active' | 'archived' | 'discarded';
+  /** 最后改动时间（重命名/改备注/归档/废弃/分岔时更新；缺省 = createdAt） */
+  updatedAt?: ISODate;
   createdAt: ISODate;
 }
 

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { NodeEntityDiff, TreeNode } from '@novel/contracts';
-import { buildMomentView } from '../tree/moment.js';
+import { buildMomentView, buildNodeCardDigest } from '../tree/moment.js';
 import type { ParaLike } from '../tree/progress.js';
 
 function node(over: Partial<TreeNode> & { id: string }): TreeNode {
@@ -108,5 +108,64 @@ describe('buildMomentView', () => {
     expect(m.changes).toHaveLength(1);
     expect(m.people).toEqual([]);
     expect(m.items).toEqual([]);
+  });
+});
+
+describe('buildNodeCardDigest（§12.3 节点卡摘要）', () => {
+  it('计数来自 snapshotAt（链式累加）；deltas 只取自身增量前 2 条', () => {
+    const nodes = [
+      node({
+        id: 'n0',
+        snapshot: {
+          baseSnapshotId: null,
+          delta: {
+            entityDiffs: [
+              diff({ entityId: 'linche', entityType: 'character', attribute: 'name', value: '林澈' }),
+              diff({ entityId: 'key', entityType: 'item', attribute: 'name', value: '铜钥匙' }),
+              diff({ entityId: 'hall', entityType: 'location', attribute: 'name', value: '前厅' }),
+            ],
+          },
+        },
+      }),
+      node({
+        id: 'n1',
+        parentId: 'n0',
+        snapshot: {
+          baseSnapshotId: null,
+          delta: {
+            entityDiffs: [
+              diff({ entityId: 'linche', entityType: 'character', attribute: 'location', value: '废弃实验室' }),
+              diff({ entityId: 'key', entityType: 'item', attribute: 'holder', value: '林澈' }),
+              diff({ entityId: 'agreen', entityType: 'character', attribute: 'state', value: '死亡' }),
+            ],
+          },
+        },
+      }),
+    ];
+    const d0 = buildNodeCardDigest(nodes[0]!, nodes);
+    expect(d0.people).toBe(1);
+    expect(d0.items).toBe(1);
+    expect(d0.places).toBe(1);
+    expect(d0.deltas).toHaveLength(2);
+    expect(d0.deltas[0]).toBe('linche · name → 林澈');
+
+    const d1 = buildNodeCardDigest(nodes[1]!, nodes);
+    expect(d1.people).toBe(2); // 林澈 + agreen（链式累加）
+    expect(d1.items).toBe(1);
+    expect(d1.deltas).toHaveLength(2);
+    expect(d1.deltas[1]).toBe('key · holder → 林澈');
+  });
+
+  it('断链节点：计数 0，deltas 仍列自己的增量', () => {
+    const orphan = node({
+      id: 'o1',
+      parentId: 'ghost',
+      snapshot: { baseSnapshotId: null, delta: { entityDiffs: [diff({ entityId: 'x', entityType: 'character', attribute: 'name', value: '谁' })] } },
+    });
+    const d = buildNodeCardDigest(orphan, [orphan]);
+    expect(d.people).toBe(0);
+    expect(d.items).toBe(0);
+    expect(d.places).toBe(0);
+    expect(d.deltas).toEqual(['x · name → 谁']);
   });
 });

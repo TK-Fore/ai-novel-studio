@@ -19,11 +19,17 @@
  */
 import type { TreeNode, TreeBranch } from '@novel/contracts';
 import {
+  buildBranchListView,
   buildMomentView,
+  buildNodeCardDigest,
   buildTreeEdges,
   buildTreeView,
+  isNodeProgress,
   layoutTree,
+  PROGRESS_MARKS,
+  type BranchListView,
   type MomentView,
+  type NodeCardDigest,
   type TreeView,
   type WorldTreeRepo,
 } from '@novel/usecase';
@@ -102,16 +108,29 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
         nextSelected = view.rows[0] && view.rows[0].nodes[0] ? view.rows[0].nodes[0].id : '';
       }
       var nextBranch = view.activeBranchId || activeBranch || '';
+      // 当前枝是空枝 → 不替它选别的枝的节点（空枝只是占位，等分岔/补节点）
+      var activeRow = view.rows.find(function (r) { return r.branchId === nextBranch; });
+      if (activeRow && activeRow.nodes.length === 0) nextSelected = '';
       var pointerId = patch && typeof patch.pointerId === 'string' ? patch.pointerId : cur.pointerId;
       if (pointerId && !layout.nodes.some(function (n) { return n.id === pointerId; })) pointerId = '';
       var momentNodeId = patch && typeof patch.momentOf === 'string' ? patch.momentOf : nextSelected;
-      var nodeHit = nodes.find(function (n) { return n.id === momentNodeId; }) || null;
+      var nodeHit = momentNodeId ? nodes.find(function (n) { return n.id === momentNodeId; }) || null : null;
       var moment: MomentView | null = nodeHit ? buildMomentView(nodeHit, nodes, currentParas()) : null;
+      // S6 分枝管理列表（与世界树同源，按状态/行序投影）
+      var branchList: BranchListView = buildBranchListView(branches, nodes, nextBranch);
       var detailOpen = patch && typeof patch.detailOpen === 'boolean' ? patch.detailOpen : cur.detailOpen;
+      // 节点卡摘要（§12.3）：人数/物品/地点 + 自身 stateDelta 前 2 条（hover 浮层）
+      var digests: Record<string, NodeCardDigest> = {};
+      for (var d = 0; d < nodes.length; d++) {
+        var nd = nodes[d]!;
+        digests[nd.id] = buildNodeCardDigest(nd, nodes);
+      }
       setWorldtree({
         view: view,
         layout: layout,
         edges: edges,
+        digests: digests,
+        branchList: branchList,
         selectedId: nextSelected,
         activeBranchId: nextBranch,
         pointerId: pointerId,
@@ -136,7 +155,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     if (typeof document !== 'undefined' && document.body.classList.contains('outline-open')) { document.body.classList.remove('outline-open'); if (ctx.commands && ctx.commands.outline && ctx.commands.outline.reset) ctx.commands.outline.reset(); }
     if (typeof document !== 'undefined') document.body.classList.add('worldtree-open');
     setChrome({ activeView: 'worldtree' });
-    setWorldtree({ open: true, loading: true, error: '' });
+    setWorldtree({ open: true, loading: true, error: '', page: 'tree' });
     return load({ detailOpen: false });
   }
 
@@ -180,8 +199,8 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     if (!view) return null;
     var row = view.rows.find(function (r) { return r.branchId === branchId; });
     var firstId = row && row.nodes[0] ? row.nodes[0].id : '';
-    if (!firstId) return cur.view;
-    return load({ activeBranchId: branchId, selectedId: firstId, momentOf: firstId });
+    // 空枝也能切过去（管理器里「切到这里」）：选中清空、不替它挑节点
+    return load({ activeBranchId: branchId, selectedId: firstId, momentOf: firstId, detailOpen: firstId ? cur.detailOpen : false });
   }
 
   /** 找下一条「分岔 N」的空号（从 1 起，不与已有分枝名重复）。 */
@@ -370,6 +389,265 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     return load();
   }
 
+  /** 手改进度（§13.2）：四态之一 → 落库 → 重读 + toast；非法值/存储失败不抛。 */
+  async function setProgress(nodeId: string, p: string): Promise<{ ok: boolean }> {
+    if (!nodeId || !isNodeProgress(p) || typeof repo.updateNodeProgress !== 'function') return { ok: false };
+    var r = await repo.updateNodeProgress(nodeId, p);
+    if (!r || !r.ok) {
+      toast('改进度失败（节点不存在或存储不可用）');
+      return { ok: false };
+    }
+    var cur = getWorldtree();
+    await load({ selectedId: nodeId, momentOf: nodeId, detailOpen: cur.detailOpen });
+    toast(`节点已标为「${PROGRESS_MARKS[p].label}」`);
+    return { ok: true };
+  }
+
+  /** 「从这一刻开始写」（§13.3）：关树回编辑器，光标落到正文末段；不自动生成、不改数据。 */
+  function startWrite(nodeId: string): { ok: boolean; code?: string } {
+    var lb = '';
+    var view = getWorldtree().view;
+    if (view) {
+      for (var i = 0; i < view.rows.length && !lb; i++) {
+        var c = view.rows[i]!.nodes.find(function (n) { return n.id === nodeId; });
+        if (c) lb = c.label;
+      }
+    }
+    close();
+    var prose = document.getElementById('prose');
+    if (!prose && ctx.commands && ctx.commands.editor && ctx.commands.editor.renderEditor) {
+      try { ctx.commands.editor.renderEditor(); } catch { /* 渲染失败：放弃 */ }
+      prose = document.getElementById('prose');
+    }
+    if (!prose) return { ok: false, code: 'no-prose' };
+    var ps = Array.prototype.slice.call(prose.querySelectorAll('p.para')) as HTMLElement[];
+    var target = ps[ps.length - 1] || null;
+    if (!target) return { ok: false, code: 'no-para' };
+    try { target.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { /* jsdom 无实现 */ }
+    try {
+      if (ctx.commands && ctx.commands.editor && typeof ctx.commands.editor.placeCaretEnd === 'function') {
+        ctx.commands.editor.placeCaretEnd(target);
+      } else if (typeof target.focus === 'function') {
+        target.focus();
+      }
+    } catch { /* 光标落点失败不拦 */ }
+    toast(lb ? `光标已放到正文（${lb}），从这里开始写` : '光标已放到正文，从这里开始写');
+    return { ok: true };
+  }
+
+  /** 「进入这一刻」（§12.4 / §13.3）：有正文段 → 关树并定位主段高亮；还没绑正文 → 从这一刻开始写。 */
+  async function enterMoment(nodeId: string): Promise<{ ok: boolean; code?: string }> {
+    var cur = getWorldtree();
+    var m: MomentView | null = cur.moment && cur.moment.nodeId === nodeId ? cur.moment : null;
+    if (!m) {
+      await load({ selectedId: nodeId, momentOf: nodeId, detailOpen: true });
+      m = getWorldtree().moment;
+    }
+    var hit = m ? m.paras.find(function (p) { return !!p.id && !p.missing; }) : null;
+    if (!hit) return startWrite(nodeId);
+    close();
+    var jumped = jumpToPara(hit.id);
+    return { ok: jumped, code: jumped ? undefined : 'no-para' };
+  }
+
+  /* ================= S6 分枝管理（§4.2 / §4.3） ================= */
+
+  /** 页内切换：世界树（时间视图）/ 分枝列表（管理视图）。只改视图，不重读。 */
+  function setPage(page: string): void {
+    setWorldtree({ page: page === 'list' ? 'list' : 'tree' });
+  }
+
+  /** 从当前快照里找一行分枝（含空枝）。 */
+  function findRow(branchId: string): any {
+    var list = getWorldtree().branchList;
+    return list ? list.rows.find(function (r) { return r.branchId === branchId; }) || null : null;
+  }
+
+  async function saveBranchMeta(branchId: string, patch: Record<string, any>): Promise<{ ok: boolean }> {
+    var wid = workId();
+    var branches = await repo.listBranches(wid);
+    var hit = branches.find(function (b) { return b.id === branchId; });
+    if (!hit) return { ok: false };
+    if (typeof repo.saveBranch !== 'function') return { ok: false };
+    var next: TreeBranch = Object.assign({}, hit, patch, { updatedAt: nowIso() });
+    var r = await repo.saveBranch(next);
+    if (!r || !r.ok) {
+      toast('保存分枝失败（存储不可用）');
+      return { ok: false };
+    }
+    await load();
+    return { ok: true };
+  }
+
+  /** 重命名（允许空名 → 占位「未命名分枝」；重名只提示不拦）。 */
+  async function renameBranch(branchId: string, name: string): Promise<{ ok: boolean; duplicated?: boolean }> {
+    var wid = workId();
+    var branches = await repo.listBranches(wid);
+    if (!branches.some(function (b) { return b.id === branchId; })) return { ok: false };
+    var nm = String(name ?? '').trim();
+    var dup = !!nm && branches.some(function (b) { return b.id !== branchId && String(b.name || '').trim() === nm; });
+    var r = await saveBranchMeta(branchId, { name: nm });
+    if (r.ok && dup) toast('已有同名分枝（只提示，不拦）');
+    return { ok: r.ok, duplicated: dup };
+  }
+
+  /** 改备注（一行；空串 = 清掉）。 */
+  async function setBranchNote(branchId: string, note: string): Promise<{ ok: boolean }> {
+    var hit = findRow(branchId);
+    if (!hit) return { ok: false };
+    return saveBranchMeta(branchId, { note: String(note ?? '').trim() });
+  }
+
+  /** 归档 / 恢复（主枝不可归档；不影响正文与指针）。 */
+  async function archiveBranch(branchId: string, archived?: boolean): Promise<{ ok: boolean }> {
+    var hit = findRow(branchId);
+    if (!hit) return { ok: false };
+    if (hit.isMain) {
+      toast('主线不能归档');
+      return { ok: false };
+    }
+    var to = typeof archived === 'boolean' ? (archived ? 'archived' : 'active') : hit.status === 'archived' ? 'active' : 'archived';
+    var r = await saveBranchMeta(branchId, { status: to });
+    if (r.ok) toast(to === 'archived' ? '已归档（列表折叠，随时可恢复）' : '已恢复在用');
+    return r;
+  }
+
+  /** 废弃 / 恢复（需确认；不能废弃当前枝与主线；进废弃区，仍占名字）。 */
+  async function discardBranch(branchId: string, discarded?: boolean): Promise<{ ok: boolean }> {
+    var hit = findRow(branchId);
+    if (!hit) return { ok: false };
+    if (hit.isMain) {
+      toast('主线不能废弃');
+      return { ok: false };
+    }
+    if (hit.isCurrent && discarded !== false) {
+      toast('当前分枝不能废弃，先切到别的分枝');
+      return { ok: false };
+    }
+    var to = discarded === false ? 'active' : hit.status === 'discarded' ? 'active' : 'discarded';
+    var r = await saveBranchMeta(branchId, { status: to });
+    if (r.ok) toast(to === 'discarded' ? '已废弃（默认不显示，仍占名字）' : '已恢复在用');
+    return r;
+  }
+
+  function askDiscard(branchId: string): boolean {
+    var hit = findRow(branchId);
+    if (!hit) return false;
+    if (hit.status === 'discarded') {
+      void discardBranch(branchId, false);
+      return true;
+    }
+    var desc = `废弃「${hit.displayName}」后将默认不显示（仍占着名字，可恢复）。正文与设定不会删除。`;
+    if (ctx.commands && ctx.commands.system && typeof ctx.commands.system.openConfirmDlg === 'function') {
+      ctx.commands.system.openConfirmDlg('废弃这条分枝？', desc, function () { void discardBranch(branchId, true); });
+      return true;
+    }
+    void discardBranch(branchId, true);
+    return true;
+  }
+
+  /** 删除空枝（仅「无节点」；有节点一律只能归档/废弃；主枝不能删）。 */
+  async function deleteBranch(branchId: string): Promise<{ ok: boolean }> {
+    var hit = findRow(branchId);
+    if (!hit) return { ok: false };
+    if (hit.isMain) {
+      toast('主线不能删除');
+      return { ok: false };
+    }
+    if (!hit.isEmpty) {
+      toast('这条分枝还有节点，只能归档或废弃');
+      return { ok: false };
+    }
+    if (typeof repo.deleteBranch !== 'function') {
+      toast('删除空枝失败（存储不可用）');
+      return { ok: false };
+    }
+    var r = await repo.deleteBranch(branchId);
+    if (!r || !r.ok) {
+      toast('删除空枝失败（存储不可用）');
+      return { ok: false };
+    }
+    var cur = getWorldtree();
+    var wasCurrent = cur.activeBranchId === branchId;
+    toast('已删除空枝（名字已释放）');
+    if (wasCurrent) {
+      var wid = workId();
+      var branches = await repo.listBranches(wid);
+      var main = branches.find(function (b) { return b.isMain; }) || branches[0] || null;
+      await load({ activeBranchId: main ? main.id : '', selectedId: '', momentOf: '', detailOpen: false });
+    } else {
+      await load();
+    }
+    return { ok: true };
+  }
+
+  function askDeleteBranch(branchId: string): boolean {
+    var hit = findRow(branchId);
+    if (!hit) return false;
+    if (hit.isMain) { toast('主线不能删除'); return false; }
+    if (!hit.isEmpty) { toast('这条分枝还有节点，只能归档或废弃'); return false; }
+    var desc = `删除空枝「${hit.displayName}」后不可恢复；名字会被释放。有节点的分枝不能删除。`;
+    if (ctx.commands && ctx.commands.system && typeof ctx.commands.system.openConfirmDlg === 'function') {
+      ctx.commands.system.openConfirmDlg('删除这条空枝？', desc, function () { void deleteBranch(branchId); });
+      return true;
+    }
+    void deleteBranch(branchId);
+    return true;
+  }
+
+  /** 管理器「+ 新建分枝」：建一条空枝（默认名「分岔 N」），成为当前，可在树里从某点分岔或直接写。 */
+  async function newBranch(): Promise<{ ok: boolean; branchId?: string }> {
+    var wid = workId();
+    var no = await nextForkNo(wid);
+    var branchId = `branch-${no}-${Date.now().toString(36)}`;
+    var b: TreeBranch = {
+      id: branchId,
+      workId: wid,
+      name: `分岔 ${no}`,
+      isMain: false,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+      status: 'active',
+    };
+    if (typeof repo.saveBranch !== 'function') return { ok: false };
+    var r = await repo.saveBranch(b);
+    if (!r || !r.ok) {
+      toast('新建分枝失败（存储不可用）');
+      return { ok: false };
+    }
+    toast('已新建空分枝；可以先从某一点分岔，或直接切过去写');
+    await load({ activeBranchId: branchId, selectedId: '', momentOf: '', detailOpen: false });
+    return { ok: true, branchId: branchId };
+  }
+
+  /** 列表里「切到这里」：切当前枝 + 回世界树视图（空枝则选中清空）。 */
+  async function switchToBranch(branchId: string): Promise<TreeView | null> {
+    setWorldtree({ page: 'tree' });
+    return switchBranch(branchId);
+  }
+
+  /** 「重命名」：走系统输入弹窗（预填当前名；允许空 → 占位「未命名分枝」）。 */
+  function askRenameBranch(branchId: string): void {
+    var hit = findRow(branchId);
+    if (!hit) return;
+    var sys = ctx.commands && ctx.commands.system;
+    if (!sys || typeof sys.openInputDlg !== 'function') return;
+    sys.openInputDlg('重命名分枝', '给这条分枝起一句人话名字（允许留空，会显示「未命名分枝」）', hit.name || '', function (val: any) {
+      void renameBranch(branchId, String(val ?? ''));
+    });
+  }
+
+  /** 「改备注」：走系统输入弹窗（一行备注；空 = 清掉）。 */
+  function askNoteBranch(branchId: string): void {
+    var hit = findRow(branchId);
+    if (!hit) return;
+    var sys = ctx.commands && ctx.commands.system;
+    if (!sys || typeof sys.openInputDlg !== 'function') return;
+    sys.openInputDlg('改备注', '一行备注（例如「试过一次」「主线写到 ch2」；留空清除）', hit.note || '', function (val: any) {
+      void setBranchNote(branchId, String(val ?? ''));
+    });
+  }
+
   function reset(): void {
     seq = 0;
     if (typeof document !== 'undefined') document.body.classList.remove('worldtree-open');
@@ -379,5 +657,9 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
   return {
     open, close, isOpen, refresh, pickNode, enterNode, closeMoment, switchBranch,
     forkAt, rollback, askRollback, createRoot, jumpToPara, load, reset,
+    setProgress, enterMoment, startWrite,
+    setPage, renameBranch, setBranchNote, archiveBranch, discardBranch, askDiscard,
+    deleteBranch, askDeleteBranch, newBranch, switchToBranch, findRow,
+    askRenameBranch, askNoteBranch,
   };
 }

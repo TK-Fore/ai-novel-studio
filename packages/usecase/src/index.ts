@@ -286,12 +286,21 @@ export {
   type OutlineVolume,
 } from './tree/outline.js';
 export {
+  buildBranchListView,
+  type BranchListCell,
+  type BranchListRow,
+  type BranchListView,
+  type BranchStatus,
+} from './tree/branches.js';
+export {
   buildMomentView,
+  buildNodeCardDigest,
   type MomentChange,
   type MomentItem,
   type MomentPara,
   type MomentPerson,
   type MomentView,
+  type NodeCardDigest,
 } from './tree/moment.js';
 
 /* ================= 世界地图（T4；纯函数，零 IO） ================= */

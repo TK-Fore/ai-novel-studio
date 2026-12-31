@@ -65,6 +65,16 @@ export interface MomentView {
   paras: MomentPara[];
 }
 
+/** 节点卡摘要（§12.3：快照摘要 + hover 1–2 条 stateDelta）。 */
+export interface NodeCardDigest {
+  /** 该刻快照里的人数 / 物品数 / 地点数（snapshotAt 物化，链断为 0）。 */
+  people: number;
+  items: number;
+  places: number;
+  /** 该节点自己的增量前 2 条（hover 浮层用）：summary = `实体 · 属性 → 值`。 */
+  deltas: string[];
+}
+
 function valueToText(v: unknown): string {
   if (typeof v === 'string') return v;
   if (typeof v === 'number' || typeof v === 'boolean') return String(v);
@@ -192,5 +202,27 @@ export function buildMomentView(node: TreeNode, allNodes: readonly TreeNode[], p
     people,
     items,
     paras: paraViews,
+  };
+}
+
+/**
+ * 节点卡摘要（§12.3 / S2）：人数 / 物品 / 地点 + 自身 stateDelta 前 2 条。
+ * 不臆造：快照链断 → 计数 0、deltas 仍列自己的 delta。
+ */
+export function buildNodeCardDigest(node: TreeNode, allNodes: readonly TreeNode[]): NodeCardDigest {
+  const snap = node ? snapshotAt(allNodes, node.id) : null;
+  const diffs = node && node.snapshot && node.snapshot.delta && Array.isArray(node.snapshot.delta.entityDiffs) ? node.snapshot.delta.entityDiffs : [];
+  const deltas: string[] = [];
+  for (const d of diffs) {
+    if (!d || typeof d.entityId !== 'string' || !d.entityId || typeof d.attribute !== 'string') continue;
+    const text = valueToText(d.value);
+    deltas.push(`${d.entityId} · ${d.attribute} → ${text || '—'}`);
+    if (deltas.length >= 2) break;
+  }
+  return {
+    people: snap ? entityIds(snap.characters).length : 0,
+    items: snap ? entityIds(snap.items).length : 0,
+    places: snap ? entityIds(snap.locations).length : 0,
+    deltas,
   };
 }

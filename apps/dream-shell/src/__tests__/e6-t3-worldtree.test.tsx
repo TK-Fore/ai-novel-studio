@@ -137,6 +137,16 @@ function wtActions(): WorldTreeActions & Record<string, ReturnType<typeof vi.fn>
     jumpToPara: vi.fn(),
     close: vi.fn(),
     refresh: vi.fn(),
+    setProgress: vi.fn(),
+    enterMoment: vi.fn(),
+    setPage: vi.fn(),
+    switchToBranch: vi.fn(),
+    askRenameBranch: vi.fn(),
+    askNoteBranch: vi.fn(),
+    archiveBranch: vi.fn(),
+    askDiscard: vi.fn(),
+    askDeleteBranch: vi.fn(),
+    newBranch: vi.fn(),
   } as unknown as WorldTreeActions & Record<string, ReturnType<typeof vi.fn>>;
 }
 
@@ -347,6 +357,282 @@ describe('T3 · commands/worldtree', () => {
     expect(el.classList.contains('ref-hit')).toBe(false);
   });
 
+  it('setProgress：手改四态落库 + 重读 + toast；非法值/不存在的节点 ok:false', async () => {
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches: [branch()], nodes: SEED_NODES }) });
+    const ctx = makeCtx();
+    const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    let res: any = null;
+    await act(async () => {
+      res = await wt.setProgress('n2', 'skipped');
+    });
+    expect(res).toEqual({ ok: true });
+    const row = getWorldtree().view!.rows[0]!;
+    const n2 = row.nodes.find((c) => c.id === 'n2')!;
+    expect(n2.progress).toBe('skipped');
+    expect(n2.glyph).toBe('◇');
+    expect(toast).toHaveBeenCalledWith('节点已标为「已忽略」');
+    const saved = (await repo.listNodes('main')).find((n) => n.id === 'n2')!;
+    expect(saved.progress).toBe('skipped');
+    // 非法进度值 / 不存在节点
+    expect(await wt.setProgress('n2', 'bogus')).toEqual({ ok: false });
+    expect(await wt.setProgress('nope', 'landed')).toEqual({ ok: false });
+  });
+
+  it('enterMoment：有正文段 → 关树并跳主段高亮；没绑正文 → 关树把光标放到正文末段', async () => {
+    document.body.innerHTML = '<div id="prose"><p class="para" data-id="p1">雨下了整夜。</p><p class="para" data-id="p9">屋里没有人。</p></div>';
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches: [branch()], nodes: SEED_NODES }) });
+    const placeCaretEnd = vi.fn();
+    const ctx = makeCtx({ editor: { placeCaretEnd } });
+    const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    // n0 有 p_refs=['p1'] → 跳主段并关树
+    let res: any = null;
+    await act(async () => {
+      res = await wt.enterMoment('n0');
+    });
+    expect(res).toEqual({ ok: true });
+    expect(wt.isOpen()).toBe(false);
+    expect(document.querySelector('#prose p.para[data-id="p1"]')!.classList.contains('ref-hit')).toBe(true);
+
+    // n2 没绑正文 → 重新开树进 n2 → 关树 + 光标落末段 + toast
+    await act(async () => {
+      await wt.open();
+      await wt.enterNode('n2');
+    });
+    vi.mocked(toast).mockClear();
+    await act(async () => {
+      res = await wt.enterMoment('n2');
+    });
+    expect(res).toEqual({ ok: true });
+    expect(wt.isOpen()).toBe(false);
+    expect(placeCaretEnd).toHaveBeenCalledTimes(1);
+    const last = document.querySelector('#prose p.para[data-id="p9"]')!;
+    expect(placeCaretEnd.mock.calls[0]![0]).toBe(last);
+    expect(toast).toHaveBeenCalledWith('光标已放到正文（N2），从这里开始写');
+  });
+
+  it('S6 分枝管理命令：setPage / renameBranch（空名 + 重名只提示）/ setBranchNote / archiveBranch（主线拒绝 + 恢复）', async () => {
+    const branches = [branch(), branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1' })];
+    const nodes = [...SEED_NODES, node({ id: 'f0', branchId: 'fork1', beat: '另一条路' })];
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches, nodes }) });
+    const ctx = makeCtx();
+    const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    expect(getWorldtree().page).toBe('tree');
+    wt.setPage('list');
+    expect(getWorldtree().page).toBe('list');
+    wt.setPage('tree');
+    expect(getWorldtree().page).toBe('tree');
+    expect(getWorldtree().branchList!.rows.map((r) => r.branchId)).toEqual(['main', 'fork1']);
+
+    // 重命名：改成与主线同名 → 成功但 toast 只提示；空名 → 占位「未命名分枝」
+    vi.mocked(toast).mockClear();
+    let r: any = null;
+    await act(async () => {
+      r = await wt.renameBranch('fork1', '主线');
+    });
+    expect(r).toEqual({ ok: true, duplicated: true });
+    expect(toast).toHaveBeenCalledWith('已有同名分枝（只提示，不拦）');
+    expect((await repo.listBranches('book1')).find((b) => b.id === 'fork1')!.name).toBe('主线');
+    await act(async () => {
+      r = await wt.renameBranch('fork1', '   ');
+    });
+    expect(r).toEqual({ ok: true, duplicated: false });
+    const row = getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork1')!;
+    expect(row.displayName).toBe('未命名分枝');
+    expect(row.name).toBe('');
+    // 改备注（空串清掉）
+    await act(async () => {
+      r = await wt.setBranchNote('fork1', ' 试过一次 ');
+    });
+    expect(r).toEqual({ ok: true });
+    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork1')!.note).toBe('试过一次');
+    await act(async () => {
+      await wt.setBranchNote('fork1', '');
+    });
+    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork1')!.note).toBe('');
+
+    // 归档：主线不能归档；分岔枝归档后状态翻转 + toast；再调恢复 active
+    vi.mocked(toast).mockClear();
+    await act(async () => {
+      r = await wt.archiveBranch('main');
+    });
+    expect(r).toEqual({ ok: false });
+    expect(toast).toHaveBeenCalledWith('主线不能归档');
+    await act(async () => {
+      r = await wt.archiveBranch('fork1');
+    });
+    expect(r).toEqual({ ok: true });
+    let list = getWorldtree().branchList!;
+    expect(list.rows.find((x) => x.branchId === 'fork1')!.status).toBe('archived');
+    expect(list.archivedCount).toBe(1);
+    expect(toast).toHaveBeenCalledWith('已归档（列表折叠，随时可恢复）');
+    await act(async () => {
+      r = await wt.archiveBranch('fork1');
+    });
+    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork1')!.status).toBe('active');
+    expect(toast).toHaveBeenCalledWith('已恢复在用');
+    // 归档不影响正文与指针：节点还在
+    expect((await repo.listNodes('fork1')).map((n) => n.id)).toEqual(['f0']);
+  });
+
+  it('S6 废弃 / 删除空枝：主线/当前枝拒绝废弃 + 确认弹窗；askDeleteBranch 非空枝拒绝、空枝确认后删除并释放名字', async () => {
+    const branches = [
+      branch(),
+      branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1' }),
+      branch({ id: 'fork2', name: '分岔 2', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n2' }),
+      branch({ id: 'empty1', name: '分岔 3', isMain: false }),
+    ];
+    const nodes = [...SEED_NODES, node({ id: 'f0', branchId: 'fork1', beat: '另一条路' }), node({ id: 'g0', branchId: 'fork2', beat: '又一条路' })];
+    const openConfirmDlg = vi.fn((_t: string, _d: string, cb: () => void) => cb());
+    const openInputDlg = vi.fn((_t: string, _d: string, _v: string, cb: (v: string) => void) => cb('手改的名字'));
+    const ctx = makeCtx({ system: { openConfirmDlg, openInputDlg } });
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches, nodes }) });
+    const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    // 主线不能废弃 / 不能删除
+    vi.mocked(toast).mockClear();
+    let r: any = null;
+    await act(async () => {
+      r = await wt.discardBranch('main');
+    });
+    expect(r).toEqual({ ok: false });
+    expect(toast).toHaveBeenCalledWith('主线不能废弃');
+    expect(wt.askDeleteBranch('main')).toBe(false);
+    expect(await wt.deleteBranch('main')).toEqual({ ok: false });
+    expect(toast).toHaveBeenCalledWith('主线不能删除');
+    // 当前枝（切到 fork1 后）不能废弃
+    await act(async () => {
+      await wt.switchBranch('fork1');
+    });
+    vi.mocked(toast).mockClear();
+    await act(async () => {
+      r = await wt.discardBranch('fork1');
+    });
+    expect(r).toEqual({ ok: false });
+    expect(toast).toHaveBeenCalledWith('当前分枝不能废弃，先切到别的分枝');
+    // 非当前非主线枝：askDiscard 走确认弹窗 → 状态 discarded；再 askDiscard 直接恢复
+    openConfirmDlg.mockClear();
+    vi.mocked(toast).mockClear();
+    await act(async () => {
+      wt.askDiscard('fork2');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(openConfirmDlg).toHaveBeenCalledTimes(1);
+    expect(String(openConfirmDlg.mock.calls[0]![0])).toContain('废弃这条分枝？');
+    expect(String(openConfirmDlg.mock.calls[0]![1])).toContain('仍占着名字');
+    let list = getWorldtree().branchList!;
+    expect(list.rows.find((x) => x.branchId === 'fork2')!.status).toBe('discarded');
+    expect(list.discardedCount).toBe(1);
+    expect(toast).toHaveBeenCalledWith('已废弃（默认不显示，仍占名字）');
+    vi.mocked(toast).mockClear();
+    openConfirmDlg.mockClear();
+    await act(async () => {
+      wt.askDiscard('fork2');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(openConfirmDlg).not.toHaveBeenCalled();
+    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork2')!.status).toBe('active');
+    expect(toast).toHaveBeenCalledWith('已恢复在用');
+
+    // 删除空枝：非空枝拒绝（不弹确认）；空枝弹确认 → 删除成功
+    openConfirmDlg.mockClear();
+    vi.mocked(toast).mockClear();
+    expect(wt.askDeleteBranch('fork1')).toBe(false);
+    expect(openConfirmDlg).not.toHaveBeenCalled();
+    expect(toast).toHaveBeenCalledWith('这条分枝还有节点，只能归档或废弃');
+    expect(await wt.deleteBranch('fork1')).toEqual({ ok: false });
+    await act(async () => {
+      wt.askDeleteBranch('empty1');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(openConfirmDlg).toHaveBeenCalledTimes(1);
+    expect(String(openConfirmDlg.mock.calls[0]![0])).toContain('删除这条空枝？');
+    expect(getWorldtree().branchList!.rows.map((x) => x.branchId)).toEqual(['main', 'fork1', 'fork2']);
+    expect((await repo.listBranches('book1')).map((b) => b.id)).toEqual(['main', 'fork1', 'fork2']);
+
+    // 重命名 / 改备注弹窗入口：走系统输入弹窗并落库
+    await act(async () => {
+      wt.askRenameBranch('fork1');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(openInputDlg).toHaveBeenCalledTimes(1);
+    expect(String(openInputDlg.mock.calls[0]![0])).toBe('重命名分枝');
+    expect((await repo.listBranches('book1')).find((b) => b.id === 'fork1')!.name).toBe('手改的名字');
+    await act(async () => {
+      wt.askNoteBranch('fork1');
+      await new Promise((res) => setTimeout(res, 0));
+    });
+    expect(String(openInputDlg.mock.calls[1]![0])).toBe('改备注');
+    expect(getWorldtree().branchList!.rows.find((x) => x.branchId === 'fork1')!.note).toBe('手改的名字');
+  });
+
+  it('S6 newBranch / switchToBranch：新建空枝默认「分岔 N」、成为当前、空枝选中清空；切回该枝回世界树视图', async () => {
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches: [branch()], nodes: SEED_NODES }) });
+    const ctx = makeCtx();
+    const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    vi.mocked(toast).mockClear();
+    let res: any = null;
+    await act(async () => {
+      res = await wt.newBranch();
+    });
+    expect(res.ok).toBe(true);
+    expect(toast).toHaveBeenCalledWith('已新建空分枝；可以先从某一点分岔，或直接切过去写');
+    let snap = getWorldtree();
+    expect(snap.activeBranchId).toBe(res.branchId);
+    expect(snap.selectedId).toBe('');
+    expect(snap.detailOpen).toBe(false);
+    const row = snap.branchList!.rows.find((r) => r.branchId === res.branchId)!;
+    expect(row.displayName).toBe('分岔 1');
+    expect(row.isEmpty).toBe(true);
+    expect(row.isCurrent).toBe(true);
+    expect(row.isFork).toBe(true);
+    // 再建一条 → 「分岔 2」
+    let res2: any = null;
+    await act(async () => {
+      res2 = await wt.newBranch();
+    });
+    expect(getWorldtree().branchList!.rows.find((r) => r.branchId === res2.branchId)!.displayName).toBe('分岔 2');
+    // 切到这里：空枝也可切 + 自动回 tree 页
+    await act(async () => {
+      wt.setPage('list');
+      await wt.switchToBranch('main');
+    });
+    snap = getWorldtree();
+    expect(snap.page).toBe('tree');
+    expect(snap.activeBranchId).toBe('main');
+    expect(snap.selectedId).toBe('n0');
+    // 切到空枝：选中清空、不替它挑节点
+    await act(async () => {
+      await wt.switchToBranch(res.branchId);
+    });
+    snap = getWorldtree();
+    expect(snap.activeBranchId).toBe(res.branchId);
+    expect(snap.selectedId).toBe('');
+    // 删除当前空枝 → 自动切回主线
+    let del: any = null;
+    await act(async () => {
+      del = await wt.deleteBranch(res.branchId);
+    });
+    expect(del).toEqual({ ok: true });
+    expect(toast).toHaveBeenCalledWith('已删除空枝（名字已释放）');
+    snap = getWorldtree();
+    expect(snap.activeBranchId).toBe('main');
+    expect(snap.branchList!.rows.map((r) => r.branchId)).toEqual(['main', res2.branchId]);
+  });
+
   it('读失败：置 error 不抛', async () => {
     const repo = {
       listBranches: async () => {
@@ -432,6 +718,20 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     expect(moment.textContent).toContain('linche · name → 林澈');
     expect(moment.textContent).toContain('林澈');
     expect(moment.textContent).toContain('雨下了整夜');
+    // 节点卡摘要（§12.3）：n0 有 1 个角色 → 显示 1人；hover 浮层有自身 stateDelta
+    const n0el = document.querySelector('[data-testid="wtNode"][data-node-id="n0"]') as HTMLElement;
+    expect(n0el.querySelector('[data-testid="wtMeta"]')!.textContent).toContain('1人');
+    expect(n0el.querySelector('[data-testid="wtDelta"]')!.textContent).toContain('linche · name → 林澈');
+    // 进度点 → 弹四选一 → 点「已忽略」→ actions.setProgress(id, 'skipped')
+    fireEvent.click(n0el.querySelector('[data-testid="wtProgBtn"]')!);
+    expect(n0el.querySelectorAll('[data-testid="wtProgOpt"]').length).toBe(4);
+    fireEvent.click(n0el.querySelector('[data-progress-value="skipped"]')!);
+    expect(actions.setProgress).toHaveBeenCalledWith('n0', 'skipped');
+    // 时刻面板页脚：有正文段 → 「进入这一刻」
+    const enterBtn = document.querySelector('[data-testid="wtEnterBtn"]') as HTMLButtonElement;
+    expect(enterBtn.textContent).toBe('进入这一刻');
+    fireEvent.click(enterBtn);
+    expect(actions.enterMoment).toHaveBeenCalledWith('n0');
     fireEvent.click(document.querySelector('[data-testid="wtForkBtn"]')!);
     expect(actions.forkAt).toHaveBeenCalledWith('n0');
     fireEvent.click(document.querySelector('[data-testid="wtRollbackBtn"]')!);
@@ -445,6 +745,85 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     fireEvent.click(document.querySelector('[data-testid="wtRefreshBtn"]')!);
     expect(actions.refresh).toHaveBeenCalled();
     fireEvent.click(document.querySelector('[data-testid="wtCloseBtn"]')!);
+    expect(actions.close).toHaveBeenCalled();
+  });
+
+  it('S6 分枝列表页：页签互切、行状态点/名字/备注/节点数、展开节点链、行操作回调、空态', async () => {
+    const branches = [
+      branch(),
+      branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1', note: '试过一次' }),
+      branch({ id: 'empty1', name: '', isMain: false }),
+    ];
+    const nodes = [...SEED_NODES, node({ id: 'f0', branchId: 'fork1', beat: '另一条路' })];
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches, nodes }) });
+    const wt = createWorldtreeCommands(makeCtx() as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    wt.setPage('list');
+    const actions = wtActions();
+    mountWT(actions);
+    // 头部页签：分枝列表高亮；点「世界树」→ setPage('tree')
+    const listTab = document.querySelector('[data-testid="wtPageList"]') as HTMLButtonElement;
+    expect(listTab.className).toContain('on');
+    expect(listTab.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(document.querySelector('[data-testid="wtPageTree"]')!);
+    expect(actions.setPage).toHaveBeenCalledWith('tree');
+    // 关闭按钮语义已改为「← 编辑」
+    expect(document.querySelector('[data-testid="wtCloseBtn"]')!.textContent).toContain('← 编辑');
+    // 列表：3 行（主线当前 ● / 分岔 1 ○ / 空名占位「未命名分枝」）
+    const rows = Array.from(document.querySelectorAll('[data-testid="wtBranchRow"]')) as HTMLElement[];
+    expect(rows.length).toBe(3);
+    const mainRow = rows.find((r) => r.dataset.branchId === 'main')!;
+    expect(mainRow.dataset.current).toBe('1');
+    expect(mainRow.querySelector('.wt-brow-dot')!.textContent).toBe('●');
+    expect(mainRow.querySelector('[data-testid="wtBranchName"]')!.textContent).toBe('主线');
+    expect(mainRow.querySelector('[data-testid="wtBranchCount"]')!.textContent).toContain('3 个节点');
+    const forkRow = rows.find((r) => r.dataset.branchId === 'fork1')!;
+    expect(forkRow.querySelector('.wt-brow-dot')!.textContent).toBe('○');
+    expect(forkRow.querySelector('[data-testid="wtBranchNote"]')!.textContent).toBe('试过一次');
+    expect(forkRow.querySelector('.wt-fork-badge')).not.toBeNull();
+    const emptyRow = rows.find((r) => r.dataset.branchId === 'empty1')!;
+    expect(emptyRow.querySelector('[data-testid="wtBranchName"]')!.textContent).toBe('未命名分枝');
+    expect(emptyRow.querySelector('[data-testid="wtBranchDelete"]')).not.toBeNull();
+    expect(mainRow.querySelector('[data-testid="wtBranchDelete"]')).toBeNull();
+    // 统计条
+    expect(document.querySelector('[data-testid="wtListStats"]')!.textContent).toContain('当前：主线');
+    // 展开节点链
+    expect(document.querySelector('[data-testid="wtBranchNodes"]')).toBeNull();
+    fireEvent.click(mainRow.querySelector('[data-testid="wtBranchExpand"]')!);
+    const nodesBox = mainRow.querySelector('[data-testid="wtBranchNodes"]') as HTMLElement;
+    expect(nodesBox).not.toBeNull();
+    expect(nodesBox.querySelectorAll('.wt-brow-node').length).toBe(3);
+    expect(nodesBox.textContent).toContain('N0');
+    // 行操作回调
+    fireEvent.click(mainRow.querySelector('[data-testid="wtBranchSwitch"]')!);
+    expect(actions.switchToBranch).toHaveBeenCalledWith('main');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchRename"]')!);
+    expect(actions.askRenameBranch).toHaveBeenCalledWith('fork1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchNoteBtn"]')!);
+    expect(actions.askNoteBranch).toHaveBeenCalledWith('fork1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchArchive"]')!);
+    expect(actions.archiveBranch).toHaveBeenCalledWith('fork1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchDiscard"]')!);
+    expect(actions.askDiscard).toHaveBeenCalledWith('fork1');
+    fireEvent.click(emptyRow.querySelector('[data-testid="wtBranchDelete"]')!);
+    expect(actions.askDeleteBranch).toHaveBeenCalledWith('empty1');
+    expect(forkRow.querySelector('[data-testid="wtBranchDelete"]')).toBeNull();
+    // 新建分枝
+    fireEvent.click(document.querySelector('[data-testid="wtNewBranchBtn"]')!);
+    expect(actions.newBranch).toHaveBeenCalled();
+    // 空态（无分枝）
+    act(() => {
+      setWorldtree({
+        branchList: { rows: [], activeCount: 0, archivedCount: 0, discardedCount: 0, currentName: '' },
+      });
+    });
+    const emptyBox = document.querySelector('[data-testid="wtListEmpty"]') as HTMLElement;
+    expect(emptyBox).not.toBeNull();
+    expect(emptyBox.textContent).toContain('还没有分岔');
+    expect(emptyBox.textContent).toContain('在这里分岔');
+    fireEvent.click(emptyBox.querySelector('[data-testid="wtListWriteBtn"]')!);
     expect(actions.close).toHaveBeenCalled();
   });
 
@@ -503,5 +882,45 @@ describe('T3 · 静态接线（index.html / registry / island / shell.css）', (
     expect(SHELL_CSS).toContain('.wt-node {');
     expect(SHELL_CSS).toContain('.wt-moment {');
     expect(SHELL_CSS).toContain('.wt-canvas .react-flow__edge.wt-edge-fork');
+    // T3b 段：进度弹层 / hover 变化 / 摘要（纯令牌，不写裸 hex）
+    const seg = SHELL_CSS.slice(SHELL_CSS.indexOf('T3b · 节点卡摘要'), SHELL_CSS.indexOf('T4 世界地图'));
+    expect(seg.length).toBeGreaterThan(600);
+    expect(seg).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(seg).toContain('.wt-prog-pop');
+    expect(seg).toContain('.wt-hover');
+  });
+
+  it('registry.js：世界树岛 actions 回注 setProgress / enterMoment；岛源码进度四选一 + 页脚「进入这一刻」', () => {
+    expect(REGISTRY).toContain('setProgress: function (id, p) { return ctx.commands.worldtree.setProgress(id, p); }');
+    expect(REGISTRY).toContain('enterMoment: function (id) { return ctx.commands.worldtree.enterMoment(id); }');
+    expect(ISLAND_SRC).toContain('data-testid="wtProgOpt"');
+    expect(ISLAND_SRC).toContain('data-testid="wtEnterBtn"');
+    expect(ISLAND_SRC).toContain('从这一刻开始写');
+    expect(ISLAND_SRC).toContain('data-testid="wtMeta"');
+    expect(ISLAND_SRC).toContain('data-testid="wtDelta"');
+  });
+
+  it('S6 静态接线：registry 回注分枝管理命令；岛源码列表结构 + 纯令牌 CSS；页签在、关闭按钮改「← 编辑」', () => {
+    expect(REGISTRY).toContain('setPage: function (page) { ctx.commands.worldtree.setPage(page); }');
+    expect(REGISTRY).toContain('switchToBranch: function (id) { return ctx.commands.worldtree.switchToBranch(id); }');
+    expect(REGISTRY).toContain('askRenameBranch: function (id) { ctx.commands.worldtree.askRenameBranch(id); }');
+    expect(REGISTRY).toContain('askNoteBranch: function (id) { ctx.commands.worldtree.askNoteBranch(id); }');
+    expect(REGISTRY).toContain('archiveBranch: function (id) { return ctx.commands.worldtree.archiveBranch(id); }');
+    expect(REGISTRY).toContain('askDiscard: function (id) { ctx.commands.worldtree.askDiscard(id); }');
+    expect(REGISTRY).toContain('askDeleteBranch: function (id) { ctx.commands.worldtree.askDeleteBranch(id); }');
+    expect(REGISTRY).toContain('newBranch: function () { return ctx.commands.worldtree.newBranch(); }');
+    expect(ISLAND_SRC).toContain('data-testid="wtPageTree"');
+    expect(ISLAND_SRC).toContain('data-testid="wtPageList"');
+    expect(ISLAND_SRC).toContain('data-testid="wtBranchRow"');
+    expect(ISLAND_SRC).toContain('data-testid="wtBranchNodes"');
+    expect(ISLAND_SRC).toContain('data-testid="wtListEmpty"');
+    expect(ISLAND_SRC).toContain('← 编辑');
+    expect(ISLAND_SRC).not.toContain('>列表<');
+    // S6 CSS 段：在 T4 段前、纯令牌无裸 hex
+    const seg = SHELL_CSS.slice(SHELL_CSS.indexOf('S6 · 分枝管理列表'), SHELL_CSS.indexOf('T4 世界地图'));
+    expect(seg.length).toBeGreaterThan(600);
+    expect(seg).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(seg).toContain('.wt-brow');
+    expect(seg).toContain('.wt-pageseg');
   });
 });

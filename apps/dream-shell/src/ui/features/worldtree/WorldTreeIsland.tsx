@@ -11,11 +11,13 @@
  *  - 空世界：空态「＋ 起点」；手机：横向滚动只读（外壳 .worldtree-canvas 可横向滑动）。
  *  - spy 三坑照 spike：自写 ResizeObserver（jsdom 无）、节点显式 width/height、数据驱动 handles、nodeTypes 常量放组件外。
  */
+import { useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Handle, Position, ReactFlow, Background, Controls, type Edge, type Node, type NodeProps } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { Button, EmptyState } from '../../kit/react';
+import type { BranchListRow } from '@novel/usecase';
 import { useWorldtree, type WorldTreeSnapshot } from './worldtree-store';
 
 export interface WorldTreeActions {
@@ -27,6 +29,25 @@ export interface WorldTreeActions {
   askRollback(nodeId: string): void;
   /** T4：看这一刻的地图（打开地图层并叠该节点时刻的 mapDiffs）。 */
   openMap?(nodeId: string): void;
+  /** §13.2：节点卡进度点手改四态（planned / writing / landed / skipped）。 */
+  setProgress?(nodeId: string, p: string): void;
+  /** §12.4 / §13.3：进入这一刻（有段跳主段高亮，没段 → 关树落光标开始写）。 */
+  enterMoment?(nodeId: string): void;
+  /** S6 分枝管理：世界树 / 分枝列表页内互切。 */
+  setPage?(page: 'tree' | 'list'): void;
+  /** S6「切到这里」：切当前枝 + 回世界树视图。 */
+  switchToBranch?(branchId: string): void;
+  /** S6 行操作：重命名 / 改备注（走系统输入弹窗）。 */
+  askRenameBranch?(branchId: string): void;
+  askNoteBranch?(branchId: string): void;
+  /** S6 行操作：归档（保留，可恢复）。 */
+  archiveBranch?(branchId: string): void;
+  /** S6 行操作：废弃（需确认；当前枝/主线拒绝）。 */
+  askDiscard?(branchId: string): void;
+  /** S6 行操作：删除空枝（需确认；仅空枝）。 */
+  askDeleteBranch?(branchId: string): void;
+  /** S6 管理器「+ 新建分枝」。 */
+  newBranch?(): void;
   createRoot(): void;
   jumpToPara(paraId: string): void;
   close(): void;
@@ -52,11 +73,26 @@ interface WTNodeData {
   branchName: string;
   isFork: boolean;
   refCount: number;
+  /** §12.3 快照摘要：人数 / 物品 / 地点 + hover 的 stateDelta 前 2 条。 */
+  people: number;
+  items: number;
+  places: number;
+  deltas: string[];
+  onSetProgress?: (id: string, p: string) => void;
   [key: string]: unknown;
 }
 
+const PROGRESS_OPTIONS: Array<{ p: string; glyph: string; label: string }> = [
+  { p: 'planned', glyph: '○', label: '计划中' },
+  { p: 'writing', glyph: '◐', label: '写作中' },
+  { p: 'landed', glyph: '●', label: '已落地' },
+  { p: 'skipped', glyph: '◇', label: '已忽略' },
+];
+
 function WorldTreeNode({ data }: NodeProps) {
   const d = data as unknown as WTNodeData;
+  const [progOpen, setProgOpen] = useState(false);
+  const canSet = typeof d.onSetProgress === 'function';
   const cls = [
     'wt-node',
     'prog-' + d.progress,
@@ -76,10 +112,28 @@ function WorldTreeNode({ data }: NodeProps) {
         </span>
       ) : null}
       <div className="wt-node-line">
-        <span className="wt-glyph" aria-label={d.progressLabel}>
-          {d.glyph}
-        </span>
+        {canSet ? (
+          <button
+            type="button"
+            className="wt-glyph-btn"
+            data-testid="wtProgBtn"
+            aria-label={`进度：${d.progressLabel}（点击改）`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setProgOpen((v) => !v);
+            }}
+          >
+            {d.glyph}
+          </button>
+        ) : (
+          <span className="wt-glyph" aria-label={d.progressLabel}>
+            {d.glyph}
+          </span>
+        )}
         <span className="wt-label">{d.label}</span>
+        <span className="wt-meta" data-testid="wtMeta" title={`快照：${d.people} 人 · ${d.items} 物 · ${d.places} 地点`}>
+          {d.people}人
+        </span>
         {d.isPointer ? (
           <span className="wt-ptr" aria-label="当前指针">
             ⌖
@@ -94,6 +148,42 @@ function WorldTreeNode({ data }: NodeProps) {
       <div className="wt-beat" title={d.beat}>
         {d.beat}
       </div>
+      {progOpen && canSet ? (
+        <div
+          className="wt-prog-pop"
+          data-testid="wtProgPop"
+          role="menu"
+          aria-label="改进度"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {PROGRESS_OPTIONS.map((o) => (
+            <button
+              key={o.p}
+              type="button"
+              className={'wt-prog-opt' + (o.p === d.progress ? ' on' : '')}
+              data-testid="wtProgOpt"
+              data-progress-value={o.p}
+              role="menuitem"
+              onClick={(e) => {
+                e.stopPropagation();
+                setProgOpen(false);
+                d.onSetProgress!(d.id, o.p);
+              }}
+            >
+              {o.glyph} {o.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {d.deltas.length > 0 ? (
+        <div className="wt-hover" data-testid="wtDelta" aria-label="这一刻的世界变化">
+          {d.deltas.map((t, i) => (
+            <span key={i} className="wt-hover-line">
+              {t}
+            </span>
+          ))}
+        </div>
+      ) : null}
       <Handle type="source" position={Position.Right} isConnectable={false} />
     </div>
   );
@@ -103,7 +193,10 @@ const NODE_TYPES = { wt: WorldTreeNode };
 
 /* ================= 快照 → xyflow 元素（纯投影） ================= */
 
-export function buildFlowElements(snap: WorldTreeSnapshot): { nodes: Node[]; edges: Edge[] } {
+export function buildFlowElements(
+  snap: WorldTreeSnapshot,
+  onSetProgress?: (id: string, p: string) => void,
+): { nodes: Node[]; edges: Edge[] } {
   const layout = snap.layout;
   const view = snap.view;
   if (!layout || !view) return { nodes: [], edges: [] };
@@ -150,7 +243,12 @@ export function buildFlowElements(snap: WorldTreeSnapshot): { nodes: Node[]; edg
       branchName: row?.name ?? '',
       isFork: !!row?.isFork,
       refCount: c?.refCount ?? 0,
+      people: snap.digests?.[p.id]?.people ?? 0,
+      items: snap.digests?.[p.id]?.items ?? 0,
+      places: snap.digests?.[p.id]?.places ?? 0,
+      deltas: snap.digests?.[p.id]?.deltas ?? [],
     };
+    if (onSetProgress) d.onSetProgress = onSetProgress;
     return {
       id: p.id,
       type: 'wt',
@@ -282,6 +380,11 @@ function MomentPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: Worl
             看地图
           </Button>
         ) : null}
+        {actions.enterMoment ? (
+          <Button variant="ghost" data-testid="wtEnterBtn" onClick={() => actions.enterMoment!(moment.nodeId)}>
+            {moment.paras.some((p) => !!p.id && !p.missing) ? '进入这一刻' : '从这一刻开始写'}
+          </Button>
+        ) : null}
         <Button variant="ghost" data-testid="wtForkBtn" onClick={() => actions.forkAt(moment.nodeId)}>
           在这里分岔
         </Button>
@@ -293,11 +396,160 @@ function MomentPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: Worl
   );
 }
 
+/* ================= S6 分枝管理列表（与世界树同源，按分枝排） ================= */
+
+const STATUS_GLYPH: Record<string, string> = { active: '○', archived: '◇', discarded: '×' };
+
+function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRow; actions: WorldTreeActions; expanded: boolean; onToggle: (id: string) => void }) {
+  const statusGlyph = row.isCurrent ? '●' : STATUS_GLYPH[row.status] || '○';
+  return (
+    <div
+      className={'wt-brow' + (row.isCurrent ? ' is-current' : '') + (row.status !== 'active' ? ' is-' + row.status : '')}
+      data-testid="wtBranchRow"
+      data-branch-id={row.branchId}
+      data-status={row.status}
+      data-current={row.isCurrent ? '1' : '0'}
+    >
+      <div className="wt-brow-main">
+        <span className={'wt-brow-dot st-' + row.status} aria-label={row.isCurrent ? '当前' : row.status === 'archived' ? '归档' : row.status === 'discarded' ? '废弃' : '在用'}>
+          {statusGlyph}
+        </span>
+        <div className="wt-brow-title">
+          <div className="wt-brow-name-line">
+            <span className="wt-brow-name" data-testid="wtBranchName">
+              {row.displayName}
+            </span>
+            {row.isFork ? <i className="wt-fork-badge">分岔</i> : null}
+            {row.isMain ? <i className="wt-main-badge">主线</i> : null}
+            {row.status === 'archived' ? <i className="wt-st-badge">归档</i> : null}
+            {row.status === 'discarded' ? <i className="wt-st-badge">废弃</i> : null}
+          </div>
+          <div className="wt-brow-note" data-testid="wtBranchNote">
+            {row.note || (row.isEmpty ? '空分枝（还没有节点）' : row.forkLabel ? `从 ${row.forkLabel} 分岔` : '—')}
+          </div>
+        </div>
+        <div className="wt-brow-meta">
+          <span className="wt-brow-cnt" data-testid="wtBranchCount">
+            {row.nodeCount} 个节点
+          </span>
+          {row.nodeCount > 0 ? (
+            <button
+              type="button"
+              className="wt-brow-exp"
+              data-testid="wtBranchExpand"
+              aria-expanded={expanded}
+              onClick={() => onToggle(row.branchId)}
+            >
+              {expanded ? '收起' : row.firstLabel ? `${row.firstLabel}–${row.lastLabel}` : '展开'}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {expanded && row.nodes.length > 0 ? (
+        <div className="wt-brow-nodes" data-testid="wtBranchNodes">
+          {row.nodes.map((c) => (
+            <span key={c.id} className={'wt-brow-node' + (c.label === row.firstLabel ? ' is-head' : '')} data-node-id={c.id}>
+              <i>{c.glyph}</i>
+              {c.label}
+              <em>{c.beat}</em>
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div className="wt-brow-acts">
+        <button type="button" className="wt-brow-act" data-testid="wtBranchSwitch" onClick={() => actions.switchToBranch ? actions.switchToBranch(row.branchId) : actions.switchBranch(row.branchId)}>
+          ↪ 切到这里
+        </button>
+        <button type="button" className="wt-brow-act" data-testid="wtBranchRename" onClick={() => actions.askRenameBranch && actions.askRenameBranch(row.branchId)}>
+          ✎ 重命名
+        </button>
+        <button type="button" className="wt-brow-act" data-testid="wtBranchNoteBtn" onClick={() => actions.askNoteBranch && actions.askNoteBranch(row.branchId)}>
+          ✎ 改备注
+        </button>
+        {!row.isMain ? (
+          <button
+            type="button"
+            className="wt-brow-act"
+            data-testid="wtBranchArchive"
+            onClick={() => {
+              if (actions.archiveBranch) actions.archiveBranch(row.branchId);
+            }}
+          >
+            {row.status === 'archived' ? '↺ 恢复' : '⊘ 归档'}
+          </button>
+        ) : null}
+        {!row.isMain ? (
+          <button
+            type="button"
+            className="wt-brow-act"
+            data-testid="wtBranchDiscard"
+            onClick={() => {
+              if (actions.askDiscard) actions.askDiscard(row.branchId);
+            }}
+          >
+            {row.status === 'discarded' ? '↺ 恢复' : '× 废弃'}
+          </button>
+        ) : null}
+        {row.isEmpty && !row.isMain ? (
+          <button
+            type="button"
+            className="wt-brow-act wt-brow-danger"
+            data-testid="wtBranchDelete"
+            onClick={() => {
+              if (actions.askDeleteBranch) actions.askDeleteBranch(row.branchId);
+            }}
+          >
+            ⌫ 删除空枝
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function BranchListPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: WorldTreeActions }) {
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const list = snap.branchList;
+  if (!list || list.rows.length === 0) {
+    return (
+      <div className="wt-list-empty" data-testid="wtListEmpty">
+        <EmptyState title="还没有分岔" desc="在任意一段的末尾点「在这里分岔」，就能看看另一条时间线怎么走。" />
+        <Button data-testid="wtListNewBtn" onClick={() => actions.newBranch && actions.newBranch()}>
+          ＋ 新建分枝
+        </Button>
+        <Button variant="ghost" data-testid="wtListWriteBtn" onClick={() => actions.close()}>
+          去写第一段 →
+        </Button>
+      </div>
+    );
+  }
+  const toggle = (id: string) => setExpanded((m) => ({ ...m, [id]: !m[id] }));
+  return (
+    <div className="wt-list" data-testid="wtList">
+      <div className="wt-list-bar">
+        <span className="wt-list-stats" data-testid="wtListStats">
+          共 {list.rows.length} 条 · {list.activeCount} 在用{list.archivedCount ? ` · ${list.archivedCount} 归档` : ''}
+          {list.discardedCount ? ` · ${list.discardedCount} 废弃` : ''} · 当前：{list.currentName || '—'}
+        </span>
+        <Button variant="ghost" data-testid="wtNewBranchBtn" onClick={() => actions.newBranch && actions.newBranch()}>
+          ＋ 新建分枝
+        </Button>
+      </div>
+      <div className="wt-list-rows" data-testid="wtListRows">
+        {list.rows.map((r) => (
+          <BranchRowItem key={r.branchId} row={r} actions={actions} expanded={!!expanded[r.branchId]} onToggle={toggle} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /* ================= 岛 ================= */
 
 export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
   const snap = useWorldtree((s) => s);
-  const { nodes, edges } = buildFlowElements(snap);
+  const { nodes, edges } = buildFlowElements(snap, actions.setProgress);
+  const page = snap.page === 'list' ? 'list' : 'tree';
 
   if (snap.error) {
     return (
@@ -316,24 +568,60 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
   const empty = !snap.loading && !!view && view.rows.length === 0;
 
   return (
-    <section className="worldtree-layer" id="worldtreeLayer" aria-label="世界树">
+    <section className="worldtree-layer" id="worldtreeLayer" aria-label="世界树" data-page={page}>
       <header className="wt-head">
         <div className="wt-title">
-          <b>世界树</b>
+          <b>{page === 'list' ? '分枝' : '世界树'}</b>
           <span data-testid="wtStats">
-            {view ? `${view.totalNodes} 个节点 · ${view.landed} 已落地 · ${view.forks} 条分岔` : '—'}
+            {page === 'list'
+              ? snap.branchList
+                ? `共 ${snap.branchList.rows.length} 条分枝 · 当前：${snap.branchList.currentName || '—'}`
+                : '—'
+              : view
+                ? `${view.totalNodes} 个节点 · ${view.landed} 已落地 · ${view.forks} 条分岔`
+                : '—'}
           </span>
         </div>
         <div className="wt-head-act">
+          <div className="wt-pageseg" role="tablist" aria-label="世界树视图">
+            <button
+              type="button"
+              role="tab"
+              className={'wt-page-tab' + (page === 'tree' ? ' on' : '')}
+              data-testid="wtPageTree"
+              aria-selected={page === 'tree'}
+              onClick={() => actions.setPage && actions.setPage('tree')}
+            >
+              世界树
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={'wt-page-tab' + (page === 'list' ? ' on' : '')}
+              data-testid="wtPageList"
+              aria-selected={page === 'list'}
+              onClick={() => actions.setPage && actions.setPage('list')}
+            >
+              分枝列表
+            </button>
+          </div>
           <Button variant="ghost" data-testid="wtRefreshBtn" onClick={() => actions.refresh()}>
             刷新
           </Button>
           <Button variant="ghost" data-testid="wtCloseBtn" onClick={() => actions.close()}>
-            列表
+            ← 编辑
           </Button>
         </div>
       </header>
-      {snap.loading && !view ? (
+      {page === 'list' ? (
+        snap.loading && !snap.branchList ? (
+          <div className="wt-state" data-testid="wtLoading">
+            <p>正在读取世界树…</p>
+          </div>
+        ) : (
+          <BranchListPanel snap={snap} actions={actions} />
+        )
+      ) : snap.loading && !view ? (
         <div className="wt-state" data-testid="wtLoading">
           <p>正在读取世界树…</p>
         </div>

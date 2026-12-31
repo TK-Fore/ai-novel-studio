@@ -186,3 +186,45 @@ describe('createLocalWorldTreeRepo · T5 updateNodePlan / appendNodeRefs', () =>
     expect(n.p_refs).toEqual(['p1', 'p2', 'p3']);
   });
 });
+
+describe('createLocalWorldTreeRepo · S6 分枝管理（status / note / deleteBranch）', () => {
+  it('saveBranch：status 合法值写入并回读；非法 status / note 非字符串 → ok:false 不写入', async () => {
+    const st = seed([branch()], []);
+    const repo = createLocalWorldTreeRepo({ storage: st });
+    expect(await repo.saveBranch!(branch({ status: 'archived', note: '先放着' }))).toEqual({ ok: true });
+    const got = (await repo.listBranches('book-1'))[0]!;
+    expect(got.status).toBe('archived');
+    expect(got.note).toBe('先放着');
+    expect(await repo.saveBranch!({ ...branch(), status: 'bogus' as never })).toEqual({ ok: false });
+    expect(await repo.saveBranch!({ ...branch(), note: 123 as never })).toEqual({ ok: false });
+    expect((await repo.listBranches('book-1'))[0]!.status).toBe('archived');
+  });
+
+  it('deleteBranch：空枝删除成功、名字释放；主枝 / 有节点 / 不存在 → ok:false', async () => {
+    const branches = [
+      branch(),
+      branch({ id: 'empty', name: '分岔 1', isMain: false }),
+      branch({ id: 'full', name: '分岔 2', isMain: false }),
+    ];
+    const st = seed(branches, [node({ id: 'n0' }), node({ id: 'f0', branchId: 'full' })]);
+    const repo = createLocalWorldTreeRepo({ storage: st });
+    expect(await repo.deleteBranch!('main')).toEqual({ ok: false });
+    expect(await repo.deleteBranch!('full')).toEqual({ ok: false });
+    expect(await repo.deleteBranch!('nope')).toEqual({ ok: false });
+    expect(await repo.deleteBranch!('empty')).toEqual({ ok: true });
+    expect((await repo.listBranches('book-1')).map((b) => b.id)).toEqual(['b-main', 'full']);
+    // 删除后可复用同名再建
+    expect(await repo.saveBranch!(branch({ id: 'empty2', name: '分岔 1', isMain: false }))).toEqual({ ok: true });
+    expect((await repo.listBranches('book-1')).map((b) => b.name)).toEqual(['主线', '分岔 2', '分岔 1']);
+  });
+
+  it('脏 status（不在三态）的枝在读取时被跳过', async () => {
+    const st = memStore();
+    st.setItem(
+      WORLD_TREE_STORAGE_KEY,
+      JSON.stringify({ branches: [{ ...branch(), status: 'ghost' }, branch()], nodes: [] }),
+    );
+    const repo = createLocalWorldTreeRepo({ storage: st });
+    expect((await repo.listBranches('book-1')).map((b) => b.id)).toEqual(['b-main']);
+  });
+});

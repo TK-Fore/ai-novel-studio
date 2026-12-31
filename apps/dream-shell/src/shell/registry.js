@@ -178,6 +178,16 @@ export function createShellRegistry(deps) {
         createRoot: function () { return ctx.commands.worldtree.createRoot(); }, jumpToPara: function (id) { return ctx.commands.worldtree.jumpToPara(id); },
         close: function () { ctx.commands.worldtree.close(); }, refresh: function () { return ctx.commands.worldtree.refresh(); },
         openMap: function (id) { return ctx.commands.map.openAt(id); },
+        setProgress: function (id, p) { return ctx.commands.worldtree.setProgress(id, p); },
+        enterMoment: function (id) { return ctx.commands.worldtree.enterMoment(id); },
+        setPage: function (page) { ctx.commands.worldtree.setPage(page); },
+        switchToBranch: function (id) { return ctx.commands.worldtree.switchToBranch(id); },
+        askRenameBranch: function (id) { ctx.commands.worldtree.askRenameBranch(id); },
+        askNoteBranch: function (id) { ctx.commands.worldtree.askNoteBranch(id); },
+        archiveBranch: function (id) { return ctx.commands.worldtree.archiveBranch(id); },
+        askDiscard: function (id) { ctx.commands.worldtree.askDiscard(id); },
+        askDeleteBranch: function (id) { ctx.commands.worldtree.askDeleteBranch(id); },
+        newBranch: function () { return ctx.commands.worldtree.newBranch(); },
       } });
     } },
     { id: 'reactMap', when: 'main', mount: function () {

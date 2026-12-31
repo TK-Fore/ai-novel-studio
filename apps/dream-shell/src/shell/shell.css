@@ -1652,6 +1652,7 @@ body.worldtree-open .worldtree-layer { opacity: 1; pointer-events: auto; transfo
 .wt-canvas .react-flow__edge.wt-edge-fork .react-flow__edge-path { stroke: var(--brand); stroke-width: 1.5; stroke-dasharray: 5 4; }
 .wt-canvas .react-flow__node { cursor: pointer; }
 .wt-node {
+  position: relative;
   width: 100%; height: 100%; box-sizing: border-box; padding: 6px 10px 6px 12px;
   display: flex; flex-direction: column; justify-content: center; gap: 2px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
@@ -1707,7 +1708,7 @@ body.worldtree-open .worldtree-layer { opacity: 1; pointer-events: auto; transfo
 .wt-para-btn[disabled] { opacity: .55; cursor: default; }
 .wt-para-idx { flex: 0 0 auto; font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--brand); }
 .wt-para-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wt-moment-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
+.wt-moment-foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; padding: 8px 12px; border-top: 1px solid var(--line-soft); }
 .wt-legend { flex: 0 0 auto; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 6px max(20px, env(safe-area-inset-left, 0px)); border-top: 1px solid var(--line-soft); background: var(--panel); font-size: 10.5px; color: var(--ink-faint); }
 .wt-legend-tip { margin-left: auto; }
 
@@ -1719,6 +1720,69 @@ body.worldtree-open .worldtree-layer { opacity: 1; pointer-events: auto; transfo
   .wt-branch-row { width: auto; flex: 0 0 auto; }
   .wt-moment { flex: 0 0 auto; width: auto; max-width: none; max-height: 52vh; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px rgba(0, 0, 0, .22); }
   .wt-legend-tip { display: none; }
+}
+
+/* T3b · 节点卡摘要（§12.3）+ 进度手改弹层（§13.2）+ hover 变化浮层（S2）；纯令牌，无裸 hex。 */
+.wt-glyph-btn { border: 0; padding: 0 1px; background: transparent; color: var(--brand); font-size: 11px; line-height: 1; cursor: pointer; border-radius: 4px; }
+.wt-glyph-btn:hover { background: var(--hover); }
+.wt-node.prog-planned .wt-glyph-btn, .wt-node.prog-skipped .wt-glyph-btn { color: var(--ink-faint); }
+.wt-meta { font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); margin-left: auto; }
+.wt-node .wt-ptr, .wt-node .wt-kids { margin-left: 0; }
+.wt-prog-pop {
+  position: absolute; left: 4px; top: calc(100% + 2px); z-index: 6;
+  display: flex; flex-direction: column; gap: 2px; padding: 4px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-card);
+}
+.wt-prog-opt { border: 0; border-radius: 5px; padding: 3px 8px; background: transparent; color: var(--ink-soft); font-size: 11px; text-align: left; cursor: pointer; white-space: nowrap; }
+.wt-prog-opt:hover { background: var(--hover); color: var(--ink); }
+.wt-prog-opt.on { background: var(--brand-soft, var(--hover)); color: var(--brand); font-weight: 600; }
+.wt-hover {
+  display: none; position: absolute; left: 0; top: calc(100% + 2px); z-index: 5;
+  flex-direction: column; gap: 2px; min-width: 150px; max-width: 220px; padding: 5px 7px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--shadow-card);
+  font-size: 10.5px; color: var(--ink-soft); pointer-events: none;
+}
+.wt-node:hover .wt-hover { display: flex; }
+.wt-hover-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* S6 · 分枝管理列表（§4.2 / §4.3；与世界树同源页内互切）；纯令牌，无裸 hex。 */
+.wt-pageseg { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.wt-page-tab { border: 0; border-radius: 6px; padding: 3px 9px; background: transparent; color: var(--ink-soft); font-size: 11.5px; cursor: pointer; }
+.wt-page-tab:hover { background: var(--hover); color: var(--ink); }
+.wt-page-tab.on { background: var(--brand-soft); color: var(--brand); font-weight: 600; }
+.wt-list { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 12px max(20px, env(safe-area-inset-left, 0px)); gap: 10px; background: var(--bg); }
+.wt-list-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wt-list-stats { font-size: 11px; color: var(--ink-faint); margin-right: auto; }
+.wt-list-rows { display: flex; flex-direction: column; gap: 8px; }
+.wt-brow { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow-sm); }
+.wt-brow.is-current { border-color: var(--brand); }
+.wt-brow.is-archived, .wt-brow.is-discarded { opacity: .72; background: var(--bg); }
+.wt-brow-main { display: flex; align-items: flex-start; gap: 8px; }
+.wt-brow-dot { flex: 0 0 auto; font-size: 12px; line-height: 1.4; color: var(--ink-faint); }
+.wt-brow.is-current .wt-brow-dot { color: var(--brand); }
+.wt-brow-dot.st-archived { color: var(--ink-soft); }
+.wt-brow-dot.st-discarded { color: var(--ink-faint); }
+.wt-brow-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.wt-brow-name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.wt-brow-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.wt-brow-note { font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-main-badge, .wt-st-badge { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
+.wt-brow-meta { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.wt-brow-cnt { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); }
+.wt-brow-exp { border: 0; padding: 0; background: transparent; color: var(--brand); font-size: 10.5px; cursor: pointer; }
+.wt-brow-exp:hover { text-decoration: underline; }
+.wt-brow-nodes { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-soft); }
+.wt-brow-node { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--ink-soft); max-width: 100%; }
+.wt-brow-node i { font-style: normal; color: var(--brand); }
+.wt-brow-node em { font-style: normal; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
+.wt-brow-acts { display: flex; flex-wrap: wrap; gap: 2px; }
+.wt-brow-act { border: 0; border-radius: 6px; padding: 3px 7px; background: transparent; color: var(--ink-soft); font-size: 11px; cursor: pointer; }
+.wt-brow-act:hover { background: var(--hover); color: var(--ink); }
+.wt-brow-danger:hover { color: var(--danger, var(--ink)); }
+.wt-list-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 20px; color: var(--ink-soft); font-size: 12px; }
+@media (max-width: 720px) {
+  .wt-brow-meta { display: none; }
+  .wt-list { padding: 10px 12px; }
 }
 
 /* ============ T4 世界地图（§12.5；互斥层，z-index 在 worldtree 之上，不新增 layerStack 层） ============ */
