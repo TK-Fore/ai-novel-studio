@@ -198,9 +198,14 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     var view = cur.view;
     if (!view) return null;
     var row = view.rows.find(function (r) { return r.branchId === branchId; });
-    var firstId = row && row.nodes[0] ? row.nodes[0].id : '';
+    if (!row) return null;
+    var firstId = row.nodes[0] ? row.nodes[0].id : '';
     // 空枝也能切过去（管理器里「切到这里」）：选中清空、不替它挑节点
-    return load({ activeBranchId: branchId, selectedId: firstId, momentOf: firstId, detailOpen: firstId ? cur.detailOpen : false });
+    var next = await load({ activeBranchId: branchId, selectedId: firstId, momentOf: firstId, detailOpen: firstId ? cur.detailOpen : false });
+    if (cur.activeBranchId !== branchId) {
+      toast(firstId ? `已切到「${row.name || '未命名分枝'}」，正文跟着换了` : `已切到「${row.name || '未命名分枝'}」（空枝，还没有节点）`);
+    }
+    return next;
   }
 
   /** 找下一条「分岔 N」的空号（从 1 起，不与已有分枝名重复）。 */

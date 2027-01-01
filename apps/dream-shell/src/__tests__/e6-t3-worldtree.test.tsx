@@ -342,6 +342,29 @@ describe('T3 · commands/worldtree', () => {
     expect(getWorldtree().selectedId).toBe('f0');
     // 分岔枝的节点编号按枝内深度：f0 = N0
     expect(getWorldtree().moment!.label).toBe('N0');
+    // 切枝 toast：有节点 → 「正文跟着换了」
+    expect(toast).toHaveBeenCalledWith('已切到「分岔 1」，正文跟着换了');
+    // 再切同一枝不重复提示；切到空枝 → 空枝文案
+    vi.mocked(toast).mockClear();
+    await act(async () => {
+      await wt.switchBranch('fork1');
+    });
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('switchBranch：切到空枝 → 选中清空 + 空枝 toast', async () => {
+    const branches = [branch(), branch({ id: 'blank', name: '空枝甲', isMain: false })];
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches, nodes: SEED_NODES }) });
+    const wt = createWorldtreeCommands(makeCtx() as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    await act(async () => {
+      await wt.switchBranch('blank');
+    });
+    expect(getWorldtree().activeBranchId).toBe('blank');
+    expect(getWorldtree().selectedId).toBe('');
+    expect(toast).toHaveBeenCalledWith('已切到「空枝甲」（空枝，还没有节点）');
   });
 
   it('jumpToPara：按段落 id 在高亮 1.2s 后摘；找不到返 false', async () => {
@@ -764,10 +787,10 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     expect(actions.close).toHaveBeenCalled();
   });
 
-  it('S6 分枝列表页：页签互切、行状态点/名字/备注/节点数、展开节点链、行操作回调、空态', async () => {
+  it('S6 分枝列表页：页签互切、行状态点/名字/备注/节点数、⋯ 行菜单、展开节点链、空态', async () => {
     const branches = [
       branch(),
-      branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1', note: '试过一次' }),
+      branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1', note: '试过一次', updatedAt: '2026-12-31T08:00:00.000Z' }),
       branch({ id: 'empty1', name: '', isMain: false }),
     ];
     const nodes = [...SEED_NODES, node({ id: 'f0', branchId: 'fork1', beat: '另一条路' })];
@@ -799,13 +822,17 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     expect(forkRow.querySelector('.wt-brow-dot')!.textContent).toBe('○');
     expect(forkRow.querySelector('[data-testid="wtBranchNote"]')!.textContent).toBe('试过一次');
     expect(forkRow.querySelector('.wt-fork-badge')).not.toBeNull();
+    // P1：最后改动时间 + 新世界徽标槽位（无 settingDiff 不挂）
+    expect(forkRow.querySelector('[data-testid="wtBranchTime"]')).not.toBeNull();
+    expect(forkRow.querySelector('[data-testid="wtNewWorldBadge"]')).toBeNull();
     const emptyRow = rows.find((r) => r.dataset.branchId === 'empty1')!;
     expect(emptyRow.querySelector('[data-testid="wtBranchName"]')!.textContent).toBe('未命名分枝');
-    expect(emptyRow.querySelector('[data-testid="wtBranchDelete"]')).not.toBeNull();
-    expect(forkRow.querySelector('[data-testid="wtBranchDelete"]')).not.toBeNull();
-    expect(mainRow.querySelector('[data-testid="wtBranchDelete"]')).toBeNull();
-    // 统计条
-    expect(document.querySelector('[data-testid="wtListStats"]')!.textContent).toContain('当前：主线');
+    // P2：统计条不再重复「当前：X」（由行 ● 表达）
+    expect(document.querySelector('[data-testid="wtListStats"]')!.textContent).toContain('共 3 条');
+    expect(document.querySelector('[data-testid="wtListStats"]')!.textContent).not.toContain('当前：');
+    // P0：行操作收进 ⋯ 菜单（默认不展开，菜单项不占行）
+    expect(document.querySelector('[data-testid="wtBranchMenu"]')).toBeNull();
+    expect(document.querySelector('[data-testid="wtBranchSwitch"]')).toBeNull();
     // 展开节点链
     expect(document.querySelector('[data-testid="wtBranchNodes"]')).toBeNull();
     fireEvent.click(mainRow.querySelector('[data-testid="wtBranchExpand"]')!);
@@ -813,21 +840,47 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     expect(nodesBox).not.toBeNull();
     expect(nodesBox.querySelectorAll('.wt-brow-node').length).toBe(3);
     expect(nodesBox.textContent).toContain('N0');
-    // 行操作回调
-    fireEvent.click(mainRow.querySelector('[data-testid="wtBranchSwitch"]')!);
+    // 打开 ⋯ 菜单 → 行操作回调 + 菜单收合
+    fireEvent.click(mainRow.querySelector('[data-testid="wtBranchMore"]')!);
+    const menu = mainRow.querySelector('[data-testid="wtBranchMenu"]') as HTMLElement;
+    expect(menu).not.toBeNull();
+    expect(mainRow.querySelector('[data-testid="wtBranchMore"]')!.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(menu.querySelector('[data-testid="wtBranchSwitch"]')!);
     expect(actions.switchToBranch).toHaveBeenCalledWith('main');
-    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchRename"]')!);
+    expect(mainRow.querySelector('[data-testid="wtBranchMenu"]')).toBeNull();
+    // 主线菜单没有归档/废弃/删除
+    fireEvent.click(mainRow.querySelector('[data-testid="wtBranchMore"]')!);
+    expect(mainRow.querySelector('[data-testid="wtBranchArchive"]')).toBeNull();
+    expect(mainRow.querySelector('[data-testid="wtBranchDiscard"]')).toBeNull();
+    expect(mainRow.querySelector('[data-testid="wtBranchDelete"]')).toBeNull();
+    // 分岔枝菜单：重命名 / 改备注 / 归档 / 废弃 / 删除
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchMore"]')!);
+    const fm = forkRow.querySelector('[data-testid="wtBranchMenu"]') as HTMLElement;
+    fireEvent.click(fm.querySelector('[data-testid="wtBranchRename"]')!);
     expect(actions.askRenameBranch).toHaveBeenCalledWith('fork1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchMore"]')!);
     fireEvent.click(forkRow.querySelector('[data-testid="wtBranchNoteBtn"]')!);
     expect(actions.askNoteBranch).toHaveBeenCalledWith('fork1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchMore"]')!);
     fireEvent.click(forkRow.querySelector('[data-testid="wtBranchArchive"]')!);
     expect(actions.archiveBranch).toHaveBeenCalledWith('fork1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchMore"]')!);
     fireEvent.click(forkRow.querySelector('[data-testid="wtBranchDiscard"]')!);
     expect(actions.askDiscard).toHaveBeenCalledWith('fork1');
-    fireEvent.click(emptyRow.querySelector('[data-testid="wtBranchDelete"]')!);
-    expect(actions.askDeleteBranch).toHaveBeenCalledWith('empty1');
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchMore"]')!);
     fireEvent.click(forkRow.querySelector('[data-testid="wtBranchDelete"]')!);
     expect(actions.askDeleteBranch).toHaveBeenCalledWith('fork1');
+    // 空枝也有删除
+    fireEvent.click(emptyRow.querySelector('[data-testid="wtBranchMore"]')!);
+    fireEvent.click(emptyRow.querySelector('[data-testid="wtBranchDelete"]')!);
+    expect(actions.askDeleteBranch).toHaveBeenCalledWith('empty1');
+    // Escape 关菜单
+    fireEvent.click(forkRow.querySelector('[data-testid="wtBranchMore"]')!);
+    fireEvent.keyDown(forkRow.querySelector('[data-testid="wtBranchMenu"]')!, { key: 'Escape' });
+    expect(forkRow.querySelector('[data-testid="wtBranchMenu"]')).toBeNull();
+    // 危险项颜色走 --hard 令牌（不是不存在的 --danger）
+    expect(SHELL_CSS).toContain('.wt-brow-menu-item.is-danger { color: var(--hard); }');
+    expect(SHELL_CSS).not.toContain('var(--danger');
     // 新建分枝
     fireEvent.click(document.querySelector('[data-testid="wtNewBranchBtn"]')!);
     expect(actions.newBranch).toHaveBeenCalled();
@@ -843,6 +896,80 @@ describe('T3 · WorldTreeIsland + buildFlowElements', () => {
     expect(emptyBox.textContent).toContain('在这里分岔');
     fireEvent.click(emptyBox.querySelector('[data-testid="wtListWriteBtn"]')!);
     expect(actions.close).toHaveBeenCalled();
+  });
+
+  it('时间视图：归档/废弃枝降淡（is-dimmed + data-status + 徽标），仍可点；新世界徽标按 settingDiff 挂出', async () => {
+    const branches = [
+      branch(),
+      branch({ id: 'arch', name: '归档枝', isMain: false, status: 'archived' }),
+      branch({ id: 'disc', name: '废弃枝', isMain: false, status: 'discarded' }),
+      branch({ id: 'nw', name: '新世界枝', isMain: false }),
+    ];
+    const nodes = [
+      ...SEED_NODES,
+      node({ id: 'a0', branchId: 'arch', beat: '归档枝头' }),
+      node({ id: 'd0', branchId: 'disc', beat: '废弃枝头' }),
+      node({
+        id: 'w0',
+        branchId: 'nw',
+        beat: '新世界枝头',
+        snapshot: { baseSnapshotId: null, delta: { entityDiffs: [], settingDiff: { magic: '有魔法' } } as never },
+      }),
+    ];
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches, nodes }) });
+    const wt = createWorldtreeCommands(makeCtx() as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    const actions = wtActions();
+    mountWT(actions);
+    const archBtn = document.querySelector('[data-branch-row="arch"]') as HTMLElement;
+    expect(archBtn.className).toContain('is-dimmed');
+    expect(archBtn.dataset.status).toBe('archived');
+    expect(archBtn.getAttribute('title')).toBe('归档枝（归档）');
+    expect(archBtn.querySelector('.wt-st-badge')!.textContent).toBe('归档');
+    const discBtn = document.querySelector('[data-branch-row="disc"]') as HTMLElement;
+    expect(discBtn.className).toContain('is-dimmed');
+    expect(discBtn.dataset.status).toBe('discarded');
+    expect(discBtn.getAttribute('title')).toBe('废弃枝（废弃）');
+    expect(discBtn.querySelector('.wt-st-badge')!.textContent).toBe('废弃');
+    // 降淡只是视觉，仍可点 → switchBranch
+    fireEvent.click(archBtn);
+    expect(actions.switchBranch).toHaveBeenCalledWith('arch');
+    // 普通在用枝不降淡、不带状态徽标
+    const nwBtn = document.querySelector('[data-branch-row="nw"]') as HTMLElement;
+    expect(nwBtn.className).not.toContain('is-dimmed');
+    expect(nwBtn.dataset.status).toBe('active');
+    expect(nwBtn.querySelector('.wt-st-badge')).toBeNull();
+    // 新世界徽标（列表页）：只有带 settingDiff 的枝有
+    act(() => {
+      wt.setPage('list');
+    });
+    const nwRow = document.querySelector('[data-testid="wtBranchRow"][data-branch-id="nw"]') as HTMLElement;
+    expect(nwRow.querySelector('[data-testid="wtNewWorldBadge"]')).not.toBeNull();
+    expect(nwRow.querySelector('[data-testid="wtNewWorldBadge"]')!.textContent).toBe('新世界');
+    const archRow = document.querySelector('[data-testid="wtBranchRow"][data-branch-id="arch"]') as HTMLElement;
+    expect(archRow.querySelector('[data-testid="wtNewWorldBadge"]')).toBeNull();
+    expect(archRow.dataset.status).toBe('archived');
+  });
+
+  it('空树判定：已有空分枝但 0 节点 → 仍显示空世界「＋ 起点」，desc 提示已有分枝', async () => {
+    const branches = [branch(), branch({ id: 'blank', name: '空枝甲', isMain: false })];
+    const repo = createLocalWorldTreeRepo({ storage: memStore({ branches, nodes: [] }) });
+    const wt = createWorldtreeCommands(makeCtx() as any, { repo, currentBookId: () => 'book1' });
+    await act(async () => {
+      await wt.open();
+    });
+    const view = getWorldtree().view!;
+    expect(view.totalNodes).toBe(0);
+    expect(view.rows.length).toBe(2);
+    const actions = wtActions();
+    mountWT(actions);
+    const empty = document.querySelector('[data-testid="wtEmpty"]') as HTMLElement;
+    expect(empty).not.toBeNull();
+    expect(empty.textContent).toContain('已有分枝但还没有节点');
+    fireEvent.click(empty.querySelector('[data-testid="wtCreateRootBtn"]')!);
+    expect(actions.createRoot).toHaveBeenCalled();
   });
 
   it('空态：＋ 起点 按钮 → actions.createRoot；错误态 → 重试', async () => {
@@ -940,5 +1067,10 @@ describe('T3 · 静态接线（index.html / registry / island / shell.css）', (
     expect(seg).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(seg).toContain('.wt-brow');
     expect(seg).toContain('.wt-pageseg');
+    expect(seg).toContain('.wt-brow-menu');
+    expect(seg).toContain('.wt-newworld-badge');
+    expect(seg).toContain('var(--hard)');
+    expect(ISLAND_SRC).toContain('data-testid="wtBranchMore"');
+    expect(ISLAND_SRC).toContain('data-testid="wtBranchMenu"');
   });
 });

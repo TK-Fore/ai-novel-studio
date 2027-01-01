@@ -6,7 +6,7 @@
  *  - 状态：`active` 在用 / `archived` 归档 / `discarded` 废弃（缺省 active）；
  *  - 行序：active（主线优先，其余按枝表稳定序）→ archived → discarded；
  *  - `isFork` = 自动名「分岔 N」（与 TreeRow 同口径，显示小标用，不是「新世界」徽标）；
- *  - 空枝（无节点）标 `empty`，可删除；有节点的一律只能归档 / 废弃（§4.2）。
+ *  - 空枝（无节点）标 `empty`；删除口径已放开：非主线枝皆可删（连带该枝节点，主线不可删）。
  *
  * 容错：`branches` / `nodes` 为空合法；同 id 重复分枝只取首个；脏节点跳过计数。
  */
@@ -51,6 +51,10 @@ export interface BranchListRow {
   isCurrent: boolean;
   createdAt: string;
   updatedAt: string;
+  /** 相对时间文案（刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前；无法解析空串） */
+  updatedLabel: string;
+  /** 是否带设定差异（S6 `[新世界]` 徽标槽位；按节点 settingDiff 是否非空判） */
+  newWorld: boolean;
   nodes: BranchListCell[];
 }
 
@@ -71,6 +75,27 @@ const FORK_NAME_RE = /^分岔\s*\d+$/;
 
 const STATUS_RANK: Record<BranchStatus, number> = { active: 0, archived: 1, discarded: 2 };
 
+/** 相对时间文案（S6 列表「最后改动」列）；解析失败返回空串。 */
+function timeLabel(iso: string, now: number): string {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (Number.isNaN(t) || Number.isNaN(now)) return '';
+  const min = Math.floor(Math.max(0, now - t) / 60000);
+  if (min < 1) return '刚刚';
+  if (min < 60) return `${min} 分钟前`;
+  const h = Math.floor(min / 60);
+  if (h < 24) return `${h} 小时前`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return '昨天';
+  if (d < 30) return `${d} 天前`;
+  return iso.slice(0, 10);
+}
+
+function hasSettingDiff(n: TreeNode): boolean {
+  const sd = n.snapshot && n.snapshot.delta && (n.snapshot.delta as { settingDiff?: unknown }).settingDiff;
+  return !!sd && typeof sd === 'object' && Object.keys(sd as object).length > 0;
+}
+
 /**
  * 投影分枝管理列表。`activeBranchId` 给了且存在 → 该行 `isCurrent`；缺省回落到主线/首条。
  */
@@ -78,6 +103,7 @@ export function buildBranchListView(
   branches: readonly TreeBranch[],
   nodes: readonly TreeNode[],
   activeBranchId = '',
+  now: number = Date.now(),
 ): BranchListView {
   const branchList: TreeBranch[] = [];
   const seen = new Set<string>();
@@ -123,6 +149,7 @@ export function buildBranchListView(
       };
     });
     const forkedAt = b.forkedAtNodeId ?? '';
+    const updatedAt = b.updatedAt || b.createdAt || '';
     return {
       branchId: b.id,
       name: b.name ?? '',
@@ -140,7 +167,9 @@ export function buildBranchListView(
       lastLabel: cells.length ? cells[cells.length - 1]!.label : '',
       isCurrent: b.id === currentBranchId,
       createdAt: b.createdAt ?? '',
-      updatedAt: b.updatedAt || b.createdAt || '',
+      updatedAt,
+      updatedLabel: timeLabel(updatedAt, now),
+      newWorld: (nodesBy.get(b.id) ?? []).some(hasSettingDiff),
       nodes: cells,
     };
   });

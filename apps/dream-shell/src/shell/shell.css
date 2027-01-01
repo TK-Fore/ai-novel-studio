@@ -1765,23 +1765,41 @@ body.worldtree-open .worldtree-layer { opacity: 1; pointer-events: auto; transfo
 .wt-brow-title { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .wt-brow-name-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .wt-brow-name { font-size: 13px; font-weight: 600; color: var(--ink); }
-.wt-brow-note { font-size: 11px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-brow-note { font-size: 11.5px; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wt-main-badge, .wt-st-badge { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink-soft); }
 .wt-brow-meta { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
-.wt-brow-cnt { font: 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); }
+.wt-brow-cnt { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink-faint); }
+.wt-brow-time { font-size: 10.5px; color: var(--ink-faint); white-space: nowrap; }
 .wt-brow-exp { border: 0; padding: 0; background: transparent; color: var(--brand); font-size: 10.5px; cursor: pointer; }
 .wt-brow-exp:hover { text-decoration: underline; }
+.wt-brow-more { flex: 0 0 auto; align-self: flex-start; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-faint); font-size: 14px; line-height: 1; cursor: pointer; }
+.wt-brow-more:hover, .wt-brow-more[aria-expanded='true'] { background: var(--hover); color: var(--ink); }
+.wt-brow-menu {
+  display: flex; flex-direction: column; align-self: flex-end; gap: 1px; min-width: 132px; padding: 4px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--panel); box-shadow: var(--shadow-card);
+}
+.wt-brow-menu-item { border: 0; border-radius: 6px; padding: 6px 9px; background: transparent; color: var(--ink-soft); font-size: 12px; text-align: left; cursor: pointer; white-space: nowrap; }
+.wt-brow-menu-item:hover { background: var(--hover); color: var(--ink); }
+.wt-brow-menu-item.is-danger { color: var(--hard); }
+.wt-brow-menu-item.is-danger:hover { background: var(--hard-100); color: var(--hard); }
+.wt-brow-menu-sep { height: 1px; margin: 3px 4px; background: var(--line-soft); }
+.wt-newworld-badge { font: 600 9.5px ui-monospace, SFMono-Regular, Menlo, monospace; font-style: normal; padding: 1px 5px; border-radius: 999px; border: 1px solid var(--brand); color: var(--brand); background: var(--brand-soft); }
 .wt-brow-nodes { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 6px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line-soft); }
-.wt-brow-node { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--ink-soft); max-width: 100%; }
+.wt-brow-node { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; color: var(--ink-soft); max-width: 100%; }
 .wt-brow-node i { font-style: normal; color: var(--brand); }
 .wt-brow-node em { font-style: normal; color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 120px; }
-.wt-brow-acts { display: flex; flex-wrap: wrap; gap: 2px; }
-.wt-brow-act { border: 0; border-radius: 6px; padding: 3px 7px; background: transparent; color: var(--ink-soft); font-size: 11px; cursor: pointer; }
-.wt-brow-act:hover { background: var(--hover); color: var(--ink); }
-.wt-brow-danger:hover { color: var(--danger, var(--ink)); }
 .wt-list-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 40px 20px; color: var(--ink-soft); font-size: 12px; }
+/* 归档/废弃在时间视图降淡（不隐藏、仍可读） */
+.wt-branch-row.is-dimmed { opacity: .55; }
+.wt-branch-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-node.is-dimmed { opacity: .55; }
+.wt-node .wt-glyph-btn:hover, .wt-node .wt-glyph-btn:focus-visible { background: var(--hover); }
+.wt-node .wt-glyph-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 @media (max-width: 720px) {
-  .wt-brow-meta { display: none; }
+  .wt-brow-meta { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+  .wt-brow-time { display: none; }
+  .wt-brow-more { width: 36px; height: 36px; }
+  .wt-brow-menu-item { padding: 10px 12px; font-size: 13px; }
   .wt-list { padding: 10px 12px; }
 }
 

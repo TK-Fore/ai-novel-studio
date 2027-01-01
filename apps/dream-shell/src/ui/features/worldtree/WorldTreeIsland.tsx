@@ -72,6 +72,7 @@ interface WTNodeData {
   rowHead: boolean;
   branchName: string;
   isFork: boolean;
+  dimmed: boolean;
   refCount: number;
   /** §12.3 快照摘要：人数 / 物品 / 地点 + hover 的 stateDelta 前 2 条。 */
   people: number;
@@ -99,6 +100,7 @@ function WorldTreeNode({ data }: NodeProps) {
     d.isSelected ? 'is-selected' : '',
     d.isCurrent ? 'is-current' : '',
     d.tier === 'minor' ? 'is-minor' : 'is-major',
+    d.dimmed ? 'is-dimmed' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -118,6 +120,8 @@ function WorldTreeNode({ data }: NodeProps) {
             className="wt-glyph-btn"
             data-testid="wtProgBtn"
             aria-label={`进度：${d.progressLabel}（点击改）`}
+            aria-haspopup="menu"
+            title="点一下改进度（计划中 / 写作中 / 已落地 / 已忽略）"
             onClick={(e) => {
               e.stopPropagation();
               setProgOpen((v) => !v);
@@ -242,6 +246,7 @@ export function buildFlowElements(
       rowHead: headByBranch.get(p.branchId) === p.id,
       branchName: row?.name ?? '',
       isFork: !!row?.isFork,
+      dimmed: !!row?.dimmed,
       refCount: c?.refCount ?? 0,
       people: snap.digests?.[p.id]?.people ?? 0,
       items: snap.digests?.[p.id]?.items ?? 0,
@@ -401,7 +406,14 @@ function MomentPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: Worl
 const STATUS_GLYPH: Record<string, string> = { active: '○', archived: '◇', discarded: '×' };
 
 function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRow; actions: WorldTreeActions; expanded: boolean; onToggle: (id: string) => void }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const statusGlyph = row.isCurrent ? '●' : STATUS_GLYPH[row.status] || '○';
+  const statusWord = row.isCurrent ? '当前' : row.status === 'archived' ? '归档' : row.status === 'discarded' ? '废弃' : '在用';
+  const closeMenu = () => setMenuOpen(false);
+  const run = (fn?: () => void) => {
+    setMenuOpen(false);
+    if (fn) fn();
+  };
   return (
     <div
       className={'wt-brow' + (row.isCurrent ? ' is-current' : '') + (row.status !== 'active' ? ' is-' + row.status : '')}
@@ -411,7 +423,7 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
       data-current={row.isCurrent ? '1' : '0'}
     >
       <div className="wt-brow-main">
-        <span className={'wt-brow-dot st-' + row.status} aria-label={row.isCurrent ? '当前' : row.status === 'archived' ? '归档' : row.status === 'discarded' ? '废弃' : '在用'}>
+        <span className={'wt-brow-dot st-' + row.status} aria-label={statusWord} title={statusWord}>
           {statusGlyph}
         </span>
         <div className="wt-brow-title">
@@ -419,6 +431,11 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
             <span className="wt-brow-name" data-testid="wtBranchName">
               {row.displayName}
             </span>
+            {row.newWorld ? (
+              <i className="wt-newworld-badge" data-testid="wtNewWorldBadge" title="这条分枝带设定差异">
+                新世界
+              </i>
+            ) : null}
             {row.isFork ? <i className="wt-fork-badge">分岔</i> : null}
             {row.isMain ? <i className="wt-main-badge">主线</i> : null}
             {row.status === 'archived' ? <i className="wt-st-badge">归档</i> : null}
@@ -432,6 +449,11 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
           <span className="wt-brow-cnt" data-testid="wtBranchCount">
             {row.nodeCount} 个节点
           </span>
+          {row.updatedLabel ? (
+            <span className="wt-brow-time" data-testid="wtBranchTime">
+              {row.updatedLabel}
+            </span>
+          ) : null}
           {row.nodeCount > 0 ? (
             <button
               type="button"
@@ -444,7 +466,91 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
             </button>
           ) : null}
         </div>
+        <button
+          type="button"
+          className="wt-brow-more"
+          data-testid="wtBranchMore"
+          aria-label={`分枝「${row.displayName}」的操作`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((v) => !v)}
+        >
+          ⋯
+        </button>
       </div>
+      {menuOpen ? (
+        <div
+          className="wt-brow-menu"
+          data-testid="wtBranchMenu"
+          role="menu"
+          aria-label={`分枝「${row.displayName}」的操作`}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') closeMenu();
+          }}
+        >
+          <button
+            type="button"
+            className="wt-brow-menu-item"
+            role="menuitem"
+            data-testid="wtBranchSwitch"
+            onClick={() => run(() => (actions.switchToBranch ? actions.switchToBranch(row.branchId) : actions.switchBranch(row.branchId)))}
+          >
+            ↪ 切到这里
+          </button>
+          <button
+            type="button"
+            className="wt-brow-menu-item"
+            role="menuitem"
+            data-testid="wtBranchRename"
+            onClick={() => run(() => actions.askRenameBranch && actions.askRenameBranch(row.branchId))}
+          >
+            ✎ 重命名
+          </button>
+          <button
+            type="button"
+            className="wt-brow-menu-item"
+            role="menuitem"
+            data-testid="wtBranchNoteBtn"
+            onClick={() => run(() => actions.askNoteBranch && actions.askNoteBranch(row.branchId))}
+          >
+            ✎ 改备注
+          </button>
+          {!row.isMain ? (
+            <button
+              type="button"
+              className="wt-brow-menu-item"
+              role="menuitem"
+              data-testid="wtBranchArchive"
+              onClick={() => run(() => actions.archiveBranch && actions.archiveBranch(row.branchId))}
+            >
+              {row.status === 'archived' ? '↺ 恢复' : '⊘ 归档'}
+            </button>
+          ) : null}
+          {!row.isMain ? (
+            <button
+              type="button"
+              className="wt-brow-menu-item"
+              role="menuitem"
+              data-testid="wtBranchDiscard"
+              onClick={() => run(() => actions.askDiscard && actions.askDiscard(row.branchId))}
+            >
+              {row.status === 'discarded' ? '↺ 恢复' : '× 废弃'}
+            </button>
+          ) : null}
+          {!row.isMain ? <div className="wt-brow-menu-sep" role="separator" /> : null}
+          {!row.isMain ? (
+            <button
+              type="button"
+              className="wt-brow-menu-item is-danger"
+              role="menuitem"
+              data-testid="wtBranchDelete"
+              onClick={() => run(() => actions.askDeleteBranch && actions.askDeleteBranch(row.branchId))}
+            >
+              ⌫ 删除
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {expanded && row.nodes.length > 0 ? (
         <div className="wt-brow-nodes" data-testid="wtBranchNodes">
           {row.nodes.map((c) => (
@@ -456,53 +562,6 @@ function BranchRowItem({ row, actions, expanded, onToggle }: { row: BranchListRo
           ))}
         </div>
       ) : null}
-      <div className="wt-brow-acts">
-        <button type="button" className="wt-brow-act" data-testid="wtBranchSwitch" onClick={() => actions.switchToBranch ? actions.switchToBranch(row.branchId) : actions.switchBranch(row.branchId)}>
-          ↪ 切到这里
-        </button>
-        <button type="button" className="wt-brow-act" data-testid="wtBranchRename" onClick={() => actions.askRenameBranch && actions.askRenameBranch(row.branchId)}>
-          ✎ 重命名
-        </button>
-        <button type="button" className="wt-brow-act" data-testid="wtBranchNoteBtn" onClick={() => actions.askNoteBranch && actions.askNoteBranch(row.branchId)}>
-          ✎ 改备注
-        </button>
-        {!row.isMain ? (
-          <button
-            type="button"
-            className="wt-brow-act"
-            data-testid="wtBranchArchive"
-            onClick={() => {
-              if (actions.archiveBranch) actions.archiveBranch(row.branchId);
-            }}
-          >
-            {row.status === 'archived' ? '↺ 恢复' : '⊘ 归档'}
-          </button>
-        ) : null}
-        {!row.isMain ? (
-          <button
-            type="button"
-            className="wt-brow-act"
-            data-testid="wtBranchDiscard"
-            onClick={() => {
-              if (actions.askDiscard) actions.askDiscard(row.branchId);
-            }}
-          >
-            {row.status === 'discarded' ? '↺ 恢复' : '× 废弃'}
-          </button>
-        ) : null}
-        {!row.isMain ? (
-          <button
-            type="button"
-            className="wt-brow-act wt-brow-danger"
-            data-testid="wtBranchDelete"
-            onClick={() => {
-              if (actions.askDeleteBranch) actions.askDeleteBranch(row.branchId);
-            }}
-          >
-            ⌫ 删除
-          </button>
-        ) : null}
-      </div>
     </div>
   );
 }
@@ -529,7 +588,7 @@ function BranchListPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: 
       <div className="wt-list-bar">
         <span className="wt-list-stats" data-testid="wtListStats">
           共 {list.rows.length} 条 · {list.activeCount} 在用{list.archivedCount ? ` · ${list.archivedCount} 归档` : ''}
-          {list.discardedCount ? ` · ${list.discardedCount} 废弃` : ''} · 当前：{list.currentName || '—'}
+          {list.discardedCount ? ` · ${list.discardedCount} 废弃` : ''}
         </span>
         <Button variant="ghost" data-testid="wtNewBranchBtn" onClick={() => actions.newBranch && actions.newBranch()}>
           ＋ 新建分枝
@@ -565,7 +624,8 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
   }
 
   const view = snap.view;
-  const empty = !snap.loading && !!view && view.rows.length === 0;
+  // 没有任何节点就算空世界（哪怕已有空分枝）：「＋ 起点」不能被空枝行顶掉
+  const empty = !snap.loading && !!view && view.totalNodes === 0;
 
   return (
     <section className="worldtree-layer" id="worldtreeLayer" aria-label="世界树" data-page={page}>
@@ -575,7 +635,7 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
           <span data-testid="wtStats">
             {page === 'list'
               ? snap.branchList
-                ? `共 ${snap.branchList.rows.length} 条分枝 · 当前：${snap.branchList.currentName || '—'}`
+                ? `共 ${snap.branchList.rows.length} 条分枝`
                 : '—'
               : view
                 ? `${view.totalNodes} 个节点 · ${view.landed} 已落地 · ${view.forks} 条分岔`
@@ -627,7 +687,14 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
         </div>
       ) : empty ? (
         <div className="wt-empty" data-testid="wtEmpty">
-          <EmptyState title="这本书还没有世界树" desc="世界里只有起点。点一下，从「起点」开始长树。" />
+          <EmptyState
+            title="这本书还没有世界树"
+            desc={
+              view && view.rows.length > 0
+                ? '已有分枝但还没有节点。点「＋ 起点」建第一个节点，或去「分枝列表」从空枝开始写。'
+                : '世界里只有起点。点一下，从「起点」开始长树。'
+            }
+          />
           <Button data-testid="wtCreateRootBtn" onClick={() => actions.createRoot()}>
             ＋ 起点
           </Button>
@@ -662,12 +729,15 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
                 <button
                   key={r.branchId}
                   type="button"
-                  className={'wt-branch-row' + (r.branchId === snap.activeBranchId ? ' on' : '')}
+                  className={'wt-branch-row' + (r.branchId === snap.activeBranchId ? ' on' : '') + (r.dimmed ? ' is-dimmed' : '')}
                   data-branch-row={r.branchId}
+                  data-status={r.status}
                   aria-pressed={r.branchId === snap.activeBranchId}
+                  title={r.dimmed ? `${r.name}（${r.status === 'archived' ? '归档' : '废弃'}）` : r.name}
                   onClick={() => actions.switchBranch(r.branchId)}
                 >
-                  <span>{r.name}</span>
+                  <span className="wt-branch-row-name">{r.name}</span>
+                  {r.status !== 'active' ? <i className="wt-st-badge">{r.status === 'archived' ? '归档' : '废弃'}</i> : null}
                   <span className="wt-branch-cnt">{r.nodes.length}</span>
                 </button>
               ))}

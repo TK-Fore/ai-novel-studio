@@ -185,6 +185,25 @@ describe('buildTreeView · 节点 VM', () => {
     expect(v.rows.map((r) => r.branchId)).toEqual(['main', 'fork1', 'fork2']);
   });
 
+  it('status / dimmed：归档、废弃的枝行降淡（status 缺省 = active，不降淡）', () => {
+    const branches = [
+      branch('main'),
+      branch('arch', { name: '归档枝', status: 'archived' }),
+      branch('disc', { name: '废弃枝', status: 'discarded' }),
+      branch('plain', { name: '普通枝' }),
+    ];
+    const v = buildTreeView(branches, [node('n0', 'main', null)]);
+    const at = (id: string) => v.rows.find((r) => r.branchId === id)!;
+    expect(at('main').status).toBe('active');
+    expect(at('main').dimmed).toBe(false);
+    expect(at('plain').status).toBe('active');
+    expect(at('plain').dimmed).toBe(false);
+    expect(at('arch').status).toBe('archived');
+    expect(at('arch').dimmed).toBe(true);
+    expect(at('disc').status).toBe('discarded');
+    expect(at('disc').dimmed).toBe(true);
+  });
+
   it('空输入 → 空树', () => {
     const v = buildTreeView([], []);
     expect(v).toEqual({ rows: [], totalNodes: 0, landed: 0, forks: 0, activeBranchId: '' });

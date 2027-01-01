@@ -51,6 +51,10 @@ export interface TreeRow {
   nodes: TreeCellView[];
   /** 分岔自动生成的名字（「分岔 N」），显示为小标 */
   isFork: boolean;
+  /** 分枝状态（S6）：active 在用 / archived 归档 / discarded 废弃 */
+  status: 'active' | 'archived' | 'discarded';
+  /** 归档或废弃的枝在时间视图里降淡（不隐藏、仍可读） */
+  dimmed: boolean;
 }
 
 export interface TreeView {
@@ -234,6 +238,8 @@ export function buildTreeView(
       forkedAtNodeId: b.forkedAtNodeId ?? '',
       nodes: cells,
       isFork: !b.isMain && FORK_NAME_RE.test(b.name || ''),
+      status: b.status === 'archived' || b.status === 'discarded' ? b.status : 'active',
+      dimmed: b.status === 'archived' || b.status === 'discarded',
     };
   });
   const forks = rows.filter((r) => !r.isMain).length;

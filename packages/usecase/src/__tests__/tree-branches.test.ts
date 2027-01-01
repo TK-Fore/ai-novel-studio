@@ -149,6 +149,55 @@ describe('buildBranchListView（S6 分枝管理列表）', () => {
     expect(b2.forkLabel).toBe('N1');
   });
 
+  it('updatedLabel：刚刚 / N 分钟前 / N 小时前 / 昨天 / N 天前 / 日期 / 无法解析空串', () => {
+    const base = '2026-12-31T12:00:00.000Z';
+    const now = Date.parse(base);
+    const mk = (id: string, updatedAt: string) => branch({ id, name: id, isMain: false, updatedAt });
+    const branches = [
+      branch({ id: 'main', updatedAt: base }),
+      mk('s', '2026-12-31T11:59:40.000Z'), // 20s 前 → 刚刚
+      mk('m', '2026-12-31T11:25:00.000Z'), // 35 分钟前
+      mk('h', '2026-12-31T09:00:00.000Z'), // 3 小时前
+      mk('y', '2026-12-30T10:00:00.000Z'), // 26 小时前 → 昨天
+      mk('d', '2026-12-27T12:00:00.000Z'), // 4 天前
+      mk('o', '2026-10-01T00:00:00.000Z'), // 超 30 天 → 日期
+      mk('bad', 'not-a-date'),
+      branch({ id: 'none', name: '空时间', isMain: false, updatedAt: undefined, createdAt: '' }),
+    ];
+    const view = buildBranchListView(branches, [], '', now);
+    const at = (id: string) => view.rows.find((r) => r.branchId === id)!.updatedLabel;
+    expect(at('main')).toBe('刚刚');
+    expect(at('s')).toBe('刚刚');
+    expect(at('m')).toBe('35 分钟前');
+    expect(at('h')).toBe('3 小时前');
+    expect(at('y')).toBe('昨天');
+    expect(at('d')).toBe('4 天前');
+    expect(at('o')).toBe('2026-10-01');
+    expect(at('bad')).toBe('');
+    expect(at('none')).toBe('');
+  });
+
+  it('newWorld：枝内任一节点 snapshot.delta.settingDiff 非空才为 true', () => {
+    const branches = [
+      branch({ id: 'main', isMain: true, name: '主线' }),
+      branch({ id: 'w', name: '带设定差异', isMain: false }),
+      branch({ id: 'e', name: '空 settingDiff', isMain: false }),
+    ];
+    const nodes = [
+      node('m0', 'main'),
+      node('w0', 'w', null, {
+        snapshot: { baseSnapshotId: null, delta: { entityDiffs: [], settingDiff: { magic: '有魔法' } } } as never,
+      }),
+      node('e0', 'e', null, {
+        snapshot: { baseSnapshotId: null, delta: { entityDiffs: [], settingDiff: {} } } as never,
+      }),
+    ];
+    const view = buildBranchListView(branches, nodes);
+    expect(view.rows.find((r) => r.branchId === 'main')!.newWorld).toBe(false);
+    expect(view.rows.find((r) => r.branchId === 'w')!.newWorld).toBe(true);
+    expect(view.rows.find((r) => r.branchId === 'e')!.newWorld).toBe(false);
+  });
+
   it('容错：重复 id 只取首个；脏节点（非对象 / 缺 id）跳过', () => {
     const branches = [branch(), branch({ id: 'main', name: '重复主线', isMain: false })];
     const nodes = [node('n0', 'main'), null as never, { id: '' } as never];
