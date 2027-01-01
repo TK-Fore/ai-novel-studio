@@ -36,6 +36,7 @@ import { createSessionCommands } from './session.ts';
     activeId: 'd1',
     exportOpts: { indent: true, blank: true, skipEmpty: true },
     trash: [], // 章节回收站：删除只是移入这里，可恢复
+    activeBranchId: 'main', // v3：当前工作集所在分枝（切枝后记住；缺省主线）
   };
   var undoStack = createUndoStack();
   // Phase 0 地基：docs / activeId 的唯一写入口（无头核心，零 DOM；state 仍是同一份真源）

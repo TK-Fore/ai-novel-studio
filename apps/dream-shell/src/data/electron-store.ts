@@ -16,6 +16,7 @@ import type { ModelSelection } from '../provider-store.js';
 import { getNovelBridge, isElectronRuntime, type NovelBridgeApi } from './runtime-env.js';
 import {
   LocalStorageStore,
+  type ForkCommitPlan,
   type LegacyRawData,
   type TrashedWorkMeta,
   type WorkMeta,
@@ -39,6 +40,22 @@ export class ElectronWorkspaceStore implements WorkspacePort {
 
   async saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void> {
     await this.api().workspace.save(snapshot);
+  }
+
+  /* ---- v3 分枝（FR-01 切枝 / FR-02 分岔）：桌面端落到主进程 SQLite ---- */
+
+  async switchBranch(workId: string, branchId: string): Promise<WorkspaceSnapshot | null> {
+    return (await this.api().workspace.switchBranch(workId, branchId)) as WorkspaceSnapshot | null;
+  }
+
+  async loadBranch(workId: string, branchId: string): Promise<WorkspaceSnapshot | null> {
+    return (await this.api().workspace.loadBranch(workId, branchId)) as WorkspaceSnapshot | null;
+  }
+
+  async forkBranch(plan: ForkCommitPlan): Promise<{ ok: boolean; code?: string }> {
+    const wt = this.api().worldtree;
+    if (!wt) return { ok: false, code: 'unsupported' };
+    return (await wt.fork(plan)) as { ok: boolean; code?: string };
   }
 
   /** 已取消 legacy 迁移：桌面端以 SQLite 为唯一权威来源，直接返回当前快照。 */

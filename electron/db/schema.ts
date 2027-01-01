@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS tree_branches (
   id TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
   name TEXT NOT NULL, is_main INTEGER NOT NULL DEFAULT 0, parent_branch_id TEXT, forked_at_node_id TEXT,
   style_ref_json TEXT, created_at INTEGER NOT NULL,
-  status TEXT NOT NULL DEFAULT 'active', note TEXT NOT NULL DEFAULT ''
+  status TEXT NOT NULL DEFAULT 'active', note TEXT NOT NULL DEFAULT '', updated_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS ix_tree_branches_work ON tree_branches(work_id);
 
@@ -198,6 +198,7 @@ export const V3_COLUMN_MIGRATIONS: ReadonlyArray<readonly [string, string, strin
   ['trash_chapters', 'pending_split', 'INTEGER NOT NULL DEFAULT 0'],
   ['tree_branches', 'status', "TEXT NOT NULL DEFAULT 'active'"],
   ['tree_branches', 'note', "TEXT NOT NULL DEFAULT ''"],
+  ['tree_branches', 'updated_at', 'INTEGER'],
 ];
 
 /** v3 索引（老库升级时补建；IF NOT EXISTS 幂等）。 */

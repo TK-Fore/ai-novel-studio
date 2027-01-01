@@ -12,7 +12,7 @@
 
 import { copyFileSync } from 'node:fs';
 import SqliteCtor from 'better-sqlite3';
-import type { WorldEvent } from '@novel/contracts';
+import type { NodeProgress, TreeBranch, TreeNode, WorldEvent } from '@novel/contracts';
 import {
   DEFAULT_EXPORT_OPTS,
   type ModelEntry,
@@ -174,13 +174,19 @@ function writeWorkspaceTx(conn: SqliteCtor.Database, workId: string, input: Work
   const insPara = conn.prepare(
     'INSERT INTO paragraphs(id, chapter_id, text, origin, position) VALUES(?, ?, ?, ?, ?)',
   );
-  snap.docs.forEach((doc, ci) => {
+  // position 按「分枝内」独立计数：全量快照（删书回收站 payload / 恢复）里可能混着多条枝的章，
+  // 各枝的 position 都从 0 起（与 reading 的 ORDER BY position ASC 一致）。
+  const posByBranch = new Map<string, number>();
+  snap.docs.forEach((doc) => {
+    const branchId = doc.branchId || activeBranchId;
+    const pos = posByBranch.get(branchId) ?? 0;
+    posByBranch.set(branchId, pos + 1);
     insChapter.run(
       doc.id,
       workId,
       doc.title,
-      ci,
-      doc.branchId || activeBranchId,
+      pos,
+      branchId,
       doc.nodeId || null,
       doc.pendingSplit ? 1 : 0,
       doc.originChapterId || null,
@@ -248,6 +254,256 @@ function writeSelectionTx(conn: SqliteCtor.Database, selection: ModelSelection):
       provider ? String(provider.providerId ?? '') : '',
       provider ? String(provider.modelId ?? '') : '',
     );
+}
+
+/* ================= 世界树行映射（WorldTreeRepo 的 SQLite 实现辅助） ================= */
+
+const TREE_STATUS_SET = new Set(['active', 'archived', 'discarded']);
+const NODE_PROGRESS_SET = new Set(['planned', 'writing', 'landed', 'skipped']);
+
+interface TreeBranchRow {
+  id: string;
+  work_id: string;
+  name: string;
+  is_main: number;
+  parent_branch_id: string | null;
+  forked_at_node_id: string | null;
+  style_ref_json: string | null;
+  created_at: number;
+  status: string | null;
+  note: string | null;
+  updated_at: number | null;
+}
+
+interface TreeNodeRow {
+  id: string;
+  work_id: string;
+  branch_id: string;
+  parent_id: string | null;
+  tier: string;
+  beat: string;
+  p_refs_json: string;
+  progress: string;
+  plan_json: string | null;
+  snapshot_json: string;
+  fact_refs_json: string;
+  created_by: string;
+  created_at: number;
+}
+
+/** 分岔提交载荷（FR-02）：新枝 + 复制出的节点 + 复制出的章节（单事务落库，可跨进程序列化）。 */
+export interface ForkCommitPlan {
+  workId: string;
+  branch: TreeBranch;
+  nodes: TreeNode[];
+  chapters: Array<{
+    id: string;
+    title: string;
+    paras: Array<{ id: string; text: string; ai?: boolean }>;
+    nodeId?: string | null;
+    pendingSplit?: boolean;
+    originChapterId?: string;
+  }>;
+}
+
+function isoToMs(iso: unknown): number {
+  if (typeof iso !== 'string' || !iso) return 0;
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? 0 : t;
+}
+
+function msToIso(ms: unknown): string {
+  const n = typeof ms === 'number' ? ms : Number(ms);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  try {
+    return new Date(n).toISOString();
+  } catch {
+    return '';
+  }
+}
+
+function parseTreeJsonArray(raw: unknown): string[] {
+  if (typeof raw !== 'string' || !raw) return [];
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseTreeSnapshot(raw: unknown): TreeNode['snapshot'] {
+  const fallback = { baseSnapshotId: null as string | null, delta: { entityDiffs: [] as unknown[] } };
+  if (typeof raw !== 'string' || !raw) return fallback as TreeNode['snapshot'];
+  try {
+    const v = JSON.parse(raw) as Partial<TreeNode['snapshot']> | null;
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      const delta = v.delta && typeof v.delta === 'object' ? v.delta : { entityDiffs: [] };
+      return {
+        baseSnapshotId: typeof v.baseSnapshotId === 'string' ? v.baseSnapshotId : null,
+        delta,
+      } as TreeNode['snapshot'];
+    }
+  } catch {
+    /* 坏 JSON：回落空快照 */
+  }
+  return fallback as TreeNode['snapshot'];
+}
+
+function canonicalTreeJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalTreeJson).join(',')}]`;
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    const parts: string[] = [];
+    for (const k of Object.keys(o).sort()) {
+      if (o[k] === undefined) continue;
+      parts.push(`${JSON.stringify(k)}:${canonicalTreeJson(o[k])}`);
+    }
+    return `{${parts.join(',')}}`;
+  }
+  return JSON.stringify(v === undefined ? null : v);
+}
+
+function isTreeBranchLike(item: unknown): item is TreeBranch {
+  if (!item || typeof item !== 'object') return false;
+  const b = item as Partial<TreeBranch>;
+  if (!(typeof b.id === 'string' && !!b.id && typeof b.workId === 'string' && typeof b.name === 'string' && typeof b.isMain === 'boolean')) {
+    return false;
+  }
+  if (b.status !== undefined && !TREE_STATUS_SET.has(b.status)) return false;
+  if (b.note !== undefined && typeof b.note !== 'string') return false;
+  if (b.parentBranchId !== undefined && typeof b.parentBranchId !== 'string') return false;
+  if (b.forkedAtNodeId !== undefined && typeof b.forkedAtNodeId !== 'string') return false;
+  return true;
+}
+
+function isTreeNodeLike(item: unknown): item is TreeNode {
+  if (!item || typeof item !== 'object') return false;
+  const n = item as Partial<TreeNode>;
+  if (typeof n.id !== 'string' || !n.id) return false;
+  if (typeof n.branchId !== 'string' || !n.branchId) return false;
+  if (!(n.parentId === null || typeof n.parentId === 'string')) return false;
+  if (n.tier !== 'major' && n.tier !== 'minor') return false;
+  if (typeof n.beat !== 'string') return false;
+  if (!Array.isArray(n.p_refs)) return false;
+  if (typeof n.progress !== 'string' || !NODE_PROGRESS_SET.has(n.progress)) return false;
+  if (!n.snapshot || typeof n.snapshot !== 'object') return false;
+  if (!Array.isArray(n.factRefs)) return false;
+  if (n.createdBy !== 'human' && n.createdBy !== 'ai') return false;
+  if (typeof n.createdAt !== 'string') return false;
+  return true;
+}
+
+function branchRowToTreeBranch(r: TreeBranchRow): TreeBranch {
+  const b: TreeBranch = {
+    id: r.id,
+    workId: r.work_id,
+    name: r.name,
+    isMain: r.is_main !== 0,
+    createdAt: msToIso(r.created_at),
+  };
+  if (r.parent_branch_id) b.parentBranchId = r.parent_branch_id;
+  if (r.forked_at_node_id) b.forkedAtNodeId = r.forked_at_node_id;
+  if (r.style_ref_json) {
+    try {
+      const s = JSON.parse(r.style_ref_json) as TreeBranch['styleRef'];
+      if (s && typeof s === 'object') b.styleRef = s;
+    } catch {
+      /* 坏 JSON 跳过 */
+    }
+  }
+  if (r.status === 'archived' || r.status === 'discarded') b.status = r.status;
+  if (r.note) b.note = r.note;
+  if (r.updated_at && r.updated_at > 0) b.updatedAt = msToIso(r.updated_at);
+  return b;
+}
+
+function nodeRowToTreeNode(r: TreeNodeRow): TreeNode {
+  const n: TreeNode = {
+    id: r.id,
+    branchId: r.branch_id,
+    parentId: r.parent_id ?? null,
+    tier: r.tier === 'minor' ? 'minor' : 'major',
+    beat: r.beat ?? '',
+    p_refs: parseTreeJsonArray(r.p_refs_json),
+    progress: (NODE_PROGRESS_SET.has(r.progress || '') ? r.progress : 'planned') as TreeNode['progress'],
+    snapshot: parseTreeSnapshot(r.snapshot_json),
+    factRefs: parseTreeJsonArray(r.fact_refs_json),
+    createdBy: r.created_by === 'ai' ? 'ai' : 'human',
+    createdAt: msToIso(r.created_at),
+  };
+  if (r.plan_json) {
+    try {
+      const p = JSON.parse(r.plan_json) as TreeNode['plan'];
+      if (p && typeof p === 'object' && !Array.isArray(p)) n.plan = p;
+    } catch {
+      /* 坏 JSON 跳过 */
+    }
+  }
+  return n;
+}
+
+/** 节点幂等比较用的规范化（createdAt 毫秒化；去掉 undefined 键）。 */
+function normalizeTreeNode(n: TreeNode): string {
+  return canonicalTreeJson({ ...n, createdAt: msToIso(isoToMs(n.createdAt)) });
+}
+
+/** 校验并规范化分岔载荷；非法 → null。 */
+function validateForkCommit(input: unknown): ForkCommitPlan | null {
+  if (!input || typeof input !== 'object') return null;
+  const p = input as Partial<ForkCommitPlan>;
+  if (typeof p.workId !== 'string' || !p.workId) return null;
+  if (!p.branch || typeof p.branch !== 'object') return null;
+  const b = p.branch as Partial<TreeBranch>;
+  if (typeof b.id !== 'string' || !b.id || typeof b.name !== 'string') return null;
+  const branch: TreeBranch = {
+    id: b.id,
+    workId: p.workId,
+    name: b.name,
+    isMain: false,
+    createdAt: typeof b.createdAt === 'string' && b.createdAt ? b.createdAt : new Date().toISOString(),
+  };
+  if (typeof b.parentBranchId === 'string' && b.parentBranchId) branch.parentBranchId = b.parentBranchId;
+  if (typeof b.forkedAtNodeId === 'string' && b.forkedAtNodeId) branch.forkedAtNodeId = b.forkedAtNodeId;
+  if (b.styleRef && typeof b.styleRef === 'object') branch.styleRef = b.styleRef;
+  if (typeof b.note === 'string' && b.note) branch.note = b.note;
+  if (b.status === 'active' || b.status === 'archived' || b.status === 'discarded') branch.status = b.status;
+  if (typeof b.updatedAt === 'string' && b.updatedAt) branch.updatedAt = b.updatedAt;
+
+  const nodes: TreeNode[] = [];
+  const seenNodes = new Set<string>();
+  for (const raw of Array.isArray(p.nodes) ? p.nodes : []) {
+    if (!isTreeNodeLike(raw)) return null;
+    if (raw.branchId !== branch.id) return null;
+    if (seenNodes.has(raw.id)) return null;
+    seenNodes.add(raw.id);
+    nodes.push(raw);
+  }
+
+  const chapters: ForkCommitPlan['chapters'] = [];
+  for (const raw of Array.isArray(p.chapters) ? p.chapters : []) {
+    if (!raw || typeof raw !== 'object') return null;
+    const ch = raw as Partial<ForkCommitPlan['chapters'][number]>;
+    if (typeof ch.id !== 'string' || !ch.id) return null;
+    if (typeof ch.title !== 'string') return null;
+    if (!Array.isArray(ch.paras)) return null;
+    const paras: Array<{ id: string; text: string; ai: boolean }> = [];
+    for (const q of ch.paras) {
+      if (!q || typeof q !== 'object') return null;
+      const qq = q as { id?: unknown; text?: unknown; ai?: unknown };
+      if (typeof qq.id !== 'string' || !qq.id || typeof qq.text !== 'string') return null;
+      paras.push({ id: qq.id, text: qq.text, ai: Boolean(qq.ai) });
+    }
+    chapters.push({
+      id: ch.id,
+      title: ch.title,
+      paras,
+      nodeId: typeof ch.nodeId === 'string' && ch.nodeId ? ch.nodeId : null,
+      pendingSplit: ch.pendingSplit === true,
+      originChapterId: typeof ch.originChapterId === 'string' && ch.originChapterId ? ch.originChapterId : undefined,
+    });
+  }
+  return { workId: p.workId, branch, nodes, chapters };
 }
 
 export class Database {
@@ -368,13 +624,42 @@ export class Database {
       .run(META_CURRENT_WORK, workId);
   }
 
-  /** 读取当前作品快照；空库 / 无章节 → null。 */
+  /** 读取当前作品快照；空库（无 works 行）→ null；当前枝是空枝 → 空枝快照（docs:[]，仍带 activeBranchId）。 */
   workspaceLoad(): WorkspaceSnapshot | null {
-    return this.workspaceLoadFor(this.currentWorkId());
+    const workId = this.currentWorkId();
+    const snap = this.workspaceLoadFor(workId);
+    if (snap) return snap;
+    // 空枝：works 行存在但当前分枝一章都没有 —— 必须返回「空 docs 快照」而不是 null，
+    // 否则前端会把它当成「无存档」回落到默认种子文档，再保存就会把种子章写进空枝。
+    return this.loadEmptyBranchSnapshot(workId);
   }
 
-  /** 读取指定作品快照（书架切书用）；无该作品 / 无章节 → null。 */
+  /** 读取指定作品「当前分枝」的快照；无该作品 / 当前枝无章 → null。 */
   workspaceLoadFor(workId: string): WorkspaceSnapshot | null {
+    const work = this.readWorkRow(workId);
+    if (!work) return null;
+    return this.loadBranchSnapshot(workId, work.active_branch_id || 'main', work);
+  }
+
+  /** 读取指定作品「指定分枝」的快照（FR-02 分岔读母枝章节 / 切枝预览）；无章 → null。 */
+  workspaceLoadBranch(workId: string, branchId: string): WorkspaceSnapshot | null {
+    try {
+      const work = this.readWorkRow(workId);
+      if (!work) return null;
+      const bid = String(branchId || 'main') || 'main';
+      return this.loadBranchSnapshot(workId, bid, work);
+    } catch (err) {
+      throw dbError(err);
+    }
+  }
+
+  private readWorkRow(workId: string): {
+    active_chapter_id: string;
+    active_branch_id: string;
+    export_indent: number;
+    export_blank: number;
+    export_skip_empty: number;
+  } | null {
     const work = this.conn
       .prepare(
         'SELECT active_chapter_id, active_branch_id, export_indent, export_blank, export_skip_empty FROM works WHERE id = ?',
@@ -388,41 +673,11 @@ export class Database {
           export_skip_empty: number;
         }
       | undefined;
-    if (!work) return null;
+    return work ?? null;
+  }
 
-    // 按当前分枝加载（schema v3）：只取该枝的章，position 升序。
-    const activeBranchId = work.active_branch_id || 'main';
-    const chapterRows = this.conn
-      .prepare(
-        'SELECT id, title, branch_id, node_id, pending_split, origin_chapter_id FROM chapters WHERE work_id = ? AND branch_id = ? ORDER BY position ASC, id ASC',
-      )
-      .all(workId, activeBranchId) as Array<{
-      id: string;
-      title: string;
-      branch_id: string;
-      node_id: string | null;
-      pending_split: number;
-      origin_chapter_id: string | null;
-    }>;
-    if (chapterRows.length === 0) return null;
-
-    const paraStmt = this.conn.prepare(
-      'SELECT id, text, origin FROM paragraphs WHERE chapter_id = ? ORDER BY position ASC, id ASC',
-    );
-    const docs: SnapshotDoc[] = chapterRows.map((row) => {
-      const paras = (
-        paraStmt.all(row.id) as Array<{ id: string; text: string; origin: string }>
-      ).map((p): SnapshotPara => ({ id: p.id, text: p.text, ai: p.origin === 'ai' }));
-      const doc: SnapshotDoc = { id: row.id, title: row.title, paras };
-      // 默认值不外露，保证老形状快照读回与写入逐字段相等（toEqual）。
-      if (row.branch_id && row.branch_id !== 'main') doc.branchId = row.branch_id;
-      if (row.node_id) doc.nodeId = row.node_id;
-      if (row.pending_split) doc.pendingSplit = true;
-      if (row.origin_chapter_id) doc.originChapterId = row.origin_chapter_id;
-      return doc;
-    });
-
-    // 回收站：按 position 还原数组顺序（最近删除在前），每条带 deletedAt / origIndex 与段落 origin。
+  /** 回收站条目（按 work 读，全书共享，不按枝分）。 */
+  private loadTrashRows(workId: string): TrashDoc[] {
     const trashRows = this.conn
       .prepare(
         'SELECT id, title, deleted_at, orig_index, branch_id, node_id, pending_split FROM trash_chapters WHERE work_id = ? ORDER BY position ASC, id ASC',
@@ -439,7 +694,7 @@ export class Database {
     const trashParaStmt = this.conn.prepare(
       'SELECT id, text, origin FROM trash_paragraphs WHERE trash_chapter_id = ? ORDER BY position ASC, id ASC',
     );
-    const trash: TrashDoc[] = trashRows.map((row) => {
+    return trashRows.map((row) => {
       const t: TrashDoc = {
         id: row.id,
         title: row.title,
@@ -454,11 +709,23 @@ export class Database {
       if (row.pending_split) t.pendingSplit = true;
       return t;
     });
+  }
 
-    const first = docs[0] as SnapshotDoc;
-    const activeId = docs.some((d) => d.id === work.active_chapter_id)
-      ? work.active_chapter_id
-      : first.id;
+  /** 读指定分枝的章节段落到快照；该枝无章 → null。 */
+  private loadBranchSnapshot(
+    workId: string,
+    branchId: string,
+    work: { active_chapter_id: string; active_branch_id: string; export_indent: number; export_blank: number; export_skip_empty: number },
+  ): WorkspaceSnapshot | null {
+    const docs = this.loadBranchDocs(workId, branchId);
+    if (docs.length === 0) return null;
+    const trash = this.loadTrashRows(workId);
+
+    const currentBranch = work.active_branch_id || 'main';
+    let activeId = docs[0]!.id;
+    if (branchId === currentBranch && docs.some((d) => d.id === work.active_chapter_id)) {
+      activeId = work.active_chapter_id;
+    }
 
     const snap: WorkspaceSnapshot = {
       docs,
@@ -470,8 +737,106 @@ export class Database {
       },
       trash,
     };
-    if (activeBranchId !== 'main') snap.activeBranchId = activeBranchId;
+    if (branchId !== 'main') snap.activeBranchId = branchId;
     return snap;
+  }
+
+  /** 读某枝全部章 + 段落为 SnapshotDoc[]（按 position 升序；branchId 为 main 不外露）。 */
+  private loadBranchDocs(workId: string, branchId: string): SnapshotDoc[] {
+    const chapterRows = this.conn
+      .prepare(
+        'SELECT id, title, branch_id, node_id, pending_split, origin_chapter_id FROM chapters WHERE work_id = ? AND branch_id = ? ORDER BY position ASC, id ASC',
+      )
+      .all(workId, branchId) as Array<{
+      id: string;
+      title: string;
+      branch_id: string;
+      node_id: string | null;
+      pending_split: number;
+      origin_chapter_id: string | null;
+    }>;
+    const paraStmt = this.conn.prepare(
+      'SELECT id, text, origin FROM paragraphs WHERE chapter_id = ? ORDER BY position ASC, id ASC',
+    );
+    return chapterRows.map((row) => {
+      const paras = (
+        paraStmt.all(row.id) as Array<{ id: string; text: string; origin: string }>
+      ).map((p): SnapshotPara => ({ id: p.id, text: p.text, ai: p.origin === 'ai' }));
+      const doc: SnapshotDoc = { id: row.id, title: row.title, paras };
+      // 默认值不外露，保证老形状快照读回与写入逐字段相等（toEqual）。
+      if (row.branch_id && row.branch_id !== 'main') doc.branchId = row.branch_id;
+      if (row.node_id) doc.nodeId = row.node_id;
+      if (row.pending_split) doc.pendingSplit = true;
+      if (row.origin_chapter_id) doc.originChapterId = row.origin_chapter_id;
+      return doc;
+    });
+  }
+
+  /** 当前枝是空枝时的快照（docs 为空数组；activeBranchId 总是显式带上，供前端识别空枝）。 */
+  private loadEmptyBranchSnapshot(workId: string): WorkspaceSnapshot | null {
+    const work = this.readWorkRow(workId);
+    if (!work) return null;
+    return {
+      docs: [],
+      activeId: '',
+      exportOpts: {
+        indent: work.export_indent !== 0,
+        blank: work.export_blank !== 0,
+        skipEmpty: work.export_skip_empty !== 0,
+      },
+      trash: this.loadTrashRows(workId),
+      activeBranchId: work.active_branch_id || 'main',
+    };
+  }
+
+  /**
+   * 全书快照（所有分枝的章，每章显式带 branchId）：删书进回收站用。
+   * 与 workspaceLoadFor 的区别：不按 active_branch_id 过滤，不分枝都能进 payload、恢复后不丢枝。
+   */
+  private workspaceLoadAllFor(workId: string): WorkspaceSnapshot | null {
+    const work = this.readWorkRow(workId);
+    if (!work) return null;
+    const chapterRows = this.conn
+      .prepare(
+        'SELECT id, title, branch_id, node_id, pending_split, origin_chapter_id FROM chapters WHERE work_id = ? ORDER BY branch_id ASC, position ASC, id ASC',
+      )
+      .all(workId) as Array<{
+      id: string;
+      title: string;
+      branch_id: string;
+      node_id: string | null;
+      pending_split: number;
+      origin_chapter_id: string | null;
+    }>;
+    if (chapterRows.length === 0) return null;
+    const paraStmt = this.conn.prepare(
+      'SELECT id, text, origin FROM paragraphs WHERE chapter_id = ? ORDER BY position ASC, id ASC',
+    );
+    const docs: SnapshotDoc[] = chapterRows.map((row) => {
+      const paras = (
+        paraStmt.all(row.id) as Array<{ id: string; text: string; origin: string }>
+      ).map((p): SnapshotPara => ({ id: p.id, text: p.text, ai: p.origin === 'ai' }));
+      const doc: SnapshotDoc = { id: row.id, title: row.title, paras, branchId: row.branch_id || 'main' };
+      if (row.node_id) doc.nodeId = row.node_id;
+      if (row.pending_split) doc.pendingSplit = true;
+      if (row.origin_chapter_id) doc.originChapterId = row.origin_chapter_id;
+      return doc;
+    });
+    const activeBranchId = work.active_branch_id || 'main';
+    const activeId = docs.some((d) => d.id === work.active_chapter_id)
+      ? work.active_chapter_id
+      : docs.find((d) => (d.branchId || activeBranchId) === activeBranchId)?.id ?? docs[0]!.id;
+    return {
+      docs,
+      activeId,
+      exportOpts: {
+        indent: work.export_indent !== 0,
+        blank: work.export_blank !== 0,
+        skipEmpty: work.export_skip_empty !== 0,
+      },
+      trash: this.loadTrashRows(workId),
+      activeBranchId,
+    };
   }
 
   /**
@@ -662,7 +1027,8 @@ export class Database {
   workDelete(workId: string): void {
     try {
       const cur = this.currentWorkId();
-      const snapshot = this.workspaceLoadFor(workId);
+      // 删书进回收站用「全书快照」（含所有分枝的章，每章带 branchId）：只存当前枝会在多枝后恢复丢章。
+      const snapshot = this.workspaceLoadAllFor(workId);
       const row = this.conn.prepare('SELECT name, sort_order FROM works WHERE id = ?').get(workId) as
         | { name: string; sort_order: number }
         | undefined;
@@ -794,6 +1160,349 @@ export class Database {
       this.conn.prepare('DELETE FROM book_trash').run();
     } catch (err) {
       throw dbError(err);
+    }
+  }
+
+  /* ================= 世界树（schema v2 表 + v3 列；WorldTreeRepo 的 SQLite 同形实现） ================= */
+
+  /** 某作品全部分枝（主线优先 → 创建时间升序）。 */
+  treeListBranches(workId: string): TreeBranch[] {
+    try {
+      const rows = this.conn
+        .prepare(
+          `SELECT id, work_id, name, is_main, parent_branch_id, forked_at_node_id, style_ref_json, created_at, status, note, updated_at
+           FROM tree_branches WHERE work_id = ? ORDER BY is_main DESC, created_at ASC, rowid ASC`,
+        )
+        .all(workId) as TreeBranchRow[];
+      return rows.map(branchRowToTreeBranch);
+    } catch {
+      return [];
+    }
+  }
+
+  /** 某分枝全部节点（创建时间升序）。 */
+  treeListNodes(branchId: string): TreeNode[] {
+    try {
+      const rows = this.conn
+        .prepare(
+          `SELECT id, work_id, branch_id, parent_id, tier, beat, p_refs_json, progress, plan_json, snapshot_json, fact_refs_json, created_by, created_at
+           FROM tree_nodes WHERE branch_id = ? ORDER BY created_at ASC, rowid ASC`,
+        )
+        .all(branchId) as TreeNodeRow[];
+      return rows.map(nodeRowToTreeNode);
+    } catch {
+      return [];
+    }
+  }
+
+  /** 新建 / 更新分枝元数据（同 id 覆盖）。非法形状 → ok:false。 */
+  treeSaveBranch(b: TreeBranch): { ok: boolean } {
+    if (!isTreeBranchLike(b)) return { ok: false };
+    try {
+      const status = b.status === 'archived' || b.status === 'discarded' ? b.status : 'active';
+      this.conn
+        .prepare(
+          `INSERT INTO tree_branches(id, work_id, name, is_main, parent_branch_id, forked_at_node_id, style_ref_json, created_at, status, note, updated_at)
+           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             work_id = excluded.work_id, name = excluded.name, is_main = excluded.is_main,
+             parent_branch_id = excluded.parent_branch_id, forked_at_node_id = excluded.forked_at_node_id,
+             style_ref_json = excluded.style_ref_json, status = excluded.status, note = excluded.note,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          b.id,
+          b.workId,
+          b.name,
+          b.isMain ? 1 : 0,
+          b.parentBranchId || null,
+          b.forkedAtNodeId || null,
+          b.styleRef ? JSON.stringify(b.styleRef) : null,
+          isoToMs(b.createdAt),
+          status,
+          typeof b.note === 'string' ? b.note : '',
+          typeof b.updatedAt === 'string' && b.updatedAt ? isoToMs(b.updatedAt) : null,
+        );
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /**
+   * append-only 写节点（同 local repo 口径）：同 id 同内容幂等 → ok；同 id 不同内容 → conflict；
+   * 父节点缺失 / 父不在同一枝 → stale。work_id 取该枝所属作品（枝缺失时回落当前作品）。
+   */
+  treeAppendNode(n: TreeNode): { ok: true; id: string } | { ok: false; code: 'stale' | 'conflict' } {
+    if (!isTreeNodeLike(n)) return { ok: false, code: 'conflict' };
+    try {
+      const existingRow = this.conn
+        .prepare(
+          `SELECT id, work_id, branch_id, parent_id, tier, beat, p_refs_json, progress, plan_json, snapshot_json, fact_refs_json, created_by, created_at
+           FROM tree_nodes WHERE id = ?`,
+        )
+        .get(n.id) as TreeNodeRow | undefined;
+      if (existingRow) {
+        const same = normalizeTreeNode(nodeRowToTreeNode(existingRow)) === normalizeTreeNode(n);
+        return same ? { ok: true, id: n.id } : { ok: false, code: 'conflict' };
+      }
+      if (n.parentId !== null) {
+        const parent = this.conn.prepare('SELECT branch_id FROM tree_nodes WHERE id = ?').get(n.parentId) as
+          | { branch_id?: string }
+          | undefined;
+        if (!parent || parent.branch_id !== n.branchId) return { ok: false, code: 'stale' };
+      }
+      const br = this.conn.prepare('SELECT work_id FROM tree_branches WHERE id = ?').get(n.branchId) as
+        | { work_id?: string }
+        | undefined;
+      const workId = br && br.work_id ? br.work_id : this.currentWorkId();
+      this.conn
+        .prepare(
+          `INSERT INTO tree_nodes(id, work_id, branch_id, parent_id, tier, beat, p_refs_json, progress, plan_json, snapshot_json, fact_refs_json, created_by, created_at)
+           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          n.id,
+          workId,
+          n.branchId,
+          n.parentId,
+          n.tier,
+          n.beat,
+          JSON.stringify(Array.isArray(n.p_refs) ? n.p_refs : []),
+          n.progress,
+          n.plan ? JSON.stringify(n.plan) : null,
+          JSON.stringify(n.snapshot),
+          JSON.stringify(Array.isArray(n.factRefs) ? n.factRefs : []),
+          n.createdBy,
+          isoToMs(n.createdAt),
+        );
+      return { ok: true, id: n.id };
+    } catch {
+      return { ok: false, code: 'stale' };
+    }
+  }
+
+  /** 手改进度（四态之一）；非法值 / 节点不存在 → ok:false。 */
+  treeUpdateNodeProgress(nodeId: string, p: NodeProgress): { ok: boolean } {
+    if (!NODE_PROGRESS_SET.has(p)) return { ok: false };
+    try {
+      const r = this.conn.prepare('UPDATE tree_nodes SET progress = ? WHERE id = ?').run(p, nodeId);
+      return { ok: Number(r.changes) > 0 };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /** 删节点：仅 minor 且未落地（§13.1）；大节点 / 已落地 / 不存在 → ok:false。 */
+  treeDeleteNode(nodeId: string): { ok: boolean } {
+    try {
+      const row = this.conn.prepare('SELECT tier, progress FROM tree_nodes WHERE id = ?').get(nodeId) as
+        | { tier: string; progress: string }
+        | undefined;
+      if (!row) return { ok: false };
+      if (row.tier !== 'minor' || row.progress === 'landed') return { ok: false };
+      this.conn.prepare('DELETE FROM tree_nodes WHERE id = ?').run(nodeId);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /** T5 章纲：改 beat / plan（已落地节点只放行「只补 hook」；plan 按字段合并，空串删字段）。 */
+  treeUpdateNodePlan(
+    nodeId: string,
+    patch: { beat?: string; plan?: { when?: string; where?: string; hook?: string } },
+  ): { ok: boolean } {
+    if (!patch || typeof patch !== 'object') return { ok: false };
+    try {
+      const row = this.conn.prepare('SELECT progress, plan_json FROM tree_nodes WHERE id = ?').get(nodeId) as
+        | { progress: string; plan_json: string | null }
+        | undefined;
+      if (!row) return { ok: false };
+      const hasBeat = 'beat' in patch && typeof patch.beat === 'string';
+      const hasPlanObj = !!patch.plan && typeof patch.plan === 'object';
+      const planKeys = hasPlanObj ? Object.keys(patch.plan as object) : [];
+      const hookOnly = !hasBeat && hasPlanObj && planKeys.length === 1 && planKeys[0] === 'hook';
+      if (row.progress === 'landed' && !hookOnly) return { ok: false };
+      let beat = '';
+      if (hasBeat) {
+        beat = String(patch.beat).trim();
+        if (!beat) return { ok: false };
+      }
+      let nextPlan: { when?: string; where?: string; hook?: string } | null = null;
+      if (row.plan_json) {
+        try {
+          const pv = JSON.parse(row.plan_json) as unknown;
+          if (pv && typeof pv === 'object' && !Array.isArray(pv)) nextPlan = pv as { when?: string; where?: string; hook?: string };
+        } catch {
+          nextPlan = null;
+        }
+      }
+      if (hasPlanObj) {
+        const plan: { when?: string; where?: string; hook?: string } = nextPlan ? { ...nextPlan } : {};
+        const clean = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+        const pobj = patch.plan!;
+        if ('when' in pobj) {
+          const v = clean(pobj.when);
+          if (v) plan.when = v;
+          else delete plan.when;
+        }
+        if ('where' in pobj) {
+          const v = clean(pobj.where);
+          if (v) plan.where = v;
+          else delete plan.where;
+        }
+        if ('hook' in pobj) {
+          const v = clean(pobj.hook);
+          if (v) plan.hook = v;
+          else delete plan.hook;
+        }
+        nextPlan = Object.keys(plan).length ? plan : null;
+      }
+      const planJson = nextPlan ? JSON.stringify(nextPlan) : null;
+      if (hasBeat) {
+        this.conn.prepare('UPDATE tree_nodes SET beat = ?, plan_json = ? WHERE id = ?').run(beat, planJson, nodeId);
+      } else {
+        this.conn.prepare('UPDATE tree_nodes SET plan_json = ? WHERE id = ?').run(planJson, nodeId);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /** T5 续写到下一节点：把段落 id 追加进 p_refs（去重、保序；不动 progress）。 */
+  treeAppendNodeRefs(nodeId: string, paraIds: readonly string[]): { ok: boolean } {
+    try {
+      const row = this.conn.prepare('SELECT p_refs_json FROM tree_nodes WHERE id = ?').get(nodeId) as
+        | { p_refs_json: string }
+        | undefined;
+      if (!row) return { ok: false };
+      const cur = parseTreeJsonArray(row.p_refs_json);
+      const add: string[] = [];
+      for (const raw of Array.isArray(paraIds) ? paraIds : []) {
+        const x = String(raw || '').trim();
+        if (x && cur.indexOf(x) < 0 && add.indexOf(x) < 0) add.push(x);
+      }
+      if (!add.length) return { ok: true };
+      this.conn
+        .prepare('UPDATE tree_nodes SET p_refs_json = ? WHERE id = ?')
+        .run(JSON.stringify(cur.concat(add)), nodeId);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /**
+   * 删分枝（枝 + 该枝全部节点；主枝不可删 → ok:false）。
+   * 章关联（删枝时章节进回收站，FR-01 规则 4）在主线 2 接线，这里先只动树。
+   */
+  treeDeleteBranch(branchId: string): { ok: boolean } {
+    try {
+      const row = this.conn.prepare('SELECT is_main FROM tree_branches WHERE id = ?').get(branchId) as
+        | { is_main: number }
+        | undefined;
+      if (!row || row.is_main) return { ok: false };
+      const tx = this.conn.transaction(() => {
+        this.conn.prepare('DELETE FROM tree_nodes WHERE branch_id = ?').run(branchId);
+        this.conn.prepare('DELETE FROM tree_branches WHERE id = ?').run(branchId);
+      });
+      tx();
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /**
+   * 分岔提交（FR-02 规则 2）：单事务写 新枝 + 复制节点 + 复制章节/段落 + 切当前枝；
+   * 任何一步失败整体回滚（不留半成品枝）。载荷由 usecase `planForkCopy` 产出。
+   */
+  forkBranch(plan: unknown): { ok: boolean; code?: string } {
+    const p = validateForkCommit(plan);
+    if (!p) return { ok: false, code: 'bad-args' };
+    try {
+      const tx = this.conn.transaction(() => {
+        const dup = this.conn.prepare('SELECT id FROM tree_branches WHERE id = ?').get(p.branch.id);
+        if (dup) throw new Error('branch-exists');
+        const work = this.conn.prepare('SELECT id FROM works WHERE id = ?').get(p.workId);
+        if (!work) throw new Error('work-not-found');
+        const status = p.branch.status === 'archived' || p.branch.status === 'discarded' ? p.branch.status : 'active';
+        this.conn
+          .prepare(
+            `INSERT INTO tree_branches(id, work_id, name, is_main, parent_branch_id, forked_at_node_id, style_ref_json, created_at, status, note, updated_at)
+             VALUES(?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            p.branch.id,
+            p.workId,
+            p.branch.name,
+            p.branch.parentBranchId || null,
+            p.branch.forkedAtNodeId || null,
+            p.branch.styleRef ? JSON.stringify(p.branch.styleRef) : null,
+            isoToMs(p.branch.createdAt),
+            status,
+            typeof p.branch.note === 'string' ? p.branch.note : '',
+            typeof p.branch.updatedAt === 'string' && p.branch.updatedAt ? isoToMs(p.branch.updatedAt) : null,
+          );
+        const insNode = this.conn.prepare(
+          `INSERT INTO tree_nodes(id, work_id, branch_id, parent_id, tier, beat, p_refs_json, progress, plan_json, snapshot_json, fact_refs_json, created_by, created_at)
+           VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        for (const n of p.nodes) {
+          insNode.run(
+            n.id,
+            p.workId,
+            p.branch.id,
+            n.parentId,
+            n.tier,
+            n.beat,
+            JSON.stringify(Array.isArray(n.p_refs) ? n.p_refs : []),
+            n.progress,
+            n.plan ? JSON.stringify(n.plan) : null,
+            JSON.stringify(n.snapshot),
+            JSON.stringify(Array.isArray(n.factRefs) ? n.factRefs : []),
+            n.createdBy,
+            isoToMs(n.createdAt),
+          );
+        }
+        const insCh = this.conn.prepare(
+          `INSERT INTO chapters(id, work_id, title, position, branch_id, node_id, pending_split, origin_chapter_id)
+           VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+        );
+        const insPara = this.conn.prepare(
+          'INSERT INTO paragraphs(id, chapter_id, text, origin, position) VALUES(?, ?, ?, ?, ?)',
+        );
+        let lastChapterId = '';
+        p.chapters.forEach((ch, ci) => {
+          insCh.run(
+            ch.id,
+            p.workId,
+            ch.title,
+            ci,
+            p.branch.id,
+            ch.nodeId || null,
+            ch.pendingSplit ? 1 : 0,
+            ch.originChapterId || null,
+          );
+          ch.paras.forEach((para, pi) => {
+            insPara.run(para.id, ch.id, para.text, para.ai ? 'ai' : 'user', pi);
+          });
+          lastChapterId = ch.id;
+        });
+        // 新枝设为当前：当前章 = 复制后的最后一章（无复制章 → ''）
+        const upd = this.conn
+          .prepare(
+            "UPDATE works SET active_branch_id = ?, active_chapter_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id = ?",
+          )
+          .run(p.branch.id, lastChapterId, p.workId);
+        if (Number(upd.changes) === 0) throw new Error('work-not-found');
+      });
+      tx();
+      return { ok: true };
+    } catch {
+      return { ok: false, code: 'fork-failed' };
     }
   }
 

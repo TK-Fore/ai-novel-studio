@@ -64,6 +64,8 @@ const bridge: ElectronIpcBridge = {
   workspace: {
     load: () => invokeClean('novel:workspace:load'),
     save: (snapshot) => invokeClean('novel:workspace:save', { snapshot }),
+    switchBranch: (workId, branchId) => invokeClean('novel:workspace:switchBranch', { workId, branchId }),
+    loadBranch: (workId, branchId) => invokeClean('novel:workspace:loadBranch', { workId, branchId }),
     worksList: () => invokeClean('novel:workspace:worksList'),
     currentWorkId: () => invokeClean('novel:workspace:currentWorkId'),
     workOpen: (workId) => invokeClean('novel:workspace:workOpen', { workId }),
@@ -79,6 +81,18 @@ const bridge: ElectronIpcBridge = {
     providersSave: (list) => invokeClean('novel:workspace:providersSave', { list }),
     selectionGet: () => invokeClean('novel:workspace:selectionGet'),
     selectionSet: (selection) => invokeClean('novel:workspace:selectionSet', { selection }),
+  },
+  worldtree: {
+    listBranches: (workId) => invokeClean('novel:worldtree:listBranches', { workId }),
+    listNodes: (branchId) => invokeClean('novel:worldtree:listNodes', { branchId }),
+    saveBranch: (branch) => invokeClean('novel:worldtree:saveBranch', { branch }),
+    appendNode: (node) => invokeClean('novel:worldtree:appendNode', { node }),
+    updateNodeProgress: (nodeId, progress) => invokeClean('novel:worldtree:updateNodeProgress', { nodeId, progress }),
+    deleteNode: (nodeId) => invokeClean('novel:worldtree:deleteNode', { nodeId }),
+    updateNodePlan: (nodeId, patch) => invokeClean('novel:worldtree:updateNodePlan', { nodeId, patch }),
+    appendNodeRefs: (nodeId, paraIds) => invokeClean('novel:worldtree:appendNodeRefs', { nodeId, paraIds }),
+    deleteBranch: (branchId) => invokeClean('novel:worldtree:deleteBranch', { branchId }),
+    fork: (plan) => invokeClean('novel:worldtree:fork', { plan }),
   },
   secret: {
     set: (providerId, secret) => invokeClean('novel:secret:set', { providerId, secret }),
@@ -158,6 +172,10 @@ const MAIN_WORLD_BOOTSTRAP = (rawBridge: unknown): void => {
     workspace: {
       load: (): Promise<unknown> => b.workspace.load(),
       save: (snapshot: unknown): Promise<unknown> => b.workspace.save(snapshot),
+      switchBranch: (workId: string, branchId: string): Promise<unknown> =>
+        b.workspace.switchBranch(workId, branchId),
+      loadBranch: (workId: string, branchId: string): Promise<unknown> =>
+        b.workspace.loadBranch(workId, branchId),
       worksList: (): Promise<unknown> => b.workspace.worksList(),
       currentWorkId: (): Promise<unknown> => b.workspace.currentWorkId(),
       workOpen: (workId: string): Promise<unknown> => b.workspace.workOpen(workId),
@@ -175,6 +193,21 @@ const MAIN_WORLD_BOOTSTRAP = (rawBridge: unknown): void => {
       providersSave: (list: unknown): Promise<unknown> => b.workspace.providersSave(list),
       selectionGet: (): Promise<unknown> => b.workspace.selectionGet(),
       selectionSet: (selection: unknown): Promise<unknown> => b.workspace.selectionSet(selection),
+    },
+    worldtree: {
+      listBranches: (workId: string): Promise<unknown> => b.worldtree.listBranches(workId),
+      listNodes: (branchId: string): Promise<unknown> => b.worldtree.listNodes(branchId),
+      saveBranch: (branch: unknown): Promise<unknown> => b.worldtree.saveBranch(branch),
+      appendNode: (node: unknown): Promise<unknown> => b.worldtree.appendNode(node),
+      updateNodeProgress: (nodeId: string, progress: string): Promise<unknown> =>
+        b.worldtree.updateNodeProgress(nodeId, progress),
+      deleteNode: (nodeId: string): Promise<unknown> => b.worldtree.deleteNode(nodeId),
+      updateNodePlan: (nodeId: string, patch: unknown): Promise<unknown> =>
+        b.worldtree.updateNodePlan(nodeId, patch),
+      appendNodeRefs: (nodeId: string, paraIds: readonly string[]): Promise<unknown> =>
+        b.worldtree.appendNodeRefs(nodeId, paraIds),
+      deleteBranch: (branchId: string): Promise<unknown> => b.worldtree.deleteBranch(branchId),
+      fork: (plan: unknown): Promise<unknown> => b.worldtree.fork(plan),
     },
     secret: {
       set: (providerId: string, secret: string): Promise<unknown> => b.secret.set(providerId, secret),

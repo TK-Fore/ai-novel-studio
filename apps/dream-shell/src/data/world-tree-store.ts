@@ -17,6 +17,8 @@
 import type { NodeProgress, TreeBranch, TreeNode } from '@novel/contracts';
 import type { WorldTreeRepo } from '@novel/usecase';
 import type { StorageLike } from './style-card-store.js';
+import { getNovelBridge, isElectronRuntime } from './runtime-env.js';
+import { createElectronWorldTreeRepo } from './electron-world-tree-store.js';
 
 export const WORLD_TREE_STORAGE_KEY = 'ai-novel-studio:world-tree-v1';
 
@@ -266,4 +268,45 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
   };
 
   return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, updateNodePlan, appendNodeRefs, deleteBranch };
+}
+
+/**
+ * 选数据层实现：Electron 桌面端 → SQLite（经 `window.novel.worldtree.*`，见 electron-world-tree-store.ts）；
+ * 浏览器 / 静态网页 / 未注入世界树桥的测试桩 → localStorage（与 v0.1 行为一致）。
+ */
+export function createWorldTreeRepo(opts: WorldTreeRepoOptions = {}): WorldTreeRepo {
+  if (isElectronRuntime()) {
+    try {
+      const api = getNovelBridge();
+      if (api && api.worldtree) return createElectronWorldTreeRepo();
+    } catch {
+      /* 桌面桥异常：回落本地实现 */
+    }
+  }
+  return createLocalWorldTreeRepo(opts);
+}
+
+/**
+ * 本地（localStorage）分岔落树：把新枝与复制出的节点追加进树键（`WORLD_TREE_STORAGE_KEY`）。
+ * 由 `LocalStorageStore.forkBranch` 调用（浏览器态没有主进程事务，章节与树键分两步写，尽力一致）。
+ * 键名只在本文件出现；非法形状直接忽略；写失败返回 false。
+ */
+export function applyForkToStorage(storage: StorageLike, branch: TreeBranch, nodes: readonly TreeNode[]): boolean {
+  if (!isBranchLike(branch)) return false;
+  try {
+    const st = parseState(storage.getItem(WORLD_TREE_STORAGE_KEY));
+    const idx = st.branches.findIndex((x) => x.id === branch.id);
+    if (idx >= 0) st.branches[idx] = branch;
+    else st.branches.push(branch);
+    for (const n of nodes) {
+      if (!isNodeLike(n)) continue;
+      const i = st.nodes.findIndex((x) => x.id === n.id);
+      if (i >= 0) st.nodes[i] = n;
+      else st.nodes.push(n);
+    }
+    storage.setItem(WORLD_TREE_STORAGE_KEY, JSON.stringify(st));
+    return true;
+  } catch {
+    return false;
+  }
 }

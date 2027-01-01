@@ -361,10 +361,10 @@ describe('undo · app.js 接线（静态断言）', () => {
     expect(code).not.toContain('var undoStack = []');
   });
 
-  it('旧 8 处清栈（9 次 `= []` 里含 1 次声明）全走 undoStack.clear()，一处都不许再赋空数组', () => {
+  it('清栈（原旧 8 处 + 切枝换正文 1 处）全走 undoStack.clear()，一处都不许再赋空数组', () => {
     expect(code).not.toMatch(/undoStack\s*=\s*\[\s*\]/);
     const clears = code.match(/undoStack\.clear\(\)/g) ?? [];
-    expect(clears.length).toBe(8);
+    expect(clears.length).toBe(9);
   });
 
   it('pushUndo 只 push，不再在本地做 30 上限 shift', () => {

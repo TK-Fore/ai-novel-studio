@@ -5,7 +5,7 @@
  * 1. 注册特权 scheme `app://` 并托管 `apps/dream-shell/dist`（`electron/protocol.ts`，每个响应带 CSP）；
  * 2. 打开主窗口（1360×900，minWidth 980 / minHeight 640），强隔离 `webPreferences`；
  * 3. 打开 userData 下的 `workspace.sqlite3`（`http.ts` 的 HTTP 代理 / `secrets.ts` 的 safeStorage 目录都在这里）；
- * 4. 注册四组 IPC 通道（workspace / secrets / http / updater）；
+ * 4. 注册五组 IPC 通道（workspace / worldtree / secrets / http / updater）；
  * 5. 导航与弹窗拦截：`will-navigate` 只放行自己的 origin；`window.open` 一律 deny；
  *    外链只经 `updater.openDownload()` → `shell.openExternal`，且只允许本仓库 Releases 前缀。
  *
@@ -26,6 +26,7 @@ import { isAllowedDownloadUrl } from './updater.js';
 import { HttpProxy } from './http.js';
 import { SecretStore, SafeStorageBackend, type SafeStorageLike } from './secrets.js';
 import { registerWorkspaceIpc } from './ipc/workspace.js';
+import { registerWorldtreeIpc } from './ipc/worldtree.js';
 import { registerSecretsIpc } from './ipc/secrets.js';
 import { registerHttpIpc } from './ipc/http.js';
 import { registerUpdaterIpc } from './ipc/updater.js';
@@ -187,6 +188,10 @@ export function startApplication(): void {
   }
 
   registerWorkspaceIpc(() => {
+    if (!db) throw new Error('数据库未就绪');
+    return db;
+  });
+  registerWorldtreeIpc(() => {
     if (!db) throw new Error('数据库未就绪');
     return db;
   });

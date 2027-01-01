@@ -20,7 +20,9 @@ import {
   type ModelSelection,
 } from '../provider-store.js';
 import type { ProviderConfig } from '@novel/dream-core';
+import type { TreeBranch, TreeNode } from '@novel/contracts';
 import { sanitizeTrashEntries, type TrashEntry } from '../shell/trash.js';
+import { applyForkToStorage } from './world-tree-store.js';
 
 /* ================= 存储键（与 v0.1 app.js 完全一致，不得改名，否则读不到历史数据） ================= */
 
@@ -48,6 +50,13 @@ export const BOOK_KEYS = {
   works: 'ai-novel-studio:works',
   workPrefix: 'ai-novel-studio:work:',
 } as const;
+
+/**
+ * v3 分枝章节缓存（浏览器端多枝存储）：`{ [workId]: { [branchId]: { docs, activeId } } }`。
+ * 当前枝始终以 workspace 键为权威；切枝时把旧枝放进这里，目标枝从这里换回 workspace 键。
+ * 桌面端不用该键（SQLite chapters.branch_id 按枝存）。
+ */
+export const BRANCH_DOCS_KEY = 'ai-novel-studio:branch-docs-v1';
 
 /* ================= 领域类型（对齐 app.js 的 state.docs / activeId / exportOpts） ================= */
 
@@ -105,6 +114,17 @@ export interface TrashedWorkMeta {
   deletedAt: number;
   origSortOrder: number;
   chapterCount: number;
+}
+
+/**
+ * 分岔提交载荷（FR-02）：新枝 + 复制出的节点 + 复制出的章节（由 usecase `planForkCopy` 产出，纯数据可 IPC）。
+ * 桌面端由主进程 `Database.forkBranch` 单事务落库；浏览器端由 LocalStorageStore 分两键尽力写。
+ */
+export interface ForkCommitPlan {
+  workId: string;
+  branch: TreeBranch;
+  nodes: TreeNode[];
+  chapters: WorkspaceDoc[];
 }
 
 /** 多书管理接口：桌面走 SQLite 语义命令，浏览器走 localStorage。 */
@@ -173,7 +193,7 @@ export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapsho
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
   const obj = parsed as Record<string, unknown>;
-  if (!isArray(obj.docs) || obj.docs.length === 0) return null;
+  if (!isArray(obj.docs)) return null;
 
   const docs: WorkspaceDoc[] = [];
   for (const d of obj.docs) {
@@ -199,12 +219,10 @@ export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapsho
     if (typeof doc.originChapterId === 'string' && doc.originChapterId) wd.originChapterId = doc.originChapterId;
     docs.push(wd);
   }
-  if (docs.length === 0) return null;
 
-  const activeId =
-    typeof obj.activeId === 'string' && docs.some((d) => d.id === obj.activeId)
-      ? obj.activeId
-      : docs[0]!.id;
+  const activeId = docs.length > 0
+    ? (typeof obj.activeId === 'string' && docs.some((d) => d.id === obj.activeId) ? obj.activeId : docs[0]!.id)
+    : '';
 
   const rawOpts = obj.exportOpts && typeof obj.exportOpts === 'object' && !Array.isArray(obj.exportOpts)
     ? (obj.exportOpts as Record<string, unknown>)
@@ -216,6 +234,15 @@ export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapsho
   };
   // 回收站：旧数据没有 trash 字段 → []；逐条容错由 sanitizeTrashEntries 负责。
   const trash = sanitizeTrashEntries(obj.trash);
+  // 空枝快照（切到空枝后保存 / 重启）：docs 为空但 activeBranchId 明确 → 合法，仍在「这条空枝」上；
+  // 旧格式（无 activeBranchId）的空 docs 仍视为无可用存档 → null。
+  if (docs.length === 0) {
+    if (typeof obj.activeBranchId === 'string' && obj.activeBranchId) {
+      const empty: WorkspaceSnapshot = { docs: [], activeId: '', exportOpts, trash, activeBranchId: obj.activeBranchId };
+      return empty;
+    }
+    return null;
+  }
   const snap: WorkspaceSnapshot = { docs, activeId, exportOpts, trash };
   if (typeof obj.activeBranchId === 'string' && obj.activeBranchId) snap.activeBranchId = obj.activeBranchId;
   return snap;
@@ -297,6 +324,15 @@ export interface WorkspacePort extends WorksPort {
   saveWorkspace(snapshot: WorkspaceSnapshot): Promise<void>;
   /** 把 legacy localStorage 键的原始值导入（迁移入口）；返回可解析出的快照。 */
   importLegacy(raw: LegacyRawData): Promise<WorkspaceSnapshot | null>;
+  /**
+   * 切枝（FR-01）：把工作集切到 `branchId`，返回该枝快照（空枝返回 null）。
+   * 桌面端写 `works.active_branch_id` + 该枝首章；浏览器端把当前枝存进分枝缓存后换入目标枝。
+   */
+  switchBranch?(workId: string, branchId: string): Promise<WorkspaceSnapshot | null>;
+  /** 读某枝快照（不切当前枝；FR-02 分岔读母枝章节用）；空枝 / 无数据 → null。 */
+  loadBranch?(workId: string, branchId: string): Promise<WorkspaceSnapshot | null>;
+  /** 分岔提交（FR-02）：新枝 + 复制节点 + 复制章节，并把新枝设为当前；失败整单不生效。 */
+  forkBranch?(plan: ForkCommitPlan): Promise<{ ok: boolean; code?: string }>;
   listProviders(): Promise<ProviderConfig[]>;
   saveProviders(list: ProviderConfig[]): Promise<void>;
   getSelection(): Promise<ModelSelection>;
@@ -341,6 +377,166 @@ export class LocalStorageStore implements WorkspacePort {
     } catch {
       // 隐私模式 / 配额满：静默
     }
+  }
+
+  /* ---- v3 分枝：切枝 / 读枝 / 分岔（浏览器端用 BRANCH_DOCS_KEY 存档非当前枝） ---- */
+
+  private readBranchCache(): BranchDocsCache {
+    const s = this.store;
+    if (!s) return {};
+    try {
+      const raw = s.getItem(BRANCH_DOCS_KEY);
+      if (!raw) return {};
+      return sanitizeBranchDocs(JSON.parse(raw));
+    } catch {
+      return {};
+    }
+  }
+
+  private writeBranchCache(cache: BranchDocsCache): boolean {
+    const s = this.store;
+    if (!s) return false;
+    try {
+      s.setItem(BRANCH_DOCS_KEY, JSON.stringify(cache));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * 切枝（FR-01）：把当前枝存进分枝缓存 → 换入目标枝的 docs（写回 workspace 键 + 当前书的 work:<id>）。
+   * 目标枝是空枝（无缓存）→ 返回 null，并把 workspace 键写成「空 docs + activeBranchId」（重启仍停在这条空枝）。
+   */
+  async switchBranch(workId: string, branchId: string): Promise<WorkspaceSnapshot | null> {
+    const s = this.store;
+    if (!s || !workId || !branchId) return null;
+    let raw: string | null = null;
+    try {
+      raw = s.getItem(LS_KEYS.workspace);
+    } catch {
+      return null;
+    }
+    const cur = buildWorkspaceSnapshot(raw);
+    const curBranch = cur?.activeBranchId || 'main';
+    const cache = this.readBranchCache();
+    const bookCache = cache[workId] ?? (cache[workId] = {});
+    if (cur) bookCache[curBranch] = { docs: cur.docs, activeId: cur.activeId };
+    if (branchId === curBranch) {
+      this.writeBranchCache(cache);
+      return cur;
+    }
+    const target = bookCache[branchId] ?? null;
+    this.writeBranchCache(cache);
+    const exportOpts = cur?.exportOpts ?? { ...DEFAULT_EXPORT_OPTS };
+    const trash = cur?.trash ?? [];
+    const idx = this.readWorksIndex();
+    const isCurrent = !idx.currentWorkId || idx.currentWorkId === workId;
+    if (!target || target.docs.length === 0) {
+      const empty: WorkspaceSnapshot = { docs: [], activeId: '', exportOpts, trash, activeBranchId: branchId };
+      if (isCurrent) {
+        try {
+          const ser = serializeWorkspaceSnapshot(empty);
+          s.setItem(LS_KEYS.workspace, ser);
+          if (idx.currentWorkId) s.setItem(BOOK_KEYS.workPrefix + workId, ser);
+        } catch {
+          /* 配额满：仍返回空枝 */
+        }
+      }
+      return null;
+    }
+    const activeId = target.activeId && target.docs.some((d) => d.id === target.activeId)
+      ? target.activeId
+      : target.docs[0]!.id;
+    const next: WorkspaceSnapshot = { docs: target.docs, activeId, exportOpts, trash, activeBranchId: branchId };
+    if (isCurrent) {
+      try {
+        const ser = serializeWorkspaceSnapshot(next);
+        s.setItem(LS_KEYS.workspace, ser);
+        if (idx.currentWorkId) s.setItem(BOOK_KEYS.workPrefix + workId, ser);
+      } catch {
+        return null;
+      }
+    }
+    return next;
+  }
+
+  /** 读某枝快照（不切当前枝；当前枝直接读 workspace 键，其它枝读分枝缓存）；空枝 → null。 */
+  async loadBranch(workId: string, branchId: string): Promise<WorkspaceSnapshot | null> {
+    const s = this.store;
+    if (!s || !workId || !branchId) return null;
+    let raw: string | null = null;
+    try {
+      raw = s.getItem(LS_KEYS.workspace);
+    } catch {
+      return null;
+    }
+    const cur = buildWorkspaceSnapshot(raw);
+    const curBranch = cur?.activeBranchId || 'main';
+    const idx = this.readWorksIndex();
+    const isCurrentBook = !idx.currentWorkId || idx.currentWorkId === workId;
+    if (isCurrentBook && branchId === curBranch) return cur;
+    const hit = this.readBranchCache()[workId]?.[branchId];
+    if (!hit || hit.docs.length === 0) return null;
+    return {
+      docs: hit.docs,
+      activeId: hit.activeId && hit.docs.some((d) => d.id === hit.activeId) ? hit.activeId : hit.docs[0]!.id,
+      exportOpts: cur?.exportOpts ?? { ...DEFAULT_EXPORT_OPTS },
+      trash: cur?.trash ?? [],
+      activeBranchId: branchId,
+    };
+  }
+
+  /**
+   * 分岔（FR-02）：新枝 + 复制节点写树键；复制章写分枝缓存并把工作区切到新枝（最后一章为当前章）。
+   * 浏览器端无主进程事务：按「树 → 缓存 → 工作区」顺序写，中途失败尽力回滚（删掉刚写的新枝节点）。
+   */
+  async forkBranch(plan: ForkCommitPlan): Promise<{ ok: boolean; code?: string }> {
+    const s = this.store;
+    if (!s || !plan || !plan.workId || !plan.branch || typeof plan.branch.id !== 'string' || !plan.branch.id) {
+      return { ok: false, code: 'bad-args' };
+    }
+    let raw: string | null = null;
+    try {
+      raw = s.getItem(LS_KEYS.workspace);
+    } catch {
+      return { ok: false, code: 'fork-failed' };
+    }
+    const cur = buildWorkspaceSnapshot(raw);
+    const curBranch = cur?.activeBranchId || 'main';
+    const cache = this.readBranchCache();
+    const bookCache = cache[plan.workId] ?? (cache[plan.workId] = {});
+    if (cur && cur.docs.length > 0) bookCache[curBranch] = { docs: cur.docs, activeId: cur.activeId };
+    const branch: TreeBranch = {
+      ...plan.branch,
+      workId: plan.workId,
+      isMain: false,
+      status: plan.branch.status || 'active',
+    };
+    if (!applyForkToStorage(s, branch, plan.nodes || [])) return { ok: false, code: 'fork-failed' };
+    const chapters = Array.isArray(plan.chapters) ? plan.chapters : [];
+    const activeId = chapters.length ? chapters[chapters.length - 1]!.id : '';
+    if (chapters.length) bookCache[branch.id] = { docs: chapters, activeId };
+    if (!this.writeBranchCache(cache)) return { ok: false, code: 'fork-failed' };
+    const idx = this.readWorksIndex();
+    const isCurrent = !idx.currentWorkId || idx.currentWorkId === plan.workId;
+    if (isCurrent) {
+      const next: WorkspaceSnapshot = {
+        docs: chapters,
+        activeId,
+        exportOpts: cur?.exportOpts ?? { ...DEFAULT_EXPORT_OPTS },
+        trash: cur?.trash ?? [],
+        activeBranchId: branch.id,
+      };
+      try {
+        const ser = serializeWorkspaceSnapshot(next);
+        s.setItem(LS_KEYS.workspace, ser);
+        if (idx.currentWorkId) s.setItem(BOOK_KEYS.workPrefix + plan.workId, ser);
+      } catch {
+        return { ok: false, code: 'fork-failed' };
+      }
+    }
+    return { ok: true };
   }
 
   async importLegacy(raw: LegacyRawData): Promise<WorkspaceSnapshot | null> {
@@ -458,6 +654,22 @@ export class LocalStorageStore implements WorkspacePort {
     if (!w) return;
     let payload: string | null = null;
     try { payload = s?.getItem(BOOK_KEYS.workPrefix + id) ?? null; } catch { /* ignore */ }
+    // v3 多枝：分枝缓存（其它枝的章）一并放进 payload（_branchDocs），恢复时写回缓存；只存当前枝会丢章。
+    const cache = this.readBranchCache();
+    const branchDocs = cache[id] ?? null;
+    if (branchDocs) {
+      let base: Record<string, unknown> = {};
+      if (payload) {
+        try {
+          const pv = JSON.parse(payload) as unknown;
+          if (pv && typeof pv === 'object' && !Array.isArray(pv)) base = pv as Record<string, unknown>;
+        } catch { /* 原文不是 JSON：丢弃，仅保留分枝缓存 */ }
+      }
+      base._branchDocs = branchDocs;
+      payload = JSON.stringify(base);
+      delete cache[id];
+      this.writeBranchCache(cache);
+    }
     idx.trash.push({
       id, name: w.name, deletedAt: Date.now(), origSortOrder: w.sortOrder,
       chapterCount: w.chapterCount, payload,
@@ -486,8 +698,21 @@ export class LocalStorageStore implements WorkspacePort {
     const occupied = idx.works.some((w) => w.id === trashId);
     const restoreId = occupied ? newId : trashId;
     try {
-      if (t.payload) s?.setItem(BOOK_KEYS.workPrefix + restoreId, t.payload);
-      else if (s) s.setItem(BOOK_KEYS.workPrefix + restoreId, serializeWorkspaceSnapshot({
+      if (t.payload) {
+        // v3 多枝：payload 里的 _branchDocs 是删书时存的分枝缓存（其它枝的章）→ 写回缓存
+        try {
+          const pv = JSON.parse(t.payload) as unknown;
+          if (pv && typeof pv === 'object' && !Array.isArray(pv)) {
+            const bd = (pv as Record<string, unknown>)._branchDocs;
+            if (bd && typeof bd === 'object' && !Array.isArray(bd)) {
+              const cache = this.readBranchCache();
+              cache[restoreId] = sanitizeBranchDocs({ [restoreId]: bd })[restoreId] ?? {};
+              this.writeBranchCache(cache);
+            }
+          }
+        } catch { /* payload 非 JSON：原样写回 */ }
+        s?.setItem(BOOK_KEYS.workPrefix + restoreId, t.payload);
+      } else if (s) s.setItem(BOOK_KEYS.workPrefix + restoreId, serializeWorkspaceSnapshot({
         docs: [{ id: `${restoreId}-d1`, title: '第 1 章', paras: [] }],
         activeId: `${restoreId}-d1`, exportOpts: { ...DEFAULT_EXPORT_OPTS }, trash: [],
       }));
@@ -512,6 +737,34 @@ export class LocalStorageStore implements WorkspacePort {
     idx.trash = [];
     this.writeWorksIndex(idx);
   }
+}
+
+/* ================= v3 分枝章节缓存（浏览器端多枝存储） ================= */
+
+export interface BranchDocsEntry {
+  docs: WorkspaceDoc[];
+  activeId: string;
+}
+export type BranchDocsCache = Record<string, Record<string, BranchDocsEntry>>;
+
+/** 逐字段容错：坏条目跳过（用 buildWorkspaceSnapshot 复用文档/段落校验）。 */
+function sanitizeBranchDocs(raw: unknown): BranchDocsCache {
+  const out: BranchDocsCache = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [workId, books] of Object.entries(raw as Record<string, unknown>)) {
+    if (!books || typeof books !== 'object' || Array.isArray(books)) continue;
+    const inner: Record<string, BranchDocsEntry> = {};
+    for (const [branchId, entry] of Object.entries(books as Record<string, unknown>)) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const e = entry as { docs?: unknown; activeId?: unknown };
+      const snap = buildWorkspaceSnapshot(
+        JSON.stringify({ docs: e.docs ?? [], activeId: e.activeId ?? '', activeBranchId: branchId }),
+      );
+      if (snap && snap.docs.length) inner[branchId] = { docs: snap.docs, activeId: snap.activeId };
+    }
+    if (Object.keys(inner).length) out[workId] = inner;
+  }
+  return out;
 }
 
 /* ================= 多书索引（浏览器 localStorage 内部结构） ================= */

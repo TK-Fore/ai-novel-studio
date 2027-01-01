@@ -32,6 +32,16 @@ export function registerWorkspaceIpc(getDb: () => Database): void {
     return true;
   });
 
+  // 切枝（FR-01）：改 active_branch_id + active_chapter_id（该枝首章），返回该枝快照；空枝返回 null。
+  ipcMain.handle('novel:workspace:switchBranch', (_event, args: unknown) =>
+    getDb().workspaceSetActiveBranch(reqString(args, 'workId'), reqString(args, 'branchId')),
+  );
+
+  // 读某枝快照（不切当前枝；FR-02 分岔读母枝章节用）；无章返回 null。
+  ipcMain.handle('novel:workspace:loadBranch', (_event, args: unknown) =>
+    getDb().workspaceLoadBranch(reqString(args, 'workId'), reqString(args, 'branchId')),
+  );
+
   ipcMain.handle('novel:workspace:worksList', () => getDb().worksList());
   ipcMain.handle('novel:workspace:currentWorkId', () => getDb().currentWorkId());
 

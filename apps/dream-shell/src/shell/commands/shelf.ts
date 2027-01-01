@@ -120,7 +120,10 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
 
   /* ---- store 同步（异步；内存 books 同步操作，失败不打断写作） ---- */
   function snapshotOfBook(b: any) {
-    return { docs: b.docs, activeId: b.activeDocId, exportOpts: state.exportOpts, trash: b.trash || [] };
+    var snap: any = { docs: b.docs, activeId: b.activeDocId, exportOpts: state.exportOpts, trash: b.trash || [] };
+    var bid = b.activeBranchId || state.activeBranchId || 'main';
+    if (bid && bid !== 'main') snap.activeBranchId = bid;
+    return snap;
   }
   function queueShelfSave() {
     if (shelfSaveTimer) { clearTimeout(shelfSaveTimer); shelfSaveTimer = null; }
@@ -133,17 +136,126 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
       });
     }, 350);
   }
+  /**
+   * 落盘当前书（清防抖 timer + 立刻写 store）。
+   * 返回 Promise<boolean>：true = 已写成功（或无需写），false = 写失败（切枝前 flush 据此中止切枝，FR-01 规则 3）。
+   */
   function flushCurrentBookSync() {
     if (shelfSaveTimer) { clearTimeout(shelfSaveTimer); shelfSaveTimer = null; }
     var b = curBook();
-    if (!b) return Promise.resolve();
+    if (!b) return Promise.resolve(true);
     if (activeDoc()) commands().editor.syncActiveFromDom();
     b.docs = state.docs; b.trash = state.trash; b.activeDocId = state.activeId;
+    b.activeBranchId = state.activeBranchId || b.activeBranchId || 'main';
     b.chapterCount = b.docs.length;
     b.charCount = bookWords(b);
     b.updatedAt = Date.now();
-    if (!shelfBootstrapped) return Promise.resolve();
-    return worksStore.saveWorkspace(snapshotOfBook(b)).catch(function (e: any) { recordError('shelf.flush', e); });
+    if (!shelfBootstrapped) return Promise.resolve(true);
+    return worksStore.saveWorkspace(snapshotOfBook(b)).then(function () { return true; }).catch(function (e: any) {
+      recordError('shelf.flush', e);
+      return false;
+    });
+  }
+
+  /* ---- v3 分枝（FR-01 切枝换正文 / FR-02 分岔）：工作集整套换成目标枝 ---- */
+
+  /** 空枝（没有章节）：清空编辑器 DOM（renderEditor 对无 activeDoc 直接 return，旧正文会残留在 DOM 里）。 */
+  function clearEditorDom() {
+    try {
+      var t = $('#docTitle');
+      if (t) t.value = '';
+      var p = $('#prose');
+      if (p) p.innerHTML = '';
+    } catch (e) { /* DOM 不在（无头测试）：忽略 */ }
+  }
+
+  /**
+   * 把「某枝快照」装进内存书 + 编辑器（切枝 / 分岔完成共用）：
+   * docs / activeId / activeBranchId 一起换；撤销栈清空（FR-01 规则 3）；章节列表、编辑器、状态栏重绘。
+   * snap 为 null = 空枝（docs 置空）。返回 false 表示 bookId 不在内存书单里。
+   */
+  function applyBranchDocs(bookId: any, branchId: any, snap: any) {
+    var b = bookById(bookId);
+    if (!b) return false;
+    var docs = snap && Array.isArray(snap.docs) ? snap.docs : [];
+    var activeId = snap && typeof snap.activeId === 'string' ? snap.activeId : '';
+    if (docs.length && !docs.some(function (d: any) { return d.id === activeId; })) activeId = docs[0].id;
+    b.docs = docs;
+    b.activeDocId = activeId;
+    b.activeBranchId = branchId || (snap && snap.activeBranchId) || 'main';
+    if (snap && Array.isArray(snap.trash)) b.trash = snap.trash;
+    b.chapterCount = b.docs.length;
+    b.charCount = bookWords(b);
+    b.updatedAt = Date.now();
+    if (bookId === currentBookId) {
+      state.activeBranchId = b.activeBranchId;
+      if (docs.length) ctx.doc.replaceDocs(docs, activeId);
+      else ctx.doc.replaceDocs([], '');
+      if (snap && Array.isArray(snap.trash)) state.trash = snap.trash;
+      undoStack.clear();
+      commands().editor.hideToolbar(); commands().drawer.closeDrawer(); commands().ghost.removeGhost();
+      commands().chapters.renderDocList();
+      commands().editor.renderEditor();
+      if (!docs.length) clearEditorDom();
+      commands().editor.updateStatusBar();
+      renderBookLabel();
+    }
+    return true;
+  }
+
+  /**
+   * 切枝（FR-01）：先强制 flush 当前章（失败 → 中止，不切）→ store 切枝 → 工作集换成目标枝。
+   * 返回 `{ ok, reason?, snap? }`：reason='flush-failed'（保存失败，未切换）/ 'switch-failed' / 'unsupported'；snap=null 表示空枝。
+   */
+  function switchBranch(bookId: any, branchId: any) {
+    if (typeof worksStore.switchBranch !== 'function') return Promise.resolve({ ok: false, reason: 'unsupported' });
+    return flushCurrentBookSync().then(function (okFlush: any) {
+      if (okFlush === false) return { ok: false, reason: 'flush-failed' };
+      return worksStore.switchBranch(bookId, branchId).then(function (snap: any) {
+        if (!applyBranchDocs(bookId, branchId, snap)) return { ok: false, reason: 'no-book' };
+        return { ok: true, snap: snap === undefined ? null : snap };
+      });
+    }).catch(function (e: any) {
+      recordError('shelf.switchBranch', e);
+      return { ok: false, reason: 'switch-failed' };
+    });
+  }
+
+  /**
+   * 分岔提交（FR-02）：先 flush 当前章 → store 单事务写（新枝 + 复制节点 + 复制章节 + 新枝设为当前）
+   * → 把 plan.chapters（新枝章节）装进工作集（当前章 = 最后一章）。
+   * 返回 `{ ok, reason? }`。
+   */
+  function forkBranch(plan: any) {
+    if (typeof worksStore.forkBranch !== 'function') return Promise.resolve({ ok: false, reason: 'unsupported' });
+    if (!plan || !plan.branch || !plan.branch.id) return Promise.resolve({ ok: false, reason: 'bad-args' });
+    return flushCurrentBookSync().then(function (okFlush: any) {
+      if (okFlush === false) return { ok: false, reason: 'flush-failed' };
+      return worksStore.forkBranch(plan).then(function (r: any) {
+        if (!r || !r.ok) return { ok: false, reason: (r && r.code) || 'fork-failed' };
+        var chapters = Array.isArray(plan.chapters) ? plan.chapters : [];
+        var activeId = chapters.length ? chapters[chapters.length - 1].id : '';
+        applyBranchDocs(plan.workId, plan.branch.id, { docs: chapters, activeId: activeId, activeBranchId: plan.branch.id });
+        return { ok: true };
+      });
+    }).catch(function (e: any) {
+      recordError('shelf.forkBranch', e);
+      return { ok: false, reason: 'fork-failed' };
+    });
+  }
+
+  /**
+   * 读某枝章节（不切当前枝；worldtree 分岔时读母枝章节用）：
+   * 当前枝直接用 state.docs（含未落盘的最新编辑）；其它枝走 store.loadBranch。
+   */
+  function loadBranchDocs(bookId: any, branchId: any) {
+    var b = bookById(bookId);
+    var curBranch = (b && b.activeBranchId) || state.activeBranchId || 'main';
+    if (bookId === currentBookId && branchId === curBranch) return Promise.resolve((state.docs || []).slice());
+    if (typeof worksStore.loadBranch !== 'function') return Promise.resolve([]);
+    return worksStore.loadBranch(bookId, branchId).then(function (snap: any) {
+      return snap && Array.isArray(snap.docs) ? snap.docs : [];
+    }).catch(function () { return []; });
   }
 
   /* ---- 书架渲染（F9：只算视图模型推快照，DOM 由 ShelfIsland 渲染） ---- */
@@ -245,7 +357,9 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
     if (!b) return;
     if (id === currentBookId) {
       ctx.doc.replaceDocs(b.docs, b.activeDocId || (b.docs[0] ? b.docs[0].id : ''));
+      if (!b.docs.length) clearEditorDom();
       state.trash = b.trash || [];
+      state.activeBranchId = b.activeBranchId || 'main';
       commands().chapters.renderDocList(); commands().editor.renderEditor(); renderBookLabel(); commands().editor.updateStatusBar();
       showEditorLayer();
       return;
@@ -255,19 +369,26 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
       return worksStore.openWork(id);
     }).then(function (snap: any) {
       currentBookId = id;
-      // 用 store 返回的真实正文填充内存书对象（桌面端只预载了当前书，其余书必须在这里读取）。
-      if (snap && snap.docs && snap.docs.length) {
+      // v3：读取目标书的当前分枝（非主线才显式有 activeBranchId）；snap 存在但 docs 为空 = 空枝，不补「第 1 章」
+      b.activeBranchId = (snap && typeof snap.activeBranchId === 'string' && snap.activeBranchId) || 'main';
+      if (snap && Array.isArray(snap.docs)) {
         b.docs = snap.docs;
         b.trash = snap.trash || [];
-        b.activeDocId = snap.activeId;
+        b.activeDocId = snap.activeId || '';
       }
       var bookActive = b.activeDocId || (b.docs[0] ? b.docs[0].id : '');
-      if (!b.docs.length) {
+      if (!b.docs.length && !snap) {
         var fresh = { id: uid('d'), title: '第 1 章 无题', paras: [{ id: uid('p'), text: '', ai: false }] };
         b.docs.push(fresh); bookActive = fresh.id; b.activeDocId = fresh.id;
       }
+      if (b.docs.length && !b.docs.some(function (d: any) { return d.id === bookActive; })) {
+        bookActive = b.docs[0].id;
+        b.activeDocId = bookActive;
+      }
+      state.activeBranchId = b.activeBranchId;
       ctx.doc.replaceDocs(b.docs, bookActive); // 引用镜像：后续编辑直接落到这本书
       state.trash = b.trash || [];
+      if (!b.docs.length) clearEditorDom();
       undoStack.clear();
       commands().editor.hideToolbar(); commands().drawer.closeDrawer(); commands().ghost.removeGhost();
       b.updatedAt = Date.now();
@@ -357,6 +478,7 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
       var b = {
         id: rid, name: entry.name, pinned: false, updatedAt: Date.now(),
         docs: entry.snapshot.docs, activeDocId: entry.snapshot.activeId, trash: entry.snapshot.trash,
+        activeBranchId: entry.snapshot.activeBranchId || 'main',
         chapterCount: entry.snapshot.docs.length, charCount: bookWords({ docs: entry.snapshot.docs })
       };
       books.push(b);
@@ -415,6 +537,7 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
           b0 = {
             id: id, name: '我的第一本书', pinned: false, updatedAt: Date.now(),
             docs: state.docs, activeDocId: state.activeId, trash: state.trash,
+            activeBranchId: state.activeBranchId || 'main',
             chapterCount: state.docs.length, charCount: bookWords({ docs: state.docs })
           };
           return worksStore.createWork(id, b0.name).then(function () {
@@ -435,10 +558,15 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
         // 先保存编辑器里可能存在的默认种子（避免覆盖），再加载目标书
         return worksStore.openWork(want.id).then(function (snap: any) {
           var b = bookById(want.id);
-          if (snap && snap.docs && snap.docs.length) {
-            b.docs = snap.docs; b.activeDocId = snap.activeId; b.trash = snap.trash || [];
-            ctx.doc.replaceDocs(snap.docs, snap.activeId); state.trash = snap.trash || [];
+          if (snap && Array.isArray(snap.docs)) {
+            // v3：snap 带当前分枝（非主线才显式有 activeBranchId）；docs 为空 = 停在该书的空枝上
+            b.activeBranchId = (typeof snap.activeBranchId === 'string' && snap.activeBranchId) || 'main';
+            b.docs = snap.docs; b.activeDocId = snap.activeId || (snap.docs[0] ? snap.docs[0].id : ''); b.trash = snap.trash || [];
+            state.activeBranchId = b.activeBranchId;
+            ctx.doc.replaceDocs(b.docs, b.activeDocId); state.trash = b.trash;
+            if (!b.docs.length) clearEditorDom();
           } else {
+            b.activeBranchId = state.activeBranchId || 'main';
             b.docs = state.docs; b.activeDocId = state.activeId; b.trash = state.trash;
             worksStore.saveWorkspace(snapshotOfBook(b)).catch(function () {});
           }
@@ -498,6 +626,7 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
     renderBookLabel, showShelfLayer, showEditorLayer, openBook, openCardMenu, closeCardMenu, doBookOp,
     confirmDeleteBook, syncShelfTrashStore, restoreBook, purgeShelfTrash, emptyShelfTrash, openShelfTrashDlg,
     createBook, askNewBook, bootShelf, toggleShelf, pickBook, pickerMore, pickerMark, pickerToggle, setShelfView,
+    switchBranch, forkBranch, loadBranchDocs, applyBranchDocs,
     getCurrentBookId(): string { return currentBookId; },
     isBootstrapped(): boolean { return shelfBootstrapped; },
   };

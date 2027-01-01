@@ -15,6 +15,8 @@ export interface NovelBridgeApi {
   workspace: {
     load(): Promise<unknown>;
     save(snapshot: unknown): Promise<unknown>;
+    switchBranch(workId: string, branchId: string): Promise<unknown>;
+    loadBranch(workId: string, branchId: string): Promise<unknown>;
     worksList(): Promise<unknown>;
     currentWorkId(): Promise<unknown>;
     workOpen(workId: string): Promise<unknown>;
@@ -30,6 +32,19 @@ export interface NovelBridgeApi {
     providersSave(list: unknown): Promise<unknown>;
     selectionGet(): Promise<unknown>;
     selectionSet(selection: unknown): Promise<unknown>;
+  };
+  /** 世界树（v1.0 分枝章节模型；options 里兼容旧桩可不给该字段）。 */
+  worldtree?: {
+    listBranches(workId: string): Promise<unknown>;
+    listNodes(branchId: string): Promise<unknown>;
+    saveBranch(branch: unknown): Promise<unknown>;
+    appendNode(node: unknown): Promise<unknown>;
+    updateNodeProgress(nodeId: string, progress: string): Promise<unknown>;
+    deleteNode(nodeId: string): Promise<unknown>;
+    updateNodePlan(nodeId: string, patch: unknown): Promise<unknown>;
+    appendNodeRefs(nodeId: string, paraIds: readonly string[]): Promise<unknown>;
+    deleteBranch(branchId: string): Promise<unknown>;
+    fork(plan: unknown): Promise<unknown>;
   };
   secret: {
     set(providerId: string, secret: string): Promise<unknown>;

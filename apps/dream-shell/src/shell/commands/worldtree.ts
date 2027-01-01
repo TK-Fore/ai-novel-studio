@@ -26,6 +26,7 @@ import {
   buildTreeView,
   isNodeProgress,
   layoutTree,
+  planForkCopy,
   PROGRESS_MARKS,
   type BranchListView,
   type MomentView,
@@ -192,18 +193,98 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     setWorldtree({ detailOpen: false });
   }
 
-  /** 切换当前分枝（行名点一下）→ 该枝首节点选中。 */
+  /** 是否有未采纳的 AI 草稿（ghost ready）；没有 ghost 能力 → false。 */
+  function hasUnacceptedDraft(): boolean {
+    try {
+      var ghost = ctx.commands && ctx.commands.ghost && typeof ctx.commands.ghost.getGhost === 'function'
+        ? ctx.commands.ghost.getGhost() : null;
+      return !!ghost && ghost.state === 'ready';
+    } catch {
+      return false;
+    }
+  }
+
+  /** 找节点所在的分枝行；找不到 → null。 */
+  function findNodeRow(nodeId: string): any {
+    var view = getWorldtree().view;
+    if (!view) return null;
+    for (var i = 0; i < view.rows.length; i++) {
+      if (view.rows[i]!.nodes.some(function (c) { return c.id === nodeId; })) return view.rows[i];
+    }
+    return null;
+  }
+
+  /** 当前工作枝的全部章节（ctx.doc.getDocs；无则 []）。 */
+  function currentDocsAll(): any[] {
+    try {
+      if (ctx.doc && typeof ctx.doc.getDocs === 'function') {
+        var ds = ctx.doc.getDocs();
+        return Array.isArray(ds) ? ds : [];
+      }
+    } catch { /* 无文档能力 */ }
+    return [];
+  }
+
+  /** 分岔点所在枝的章节（当前枝走 state.docs；其它枝经 shelf.loadBranchDocs 读）。 */
+  async function sourceChapters(branchId: string): Promise<any[]> {
+    var shelf = ctx.commands && ctx.commands.shelf;
+    if (!shelf) return [];
+    try {
+      if (typeof shelf.loadBranchDocs === 'function') {
+        var list = await shelf.loadBranchDocs(workId(), branchId);
+        return Array.isArray(list) ? list : [];
+      }
+    } catch { /* 读取失败按无章节处理 */ }
+    return [];
+  }
+
+  /**
+   * 切换当前分枝（FR-01 切枝换正文）：
+   *  - 有未采纳 AI 草稿 → 先确认（取消则不切）；
+   *  - 先 flush 当前章（失败中止 + toast「保存失败，未切换」）；
+   *  - 工作集换成目标枝（章节目录 / 正文 / 当前节点 / 状态栏 / 顶栏分枝名），撤销栈清空；
+   *  - 树视图只换高亮（画布不换，D7）；空枝也能切过去（选中清空）。
+   */
   async function switchBranch(branchId: string): Promise<TreeView | null> {
     var cur = getWorldtree();
     var view = cur.view;
     if (!view) return null;
     var row = view.rows.find(function (r) { return r.branchId === branchId; });
     if (!row) return null;
+    var switching = (cur.activeBranchId || '') !== branchId;
+    if (switching && hasUnacceptedDraft() && ctx.commands && ctx.commands.system && typeof ctx.commands.system.openConfirmDlg === 'function') {
+      ctx.commands.system.openConfirmDlg(
+        '切枝会丢弃未采纳草稿，继续？',
+        '当前有一段还没采纳的 AI 草稿，切到别的分枝会把它丢掉。',
+        function () { void doSwitchBranch(branchId); },
+      );
+      return getWorldtree().view;
+    }
+    return doSwitchBranch(branchId);
+  }
+
+  /** 真正执行切枝（已经过草稿确认）。 */
+  async function doSwitchBranch(branchId: string): Promise<TreeView | null> {
+    var cur = getWorldtree();
+    var view = cur.view;
+    if (!view) return null;
+    var row = view.rows.find(function (r) { return r.branchId === branchId; });
+    if (!row) return null;
+    var switching = (cur.activeBranchId || '') !== branchId;
+    var label = row.name || '未命名分枝';
+    var shelf = ctx.commands && ctx.commands.shelf;
+    if (switching && shelf && typeof shelf.switchBranch === 'function') {
+      var res = await shelf.switchBranch(workId(), branchId);
+      if (!res || !res.ok) {
+        if (res && res.reason === 'flush-failed') toast('保存失败，未切换');
+        else if (!res || res.reason !== 'unsupported') toast('切换分枝失败，未改动任何内容');
+        return null;
+      }
+    }
     var firstId = row.nodes[0] ? row.nodes[0].id : '';
-    // 空枝也能切过去（管理器里「切到这里」）：选中清空、不替它挑节点
     var next = await load({ activeBranchId: branchId, selectedId: firstId, momentOf: firstId, detailOpen: firstId ? cur.detailOpen : false });
-    if (cur.activeBranchId !== branchId) {
-      toast(firstId ? `已切到「${row.name || '未命名分枝'}」，正文跟着换了` : `已切到「${row.name || '未命名分枝'}」（空枝，还没有节点）`);
+    if (switching) {
+      toast(firstId ? `已切到「${label}」，正文已换成该枝` : `已切到「${label}」（还没有章节）`);
     }
     return next;
   }
@@ -217,56 +298,88 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     return n;
   }
 
-  /** 从这里分岔（最小切片）：新建一条枝（默认名「分岔 N」），枝头节点挂在分岔点右侧；
-   *  新枝成为当前，toast「已在 N 处开新分枝」。 */
+  /**
+   * 从这里分岔（FR-02）：复制「祖先链 + 分岔点」为新节点、复制绑定在链上的章节；
+   * 新枝默认名「分岔 N」，新枝设为当前（当前章 = 复制后的最后一章），toast「已建立「分岔 N」，已切到该枝」。
+   * 单事务提交走 `shelf.forkBranch`（Electron：主进程 Database.forkBranch；浏览器：LocalStorageStore.forkBranch）；
+   * 没有提交能力（纯仓库演示 / 旧测试桩）时回退：只把新枝与复制节点写进树仓（不复制章节）。
+   */
   async function forkAt(nodeId: string): Promise<{ ok: boolean; branchId?: string; nodeId?: string }> {
     var cur = getWorldtree();
     var wid = workId();
     var view = cur.view;
     if (!view) return { ok: false };
-    var fromNode: any = null;
-    for (var i = 0; i < view.rows.length; i++) {
-      var hit = view.rows[i]!.nodes.find(function (c) { return c.id === nodeId; });
-      if (hit) { fromNode = hit; break; }
-    }
-    if (!fromNode) return { ok: false };
+    var row = findNodeRow(nodeId);
+    if (!row) return { ok: false };
+    var parentBranchId = row.branchId as string;
+    var sourceNodes: TreeNode[] = [];
+    try {
+      var listed = await repo.listNodes(parentBranchId);
+      if (Array.isArray(listed)) sourceNodes = listed;
+    } catch { sourceNodes = []; }
+    var chapters = await sourceChapters(parentBranchId);
     var no = await nextForkNo(wid);
     var branchId = `branch-${no}-${Date.now().toString(36)}`;
-    var b: TreeBranch = {
+    var now = nowIso();
+    var seq = 0;
+    var plan = planForkCopy({
+      sourceBranchId: parentBranchId,
+      newBranchId: branchId,
+      forkNodeId: nodeId,
+      nodes: sourceNodes,
+      chapters: chapters,
+      newId: function (prefix) {
+        seq += 1;
+        return `${prefix}-${Date.now().toString(36)}-${no}-${seq}`;
+      },
+      now: now,
+    });
+    if (!plan || !plan.nodes.length) return { ok: false };
+    var branch: TreeBranch = {
       id: branchId,
       workId: wid,
       name: `分岔 ${no}`,
       isMain: false,
-      parentBranchId: fromNode.branchId,
+      parentBranchId: parentBranchId,
       forkedAtNodeId: nodeId,
-      createdAt: nowIso(),
+      createdAt: now,
+      updatedAt: now,
+      status: 'active',
     };
-    if (typeof repo.saveBranch !== 'function') return { ok: false };
-    var saved = await repo.saveBranch(b);
-    if (!saved || !saved.ok) {
-      setWorldtree({ error: '新建分枝失败（存储不可用）' });
-      return { ok: false };
+    var head = plan.nodes[plan.nodes.length - 1]!; // 分岔点的副本（新枝链尾）
+    var shelf = ctx.commands && ctx.commands.shelf;
+    var committed: any = null;
+    if (shelf && typeof shelf.forkBranch === 'function') {
+      committed = await shelf.forkBranch({ workId: wid, branch: branch, nodes: plan.nodes, chapters: plan.chapters });
+      if (committed && committed.ok) {
+        /* 已单事务落库并把新枝设为当前工作集 */
+      } else {
+        var reason = committed && committed.reason;
+        if (reason !== 'unsupported') {
+          setWorldtree({ error: '新建分枝失败（存储不可用）' });
+          toast(reason === 'flush-failed' ? '保存失败，未分岔' : '分岔失败，未改动任何内容');
+          return { ok: false };
+        }
+        committed = null;
+      }
     }
-    var head: TreeNode = {
-      id: newId('tn'),
-      branchId: branchId,
-      parentId: null,
-      tier: 'major',
-      beat: fromNode.beat || '新分枝起点',
-      p_refs: [],
-      progress: 'planned',
-      snapshot: { baseSnapshotId: null, delta: { entityDiffs: [] } },
-      factRefs: [],
-      createdBy: 'human',
-      createdAt: nowIso(),
-    };
-    var appended = await repo.appendNode(head);
-    if (!appended || !appended.ok) {
-      setWorldtree({ error: '新建分枝失败（存储不可用）' });
-      return { ok: false };
+    if (!committed) {
+      if (typeof repo.saveBranch !== 'function') return { ok: false };
+      var saved = await repo.saveBranch(branch);
+      if (!saved || !saved.ok) {
+        setWorldtree({ error: '新建分枝失败（存储不可用）' });
+        return { ok: false };
+      }
+      for (var k = 0; k < plan.nodes.length; k++) {
+        var appended = await repo.appendNode(plan.nodes[k]!);
+        if (!appended || !appended.ok) {
+          setWorldtree({ error: '新建分枝失败（存储不可用）' });
+          return { ok: false };
+        }
+      }
     }
     setChrome({ activeView: 'worldtree' });
-    toast(`已在 ${fromNode.label} 处开新分枝`);
+    toast(`已建立「${branch.name}」，已切到该枝`);
     await load({ activeBranchId: branchId, selectedId: head.id, momentOf: head.id, detailOpen: false });
     return { ok: true, branchId: branchId, nodeId: head.id };
   }

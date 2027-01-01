@@ -47,6 +47,7 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
     try {
       var savedWs = desktopBootReady ? desktopBootWs : JSON.parse(localStorage.getItem(LS_WS) || 'null');
       if (savedWs && Object.prototype.toString.call(savedWs.docs) === '[object Array]' && savedWs.docs.length) {
+        var savedBranch = typeof savedWs.activeBranchId === 'string' && savedWs.activeBranchId ? savedWs.activeBranchId : 'main';
         var okDocs = savedWs.docs.filter(function (d: any) {
           return d && typeof d.id === 'string' && typeof d.title === 'string' &&
             Object.prototype.toString.call(d.paras) === '[object Array]';
@@ -59,6 +60,7 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
           });
           var hasActive = loadedDocs.some(function (d: any) { return d.id === savedWs.activeId; });
           ctx.doc.replaceDocs(loadedDocs, hasActive ? savedWs.activeId : loadedDocs[0].id);
+          state.activeBranchId = savedBranch;
           if (savedWs.exportOpts) {
             ['indent', 'blank', 'skipEmpty'].forEach(function (k) {
               if (typeof savedWs.exportOpts[k] === 'boolean') state.exportOpts[k] = savedWs.exportOpts[k];
@@ -66,6 +68,19 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
           }
           // 回收站：旧存档没有 trash 字段 → []；逐条容错
           state.trash = sanitizeTrashEntries(savedWs.trash);
+        }
+      } else if (
+        savedWs && Object.prototype.toString.call(savedWs.docs) === '[object Array]' && savedWs.docs.length === 0 &&
+        typeof savedWs.activeBranchId === 'string' && savedWs.activeBranchId
+      ) {
+        // v3 空枝快照（切到一条还没有章节的分枝后保存 / 重启）：不回落默认种子文档，空着等用户写或切回
+        ctx.doc.replaceDocs([], '');
+        state.activeBranchId = savedWs.activeBranchId;
+        state.trash = sanitizeTrashEntries(savedWs.trash);
+        if (savedWs.exportOpts) {
+          ['indent', 'blank', 'skipEmpty'].forEach(function (k) {
+            if (typeof savedWs.exportOpts[k] === 'boolean') state.exportOpts[k] = savedWs.exportOpts[k];
+          });
         }
       }
     } catch (e) {}
@@ -81,14 +96,17 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
   function persistNow() {
     try {
       if (activeDoc()) commands().editor.syncActiveFromDom();
-      var snap = JSON.stringify({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
+      // v3：当前工作集所在分枝随快照保存（缺省主线不外露，老格式不变）
+      var snapObj: any = { docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash };
+      if (state.activeBranchId && state.activeBranchId !== 'main') snapObj.activeBranchId = state.activeBranchId;
+      var snap = JSON.stringify(snapObj);
       if (snap !== lastSavedSnap) {
         lastSavedSnap = snap;
         localStorage.setItem(LS_WS, snap);
       }
       // 主题键由 theme-store 在 setTheme 时立即落盘（F2），这里不用再写。
       // 桌面下额外异步写 SQLite（fire-and-forget）；浏览器下为 no-op。
-      saveWorkspaceToDesktop({ docs: state.docs, activeId: state.activeId, exportOpts: state.exportOpts, trash: state.trash });
+      saveWorkspaceToDesktop(snapObj);
       // 多书：把当前编辑器内容回写进内存里的当前书，并异步落盘到 store。
       if (ctx.commands.shelf && ctx.commands.shelf.isBootstrapped()) {
         var cb = ctx.commands.shelf.curBook();
@@ -96,6 +114,7 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
           cb.docs = state.docs;
           cb.trash = state.trash;
           cb.activeDocId = state.activeId;
+          cb.activeBranchId = state.activeBranchId || 'main';
           cb.updatedAt = Date.now();
           ctx.commands.shelf.queueShelfSave();
         }

@@ -83,7 +83,7 @@ it('schema v3：新库直接带齐 v3 列与索引，schema_version = 3', () => 
     expect.arrayContaining(['branch_id', 'node_id', 'pending_split', 'origin_chapter_id']),
   );
   expect(db.columnsOf('works')).toEqual(expect.arrayContaining(['active_branch_id']));
-  expect(db.columnsOf('tree_branches')).toEqual(expect.arrayContaining(['status', 'note']));
+  expect(db.columnsOf('tree_branches')).toEqual(expect.arrayContaining(['status', 'note', 'updated_at']));
   expect(db.columnsOf('trash_chapters')).toEqual(
     expect.arrayContaining(['branch_id', 'node_id', 'pending_split']),
   );

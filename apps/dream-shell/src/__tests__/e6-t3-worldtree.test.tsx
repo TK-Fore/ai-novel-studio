@@ -257,7 +257,7 @@ describe('T3 · commands/worldtree', () => {
     expect(toast).toHaveBeenCalled();
   });
 
-  it('forkAt：新枝「分岔 1」+ 枝头节点挂分岔点右侧 + 新枝成为当前 + toast「已在 N1 处开新分枝」', async () => {
+  it('forkAt：新枝「分岔 1」+ 复制祖先链与分岔点 + 新枝成为当前 + toast「已建立「分岔 1」，已切到该枝」', async () => {
     const repo = createLocalWorldTreeRepo({ storage: memStore({ branches: [branch()], nodes: SEED_NODES }) });
     const ctx = makeCtx();
     const wt = createWorldtreeCommands(ctx as any, { repo, currentBookId: () => 'book1' });
@@ -279,12 +279,20 @@ describe('T3 · commands/worldtree', () => {
     // 分岔枝头从母枝分岔点连虚线边
     const forkEdge = snap.edges.find((e) => e.fork)!;
     expect(forkEdge.source).toBe('n1');
-    expect(forkEdge.target).toBe(res.nodeId);
-    expect(toast).toHaveBeenCalledWith('已在 N1 处开新分枝');
-    // 枝表 + 节点都落库
+    // 边连到新枝行的枝头节点（祖先链根副本）；res.nodeId 是分岔点副本（新枝尾、新枝当前选中）
+    const copiedRowTarget = forkEdge.target;
+    expect(copiedRowTarget).not.toBe(res.nodeId);
+    expect(toast).toHaveBeenCalledWith('已建立「分岔 1」，已切到该枝');
+    // 枝表 + 节点都落库：FR-02 复制祖先链 + 分岔点（n0→n1 两个副本，新 id）
     const branches = await repo.listBranches('book1');
     expect(branches.map((b) => b.name)).toEqual(['主线', '分岔 1']);
-    expect((await repo.listNodes(res.branchId)).map((n) => n.id)).toEqual([res.nodeId]);
+    const copied = await repo.listNodes(res.branchId);
+    expect(copied).toHaveLength(2);
+    expect(copied.map((n) => n.beat)).toEqual(['雨夜起点', '他推开门']);
+    expect(copied[1]!.id).toBe(res.nodeId);
+    expect(copied[0]!.id).toBe(copiedRowTarget);
+    expect(copied[0]!.parentId).toBeNull();
+    expect(copied[1]!.parentId).toBe(copied[0]!.id);
 
     // 再分岔一次 → 「分岔 2」（号递增）
     await act(async () => {
@@ -343,7 +351,7 @@ describe('T3 · commands/worldtree', () => {
     // 分岔枝的节点编号按枝内深度：f0 = N0
     expect(getWorldtree().moment!.label).toBe('N0');
     // 切枝 toast：有节点 → 「正文跟着换了」
-    expect(toast).toHaveBeenCalledWith('已切到「分岔 1」，正文跟着换了');
+    expect(toast).toHaveBeenCalledWith('已切到「分岔 1」，正文已换成该枝');
     // 再切同一枝不重复提示；切到空枝 → 空枝文案
     vi.mocked(toast).mockClear();
     await act(async () => {
@@ -364,7 +372,7 @@ describe('T3 · commands/worldtree', () => {
     });
     expect(getWorldtree().activeBranchId).toBe('blank');
     expect(getWorldtree().selectedId).toBe('');
-    expect(toast).toHaveBeenCalledWith('已切到「空枝甲」（空枝，还没有节点）');
+    expect(toast).toHaveBeenCalledWith('已切到「空枝甲」（还没有章节）');
   });
 
   it('jumpToPara：按段落 id 在高亮 1.2s 后摘；找不到返 false', async () => {
@@ -1009,7 +1017,7 @@ describe('T3 · 静态接线（index.html / registry / island / shell.css）', (
     expect(REGISTRY).toContain('createWorldtreeCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId');
     expect(REGISTRY).toContain("mountWorldtree(document.getElementById('reactWorldTree')");
     expect(REGISTRY).toContain("if (view === 'worldtree') { ctx.commands.worldtree.open(); return; }");
-    expect(REGISTRY).toContain('var worldTreeRepo = createLocalWorldTreeRepo();');
+    expect(REGISTRY).toContain('var worldTreeRepo = createWorldTreeRepo();');
   });
 
   it('岛源码：xyflow 只读（不可拖/不可连/不可选）；节点尺寸来自 usecase layoutTree；nodeTypes 放组件外', () => {

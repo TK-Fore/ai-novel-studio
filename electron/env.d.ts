@@ -4,7 +4,7 @@
  * - `ElectronIpcBridge`：preload 里那份**私有白名单桥**的形状
  *   （`preload.ts` 组装它，再用 `contextBridge.executeInMainWorld({ args: [bridge] })`
  *   传进主世界去装配 `window.novel`；它绝不挂到 `window` 上）；
- * - `NovelApi`：主世界 `window.novel` 的公开形状（17 workspace + 4 secret + 2 app + 2 updater + 1 http）。
+ * - `NovelApi`：主世界 `window.novel` 的公开形状（19 workspace + 10 worldtree + 4 secret + 2 updater + 1 http）。
  *
  * 渲染层只在 Commit B 之后用 `window.novel`（`data/electron-store.ts` 等）；
  * 这里给出类型方便写测试与后续排查。
@@ -19,6 +19,8 @@ export interface ElectronIpcBridge {
   workspace: {
     load(): Promise<unknown>;
     save(snapshot: unknown): Promise<unknown>;
+    switchBranch(workId: string, branchId: string): Promise<unknown>;
+    loadBranch(workId: string, branchId: string): Promise<unknown>;
     worksList(): Promise<unknown>;
     currentWorkId(): Promise<unknown>;
     workOpen(workId: string): Promise<unknown>;
@@ -34,6 +36,18 @@ export interface ElectronIpcBridge {
     providersSave(list: unknown): Promise<unknown>;
     selectionGet(): Promise<unknown>;
     selectionSet(selection: unknown): Promise<unknown>;
+  };
+  worldtree: {
+    listBranches(workId: string): Promise<unknown>;
+    listNodes(branchId: string): Promise<unknown>;
+    saveBranch(branch: unknown): Promise<unknown>;
+    appendNode(node: unknown): Promise<unknown>;
+    updateNodeProgress(nodeId: string, progress: string): Promise<unknown>;
+    deleteNode(nodeId: string): Promise<unknown>;
+    updateNodePlan(nodeId: string, patch: unknown): Promise<unknown>;
+    appendNodeRefs(nodeId: string, paraIds: readonly string[]): Promise<unknown>;
+    deleteBranch(branchId: string): Promise<unknown>;
+    fork(plan: unknown): Promise<unknown>;
   };
   secret: {
     set(providerId: string, secret: string): Promise<unknown>;
@@ -66,6 +80,8 @@ export interface NovelAppApi {
 export interface NovelWorkspaceApi {
   load(): Promise<unknown>;
   save(snapshot: unknown): Promise<unknown>;
+  switchBranch(workId: string, branchId: string): Promise<unknown>;
+  loadBranch(workId: string, branchId: string): Promise<unknown>;
   worksList(): Promise<unknown>;
   currentWorkId(): Promise<unknown>;
   workOpen(workId: string): Promise<unknown>;
@@ -87,9 +103,23 @@ export interface NovelHttpApi {
   fetch(input: unknown, init?: unknown): Promise<Response>;
 }
 
+export interface NovelWorldtreeApi {
+  listBranches(workId: string): Promise<unknown>;
+  listNodes(branchId: string): Promise<unknown>;
+  saveBranch(branch: unknown): Promise<unknown>;
+  appendNode(node: unknown): Promise<unknown>;
+  updateNodeProgress(nodeId: string, progress: string): Promise<unknown>;
+  deleteNode(nodeId: string): Promise<unknown>;
+  updateNodePlan(nodeId: string, patch: unknown): Promise<unknown>;
+  appendNodeRefs(nodeId: string, paraIds: readonly string[]): Promise<unknown>;
+  deleteBranch(branchId: string): Promise<unknown>;
+  fork(plan: unknown): Promise<unknown>;
+}
+
 export interface NovelApi {
   app: NovelAppApi;
   workspace: NovelWorkspaceApi;
+  worldtree: NovelWorldtreeApi;
   secret: ElectronIpcBridge['secret'];
   updater: ElectronIpcBridge['updater'];
   http: NovelHttpApi;

@@ -46,7 +46,7 @@ import { mountSettingsOverview } from '../ui/features/settings-overview/Settings
 import { mountReference } from '../ui/features/reference/ReferenceIsland.tsx';
 import { createWorldtreeCommands } from './commands/worldtree.ts';
 import { mountWorldtree } from '../ui/features/worldtree/WorldTreeIsland.tsx';
-import { createLocalWorldTreeRepo } from '../data/world-tree-store.ts';
+import { createWorldTreeRepo } from '../data/world-tree-store.ts';
 import { createMapCommands } from './commands/map.ts';
 import { mountMap } from '../ui/features/map/MapIsland.tsx';
 import { createLocalMapRepo } from '../data/map-store.ts';
@@ -66,7 +66,7 @@ export function createShellRegistry(deps) {
 
   /* ================= 命令模块表（每域一行）：ctx.commands.<域> = 工厂(ctx, deps) ================= */
   var worldRepo = createLocalWorldEventRepo(); // 世界设定（WorldEvent 数据源）：仓储在 data/world-event-store.ts
-  var worldTreeRepo = createLocalWorldTreeRepo(); // T3 世界树（TreeBranch/TreeNode 数据源）：data/world-tree-store.ts
+  var worldTreeRepo = createWorldTreeRepo(); // T3 世界树（TreeBranch/TreeNode 数据源）：桌面走 SQLite（IPC），浏览器走 localStorage（data/world-tree-store.ts）
   var mapRepo = createLocalMapRepo(); // T4 世界地图（MapDef 数据源）：data/map-store.ts
   var COMMAND_ROWS = [
     { key: 'editor', setup: function () { ctx.commands.editor = createEditorCommands(ctx, commandsDeps); } },
