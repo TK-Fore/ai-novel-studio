@@ -11,6 +11,8 @@ import { createStore, useStore } from '../../store';
 export interface EditorSnapshot {
   /* 状态条（#10：sbDoc/sbAi → TipSpan，sbModel → TipButton） */
   docTitle: string;
+  /** FR-03：已启用世界树且当前章未绑定节点时，状态栏显示「未绑定节点」。 */
+  bindWarn: boolean;
   aiText: string;
   aiOn: boolean;
   aiTip: string;
@@ -44,6 +46,7 @@ export interface EditorSnapshot {
 
 export const EDITOR_INITIAL: EditorSnapshot = {
   docTitle: '第 1 章 雨夜',
+  bindWarn: false,
   aiText: '✦ 暂无 AI 写入',
   aiOn: false,
   aiTip: '正文里还没有 AI 写入的内容',

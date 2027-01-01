@@ -54,6 +54,10 @@ export function registerWorldtreeIpc(getDb: () => Database): void {
     getDb().treeDeleteNode(reqString(args, 'nodeId')),
   );
 
+  ipcMain.handle('novel:worldtree:deleteNodeCascade', (_event, args: unknown) =>
+    getDb().treeDeleteNodeCascade(reqString(args, 'nodeId')),
+  );
+
   ipcMain.handle('novel:worldtree:updateNodePlan', (_event, args: unknown) =>
     getDb().treeUpdateNodePlan(reqString(args, 'nodeId'), reqObject(args, 'patch') as never),
   );

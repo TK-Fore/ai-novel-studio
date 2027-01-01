@@ -52,6 +52,7 @@ import { mountMap } from '../ui/features/map/MapIsland.tsx';
 import { createLocalMapRepo } from '../data/map-store.ts';
 import { createOutlineCommands } from './commands/outline.ts';
 import { mountOutline } from '../ui/features/outline/OutlineIsland.tsx';
+import { createBindNodeCommands } from './commands/bind-node.ts';
 
 export function createShellRegistry(deps) {
   var ctx = deps.ctx;
@@ -88,6 +89,8 @@ export function createShellRegistry(deps) {
     { key: 'map', setup: function () { ctx.commands.map = createMapCommands(ctx, { repo: mapRepo, treeRepo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, now: function () { return new Date().toISOString(); } }); } },
     // T5：章纲视图（互斥视图；读同一份 worldTreeRepo；续写到下一节点经抽屉逐节点确认）
     { key: 'outline', setup: function () { ctx.commands.outline = createOutlineCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId }); } },
+    // FR-03 / FR-06：章绑节点 + 启用判定 + 无树自由写静默起点
+    { key: 'bindNode', setup: function () { ctx.commands.bindNode = createBindNodeCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId }); } },
   ];
 
   function registerCommands() {
@@ -158,6 +161,11 @@ export function createShellRegistry(deps) {
         openSettings: function () { ctx.commands.system.openSettings(); },
         ghostMain: function () { ctx.commands.ghost.onGhostMain(); }, ghostMoreDown: function () { ctx.commands.ghost.onGhostMoreDown(); },
         ghostMoreClick: function () { ctx.commands.ghost.onGhostMoreClick(); }, ghostBar: function (act) { ctx.commands.ghost.onGhostBar(act); },
+        bindNode: {
+          bindCurrent: function () { return ctx.commands.bindNode.bindCurrent(); },
+          bindNew: function () { return ctx.commands.bindNode.bindNew(); },
+          skipOnce: function () { ctx.commands.bindNode.skipOnce(); },
+        },
       } });
     } },
     { id: 'reactOverview', when: 'main', mount: function () {
@@ -188,6 +196,15 @@ export function createShellRegistry(deps) {
         askDiscard: function (id) { ctx.commands.worldtree.askDiscard(id); },
         askDeleteBranch: function (id) { ctx.commands.worldtree.askDeleteBranch(id); },
         newBranch: function () { return ctx.commands.worldtree.newBranch(); },
+        enableFromChapters: function () { return ctx.commands.bindNode.createNodesFromChapters(); },
+        askDeleteNode: function (id) { return ctx.commands.worldtree.askDeleteNode(id); },
+        confirmDeleteNode: function (id, mode) { return ctx.commands.worldtree.doDeleteNode(id, mode); },
+        closeDeleteNodeDialog: function () { ctx.commands.worldtree.closeDeleteNodeDialog(); },
+        openPendingPanel: function (id) { ctx.commands.worldtree.openPendingPanel(id); },
+        closePendingPanel: function () { ctx.commands.worldtree.closePendingPanel(); },
+        resolvePending: function (id, action, beat) { return ctx.commands.worldtree.resolvePending(id, action, beat); },
+        openChapterDoc: function (id) { return ctx.commands.worldtree.openChapterDoc(id); },
+        addChapterToNode: function (id) { return ctx.commands.worldtree.addChapterToNode(id); },
       } });
     } },
     { id: 'reactMap', when: 'main', mount: function () {

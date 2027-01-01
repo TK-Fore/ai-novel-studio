@@ -18,7 +18,7 @@ import { Handle, Position, ReactFlow, Background, Controls, type Edge, type Node
 import '@xyflow/react/dist/style.css';
 import { Button, EmptyState } from '../../kit/react';
 import type { BranchListRow } from '@novel/usecase';
-import { useWorldtree, type WorldTreeSnapshot } from './worldtree-store';
+import { useWorldtree, type PendingSplitCard, type WorldTreeSnapshot } from './worldtree-store';
 
 export interface WorldTreeActions {
   pickNode(id: string): void;
@@ -48,7 +48,19 @@ export interface WorldTreeActions {
   askDeleteBranch?(branchId: string): void;
   /** S6 管理器「+ 新建分枝」。 */
   newBranch?(): void;
+  /** FR-04：删节点二选一 + 待分节点占位卡四选一。 */
+  askDeleteNode?(nodeId: string): void;
+  confirmDeleteNode?(nodeId: string, mode: 'A' | 'B'): void;
+  closeDeleteNodeDialog?(): void;
+  openPendingPanel?(cardId: string): void;
+  closePendingPanel?(): void;
+  resolvePending?(cardId: string, action: 'manual' | 'all-prev' | 'ai-one' | 'ai-two', beat?: string): void;
+  /** FR-05：点节点卡章 chip 打开该章 / 在此节点下新建章。 */
+  openChapterDoc?(docId: string): void;
+  addChapterToNode?(nodeId: string): void;
   createRoot(): void;
+  /** FR-03 / D11：从已有章节建节点并绑定（启用世界树）。 */
+  enableFromChapters?(): void;
   jumpToPara(paraId: string): void;
   close(): void;
   refresh(): void;
@@ -79,7 +91,11 @@ interface WTNodeData {
   items: number;
   places: number;
   deltas: string[];
+  /** FR-05：绑定章节 chip（只读投影）。 */
+  chapters: Array<{ id: string; title: string }>;
   onSetProgress?: (id: string, p: string) => void;
+  onOpenChapter?: (docId: string) => void;
+  onAddChapter?: (nodeId: string) => void;
   [key: string]: unknown;
 }
 
@@ -152,6 +168,34 @@ function WorldTreeNode({ data }: NodeProps) {
       <div className="wt-beat" title={d.beat}>
         {d.beat}
       </div>
+      {d.chapters && d.chapters.length > 0 ? (
+        <div className="wt-chips" data-testid="wtNodeChips">
+          {d.chapters.slice(0, 2).map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className="wt-chip"
+              data-chip-doc={c.id}
+              title={c.title}
+              onClick={(e) => { e.stopPropagation(); d.onOpenChapter && d.onOpenChapter(c.id); }}
+            >
+              {c.title}
+            </button>
+          ))}
+          {d.chapters.length > 2 ? <span className="wt-chip-more">+{d.chapters.length - 2}</span> : null}
+          {d.onAddChapter ? (
+            <button
+              type="button"
+              className="wt-chip-add"
+              data-testid="wtChipAdd"
+              title="在此节点下新建章"
+              onClick={(e) => { e.stopPropagation(); d.onAddChapter!(d.id); }}
+            >
+              ＋ 章
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {progOpen && canSet ? (
         <div
           className="wt-prog-pop"
@@ -193,13 +237,32 @@ function WorldTreeNode({ data }: NodeProps) {
   );
 }
 
+/** FR-04：待分节点虚拟占位卡（不落库，由 pendingSplit 章节反查）。 */
+function PendingCardNode({ data }: NodeProps) {
+  const card = (data as unknown as { card: PendingSplitCard; onOpen?: (id: string) => void }).card;
+  const onOpen = (data as unknown as { onOpen?: (id: string) => void }).onOpen;
+  return (
+    <div className="wt-pending-card" data-testid="wtPendingCard" data-card-id={card.id}>
+      <span className="wt-pending-title">◇ 待分节点</span>
+      <span className="wt-pending-meta">{card.count} 章 · 约 {card.words} 字 · 待归属</span>
+      <button type="button" className="wt-pending-open" onClick={(e) => { e.stopPropagation(); onOpen && onOpen(card.id); }}>
+        重新分节点 →
+      </button>
+    </div>
+  );
+}
+
 const NODE_TYPES = { wt: WorldTreeNode };
+const FLOW_NODE_TYPES = { ...NODE_TYPES, wtPending: PendingCardNode };
 
 /* ================= 快照 → xyflow 元素（纯投影） ================= */
 
 export function buildFlowElements(
   snap: WorldTreeSnapshot,
   onSetProgress?: (id: string, p: string) => void,
+  onOpenPending?: (id: string) => void,
+  onOpenChapter?: (docId: string) => void,
+  onAddChapter?: (nodeId: string) => void,
 ): { nodes: Node[]; edges: Edge[] } {
   const layout = snap.layout;
   const view = snap.view;
@@ -252,8 +315,11 @@ export function buildFlowElements(
       items: snap.digests?.[p.id]?.items ?? 0,
       places: snap.digests?.[p.id]?.places ?? 0,
       deltas: snap.digests?.[p.id]?.deltas ?? [],
+      chapters: snap.nodeChapters?.[p.id] || [],
     };
     if (onSetProgress) d.onSetProgress = onSetProgress;
+    if (onOpenChapter) d.onOpenChapter = onOpenChapter;
+    if (onAddChapter) d.onAddChapter = onAddChapter;
     return {
       id: p.id,
       type: 'wt',
@@ -271,6 +337,24 @@ export function buildFlowElements(
       ],
     };
   });
+  // FR-04：虚拟待分节点占位卡挂在父节点下方（枝顶则挂在该枝第一个节点上方）
+  for (const card of snap.pendingCards || []) {
+    const parent = card.parentId ? layout.nodes.find((p) => p.id === card.parentId) : null;
+    const branchHead = layout.nodes.find((p) => p.branchId === card.branchId);
+    const x = parent ? parent.x : (branchHead ? branchHead.x : 16);
+    const y = parent ? parent.y + parent.h + 14 : (branchHead ? Math.max(0, branchHead.y - 76) : 16);
+    nodes.push({
+      id: card.id,
+      type: 'wtPending',
+      position: { x, y },
+      width: 168,
+      height: 58,
+      data: { card, onOpen: onOpenPending },
+      selectable: false,
+      draggable: false,
+      connectable: false,
+    });
+  }
   const edges: Edge[] = snap.edges.map((e) => ({
     id: e.id,
     source: e.source,
@@ -396,6 +480,11 @@ function MomentPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: Worl
         <Button variant="ghost" data-testid="wtRollbackBtn" onClick={() => actions.askRollback(moment.nodeId)}>
           回到这里
         </Button>
+        {actions.askDeleteNode ? (
+          <Button variant="ghost" danger data-testid="wtDeleteNodeBtn" onClick={() => actions.askDeleteNode!(moment.nodeId)}>
+            删除节点
+          </Button>
+        ) : null}
       </footer>
     </aside>
   );
@@ -603,11 +692,97 @@ function BranchListPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: 
   );
 }
 
+/* ================= FR-04 三段删节点弹窗 / 待分节点四选一面板 ================= */
+
+export function DeleteNodeDialog({ snap, actions }: { snap: WorldTreeSnapshot; actions: WorldTreeActions }) {
+  const d = snap.deleteNodeDialog;
+  if (!d) return null;
+  return (
+    <div className="wt-modal-mask" data-testid="wtDeleteNodeDialog" role="dialog" aria-label="删除节点">
+      <div className="wt-modal">
+        <h3>删除节点「{d.nodeLabel}」？</h3>
+        <div className="wt-del-sec">
+          <b>将删的节点</b>
+          <p>{d.nodeLabel}（{d.branchName}）</p>
+        </div>
+        <div className="wt-del-sec">
+          <b>它挂着的章</b>
+          <p>{d.chapterCount} 章 · 约 {d.chapterWords} 字</p>
+          <ul>{d.chapters.map((c) => <li key={c.id}>{c.title}（{c.words} 字）</li>)}</ul>
+        </div>
+        <div className="wt-del-sec">
+          <b>不受影响</b>
+          <p>同枝其它节点快照、其它枝都不动；子节点（{d.childCount} 个）会自动上挂一级。</p>
+        </div>
+        <div className="wt-del-acts">
+          <Button variant="ghost" onClick={() => actions.closeDeleteNodeDialog && actions.closeDeleteNodeDialog()}>取消</Button>
+          <Button variant="ghost" danger data-testid="wtDelWithChapters" onClick={() => actions.confirmDeleteNode && actions.confirmDeleteNode(d.nodeId, 'A')}>
+            A 连章节一起删
+          </Button>
+          <Button data-testid="wtDelReparent" onClick={() => actions.confirmDeleteNode && actions.confirmDeleteNode(d.nodeId, 'B')}>
+            B 重新分节点（推荐）
+          </Button>
+        </div>
+        <p className="wt-del-tip">A：章节进回收站，可恢复；节点不可恢复。B：章节改绑父节点并待归属。</p>
+      </div>
+    </div>
+  );
+}
+
+export function PendingPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: WorldTreeActions }) {
+  const card = snap.pendingCards.find((c) => c.id === snap.pendingPanel);
+  const [beat, setBeat] = useState('');
+  const [manual, setManual] = useState(false);
+  if (!card) return null;
+  return (
+    <div className="wt-modal-mask" data-testid="wtPendingPanel" role="dialog" aria-label="重新分节点">
+      <div className="wt-modal">
+        <h3>重新分节点</h3>
+        <p className="wt-del-tip">{card.count} 章 · 约 {card.words} 字 · 待归属</p>
+        <ul className="wt-pending-titles">{card.chapterTitles.map((t, i) => <li key={i}>{t}</li>)}</ul>
+        <div className="wt-del-acts">
+          <Button variant="ghost" data-testid="wtPendingAllPrev" onClick={() => actions.resolvePending && actions.resolvePending(card.id, 'all-prev')}>
+            全部归到上一个节点
+          </Button>
+          <Button variant="ghost" data-testid="wtPendingAiOne" onClick={() => { setManual(true); actions.resolvePending && actions.resolvePending(card.id, 'ai-one'); }}>
+            AI 归纳 1 个
+          </Button>
+          <Button variant="ghost" data-testid="wtPendingAiTwo" onClick={() => { setManual(true); actions.resolvePending && actions.resolvePending(card.id, 'ai-two'); }}>
+            AI 拆成 2 个
+          </Button>
+          <Button data-testid="wtPendingManual" onClick={() => { setManual(true); setBeat(''); }}>
+            我自己手写
+          </Button>
+        </div>
+        {manual ? (
+          <div className="wt-pending-manual">
+            <input
+              type="text"
+              value={beat}
+              data-testid="wtPendingBeat"
+              placeholder="写一句「会发生什么」（beat）"
+              onChange={(e) => setBeat(e.target.value)}
+            />
+            <Button data-testid="wtPendingManualOk" onClick={() => actions.resolvePending && actions.resolvePending(card.id, 'manual', beat)}>
+              建节点并绑定
+            </Button>
+          </div>
+        ) : null}
+        <div className="wt-del-acts">
+          <Button variant="ghost" onClick={() => actions.closePendingPanel && actions.closePendingPanel()}>关闭</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /* ================= 岛 ================= */
 
 export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
   const snap = useWorldtree((s) => s);
-  const { nodes, edges } = buildFlowElements(snap, actions.setProgress);
+  const { nodes, edges } = buildFlowElements(
+    snap, actions.setProgress, actions.openPendingPanel, actions.openChapterDoc, actions.addChapterToNode,
+  );
   const page = snap.page === 'list' ? 'list' : 'tree';
 
   if (snap.error) {
@@ -673,6 +848,14 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
           </Button>
         </div>
       </header>
+      {snap.softHint && snap.softHint.unbound > 0 && actions.enableFromChapters ? (
+        <div className="wt-soft-hint" data-testid="wtSoftHint">
+          <span>{snap.softHint.unbound} 章未挂节点</span>
+          <button type="button" onClick={() => actions.enableFromChapters && actions.enableFromChapters()}>
+            从章建节点
+          </button>
+        </div>
+      ) : null}
       {page === 'list' ? (
         snap.loading && !snap.branchList ? (
           <div className="wt-state" data-testid="wtLoading">
@@ -705,7 +888,7 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
             <ReactFlow
               nodes={nodes}
               edges={edges}
-              nodeTypes={NODE_TYPES}
+              nodeTypes={FLOW_NODE_TYPES}
               nodesDraggable={false}
               nodesConnectable={false}
               elementsSelectable={false}
@@ -753,6 +936,8 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
         <span>◇ 已忽略</span>
         <span className="wt-legend-tip">只读：拖空白平移 · 滚轮缩放 · 点节点看这一刻</span>
       </div>
+      <DeleteNodeDialog snap={snap} actions={actions} />
+      <PendingPanel snap={snap} actions={actions} />
     </section>
   );
 }

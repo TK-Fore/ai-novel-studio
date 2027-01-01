@@ -37,6 +37,7 @@ import {
 import { getWorldtree, resetWorldtree, setWorldtree } from '../../ui/features/worldtree/worldtree-store';
 import { setChrome } from '../../ui/features/chrome/chrome-store';
 import { toast } from '../../ui/features/feedback/toast-bridge';
+import { moveDocToTrash } from '../trash';
 
 export interface WorldtreeDeps {
   repo: WorldTreeRepo;
@@ -126,7 +127,64 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
         var nd = nodes[d]!;
         digests[nd.id] = buildNodeCardDigest(nd, nodes);
       }
+      // FR-03 / D11：当前枝未挂节点的章数（软提示；不弹绑定条）
+      var enabled = nodes.length > 0;
+      var branchDocs: any[] = [];
+      try {
+        if (ctx.commands && ctx.commands.shelf && typeof ctx.commands.shelf.loadBranchDocs === 'function') {
+          branchDocs = await ctx.commands.shelf.loadBranchDocs(wid, nextBranch) || [];
+        } else if (ctx.state && Array.isArray(ctx.state.docs)) {
+          branchDocs = ctx.state.docs;
+        }
+      } catch { branchDocs = []; }
+      var unbound = branchDocs.filter(function (doc: any) {
+        return !!doc && !(typeof doc.nodeId === 'string' && doc.nodeId) && doc.pendingSplit !== true;
+      }).length;
+      // FR-04：待分节点占位卡（pendingSplit=true 的章按父节点分组，虚拟卡不落库）
+      var pendingGroups = new Map<string, any[]>();
+      for (var pi = 0; pi < branchDocs.length; pi++) {
+        var pd = branchDocs[pi];
+        if (!pd || pd.pendingSplit !== true) continue;
+        var pk = typeof pd.nodeId === 'string' && pd.nodeId ? pd.nodeId : '';
+        var plist = pendingGroups.get(pk) || [];
+        plist.push(pd);
+        pendingGroups.set(pk, plist);
+      }
+      var pendingCards = Array.from(pendingGroups.entries()).map(function (entry) {
+        var list = entry[1];
+        var words = 0;
+        for (var wi = 0; wi < list.length; wi++) {
+          var ps = Array.isArray(list[wi].paras) ? list[wi].paras : [];
+          for (var pj = 0; pj < ps.length; pj++) words += String(ps[pj].text || '').replace(/\s/g, '').length;
+        }
+        return {
+          id: 'pending:' + (entry[0] || 'root'),
+          branchId: nextBranch,
+          parentId: entry[0] || null,
+          chapterIds: list.map(function (x: any) { return x.id; }),
+          chapterTitles: list.map(function (x: any) { return x.title || '无题'; }),
+          count: list.length,
+          words: words,
+        };
+      });
+      // FR-05：节点章 chip（只读投影，由各枝 chapters.node_id 按 position 顺序反查）
+      var nodeChapters: Record<string, Array<{ id: string; title: string }>> = {};
+      for (var rj = 0; rj < view.rows.length; rj++) {
+        var rb = view.rows[rj]!;
+        var rdocs = rb.branchId === nextBranch ? branchDocs : await sourceChapters(rb.branchId);
+        for (var rk = 0; rk < rdocs.length; rk++) {
+          var rd = rdocs[rk];
+          if (rd && typeof rd.nodeId === 'string' && rd.nodeId) {
+            var arr = nodeChapters[rd.nodeId] || [];
+            arr.push({ id: rd.id, title: rd.title || '无题' });
+            nodeChapters[rd.nodeId] = arr;
+          }
+        }
+      }
       setWorldtree({
+        softHint: unbound > 0 ? { unbound: unbound, enabled: enabled } : null,
+        pendingCards: pendingCards,
+        nodeChapters: nodeChapters,
         view: view,
         layout: layout,
         edges: edges,
@@ -764,6 +822,200 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     });
   }
 
+  /* ---- FR-04：删节点二选一 + 待分节点占位卡 + 重新分节点 ---- */
+
+  function wordsOfDoc(d: any): number {
+    const ps = Array.isArray(d && d.paras) ? d.paras : [];
+    let n = 0;
+    for (const p of ps) n += String((p as any)?.text || '').replace(/\s/g, '').length;
+    return n;
+  }
+
+  /** 点删除节点：无绑定章直接删（子上挂）；有绑定章弹固定三段二选一。 */
+  async function askDeleteNode(nodeId: string): Promise<void> {
+    const row = findNodeRow(nodeId);
+    if (!row) return;
+    const all = await repo.listNodes(row.branchId);
+    const hit = all.find((n) => n.id === nodeId);
+    if (!hit) return;
+    const docs = await sourceChapters(row.branchId);
+    const bound = docs.filter((d) => d && d.nodeId === nodeId);
+    if (!bound.length) { await doDeleteNode(nodeId, 'A'); return; }
+    const chapters = bound.map((d) => ({ id: d.id, title: d.title || '无题', words: wordsOfDoc(d) }));
+    setWorldtree({
+      deleteNodeDialog: {
+        nodeId,
+        nodeLabel: hit.beat || '未命名节点',
+        branchName: row.name,
+        chapters,
+        chapterCount: chapters.length,
+        chapterWords: chapters.reduce((s, c) => s + c.words, 0),
+        childCount: all.filter((n) => n.parentId === nodeId).length,
+      },
+    });
+  }
+
+  function closeDeleteNodeDialog(): void {
+    setWorldtree({ deleteNodeDialog: null });
+  }
+
+  /** 执行删节点：A 连章节一起删（进回收站）/ B 重新分节点（章改绑父节点 + pendingSplit=1）。 */
+  async function doDeleteNode(nodeId: string, mode: 'A' | 'B'): Promise<{ ok: boolean }> {
+    const row = findNodeRow(nodeId);
+    if (!row) return { ok: false };
+    const branchId = row.branchId;
+    const all = await repo.listNodes(branchId);
+    const hit = all.find((n) => n.id === nodeId);
+    if (!hit) return { ok: false };
+    const parentId = hit.parentId ?? null;
+    const docs = await sourceChapters(branchId);
+    const boundIds = new Set(docs.filter((d) => d && d.nodeId === nodeId).map((d) => d.id));
+
+    if (mode === 'A' && boundIds.size) {
+      const activeBranch = (ctx.state && ctx.state.activeBranchId) || 'main';
+      if (branchId !== activeBranch) { toast('请先切到该分枝再删除带章节的节点'); return { ok: false }; }
+      let curDocs = currentDocsAll().slice();
+      let trash = (ctx.state && Array.isArray(ctx.state.trash) ? ctx.state.trash : []).slice();
+      for (const id of boundIds) {
+        const moved = moveDocToTrash(curDocs as any, trash as any, id, Date.now());
+        curDocs = moved.docs as any[];
+        trash = moved.trash as any[];
+      }
+      if (ctx.doc && typeof ctx.doc.replaceDocs === 'function') {
+        const aid = ctx.doc.getActiveId && ctx.doc.getActiveId();
+        ctx.doc.replaceDocs(curDocs, curDocs.some((d) => d.id === aid) ? aid : (curDocs[0]?.id || ''));
+      } else if (ctx.state) { ctx.state.docs = curDocs; }
+      if (ctx.state) ctx.state.trash = trash;
+    }
+    if (mode === 'B' && boundIds.size) {
+      for (const d of docs) {
+        if (boundIds.has(d.id)) { d.nodeId = parentId; d.pendingSplit = true; }
+      }
+    }
+    const r = typeof repo.deleteNodeCascade === 'function'
+      ? await repo.deleteNodeCascade(nodeId)
+      : await repo.deleteNode(nodeId);
+    if (!r || !r.ok) { toast('删除节点失败（存储不可用）'); return { ok: false }; }
+    if (boundIds.size) {
+      if ((ctx.commands || {}).session && typeof (ctx.commands || {}).session.persistNow === 'function') (ctx.commands || {}).session.persistNow();
+      if ((ctx.commands || {}).shelf && typeof (ctx.commands || {}).shelf.flushCurrentBookSync === 'function') await (ctx.commands || {}).shelf.flushCurrentBookSync();
+      if ((ctx.commands || {}).chapters && typeof (ctx.commands || {}).chapters.renderDocList === 'function') (ctx.commands || {}).chapters.renderDocList();
+      if ((ctx.commands || {}).system && typeof (ctx.commands || {}).system.syncTrashStore === 'function' && mode === 'A') (ctx.commands || {}).system.syncTrashStore();
+    }
+    setWorldtree({ deleteNodeDialog: null, pendingPanel: null });
+    await load({ selectedId: parentId || '' });
+    toast(mode === 'A'
+      ? (boundIds.size ? `已删除节点，${boundIds.size} 章进回收站，可恢复；节点不可恢复` : '已删除节点，子节点已上挂一级')
+      : `已删除节点，${boundIds.size} 章待重新分节点`);
+    return { ok: true };
+  }
+
+  function openPendingPanel(cardId: string): void {
+    setWorldtree({ pendingPanel: cardId });
+  }
+  function closePendingPanel(): void {
+    setWorldtree({ pendingPanel: null });
+  }
+
+  /** 占位卡四选一：AI 归纳 1 个 / AI 拆成 2 个 / 我自己手写 / 全部归到上一个节点。 */
+  async function resolvePending(
+    cardId: string,
+    action: 'manual' | 'all-prev' | 'ai-one' | 'ai-two',
+    beat?: string,
+  ): Promise<{ ok: boolean; reason?: string }> {
+    const card = getWorldtree().pendingCards.find((c) => c.id === cardId);
+    if (!card) return { ok: false };
+    const docs = currentDocsAll();
+    const targets = docs.filter((d) => card.chapterIds.indexOf(d.id) >= 0);
+    if (!targets.length) { setWorldtree({ pendingPanel: null }); return { ok: false }; }
+    if (action === 'ai-one' || action === 'ai-two') {
+      // §12：AI 归纳失败 / 无模型 → 降级为手写入口，不阻断
+      setWorldtree({ pendingPanel: cardId });
+      toast('AI 归纳暂不可用，请手写节点');
+      return { ok: false, reason: 'fallback-manual' };
+    }
+    let nodeId: string | null = card.parentId;
+    if (action === 'manual') {
+      const label = String(beat || '').trim();
+      if (!label) { toast('请先写一句节点摘要'); return { ok: false }; }
+      const node: TreeNode = {
+        id: newId('tn'),
+        branchId: card.branchId,
+        parentId: card.parentId,
+        tier: card.parentId ? 'minor' : 'major',
+        beat: label,
+        p_refs: [],
+        progress: 'planned',
+        snapshot: { baseSnapshotId: null, delta: { entityDiffs: [] } },
+        factRefs: [],
+        createdBy: 'human',
+        createdAt: nowIso(),
+      };
+      const r = await repo.appendNode(node);
+      if (!r || !r.ok) { toast('重新分节点失败（存储不可用）'); return { ok: false }; }
+      nodeId = node.id;
+    }
+    for (const d of targets) { d.nodeId = nodeId; delete d.pendingSplit; }
+    if ((ctx.commands || {}).session && typeof (ctx.commands || {}).session.persistNow === 'function') (ctx.commands || {}).session.persistNow();
+    if ((ctx.commands || {}).shelf && typeof (ctx.commands || {}).shelf.flushCurrentBookSync === 'function') await (ctx.commands || {}).shelf.flushCurrentBookSync();
+    setWorldtree({ pendingPanel: null });
+    await load({ selectedId: nodeId || '' });
+    toast(action === 'all-prev' ? '已全部归到上一个节点' : '已重新分节点');
+    return { ok: true };
+  }
+
+  /* ---- FR-05：节点展开成章（chip 只读投影 + 节点下新建章） ---- */
+
+  /** 点节点卡上的章 chip：切到该章并回编辑台。 */
+  async function openChapterDoc(docId: string): Promise<void> {
+    const curDocs = currentDocsAll();
+    let hit = curDocs.find((d) => d.id === docId);
+    let branchId = (ctx.state && ctx.state.activeBranchId) || 'main';
+    if (!hit) {
+      const rows = getWorldtree().view?.rows || [];
+      for (const r of rows) {
+        const list = await sourceChapters(r.branchId);
+        hit = list.find((d) => d.id === docId);
+        if (hit) { branchId = r.branchId; break; }
+      }
+    }
+    if (!hit) return;
+    if (branchId !== ((ctx.state && ctx.state.activeBranchId) || 'main')) await switchBranch(branchId);
+    if (ctx.doc && typeof ctx.doc.setActiveDoc === 'function') ctx.doc.setActiveDoc(docId);
+    const ch = (ctx.commands || {}) as any;
+    if (ch.chapters && typeof ch.chapters.switchDoc === 'function') ch.chapters.switchDoc(docId);
+    if (ch.chapters && typeof ch.chapters.renderDocList === 'function') ch.chapters.renderDocList();
+    if (ch.editor && typeof ch.editor.renderEditor === 'function') ch.editor.renderEditor();
+    close();
+  }
+
+  /** 节点卡「＋ 章」：在当前枝该节点下新建章（branchId / nodeId 落章字段）。 */
+  async function addChapterToNode(nodeId: string): Promise<{ ok: boolean }> {
+    const row = findNodeRow(nodeId);
+    if (!row) return { ok: false };
+    const branchId = row.branchId;
+    const activeBranch = (ctx.state && ctx.state.activeBranchId) || 'main';
+    if (branchId !== activeBranch) { toast('请先切到该分枝再新建章'); return { ok: false }; }
+    const docs = currentDocsAll();
+    const id = newId('d');
+    const d = {
+      id,
+      title: `第 ${docs.length + 1} 章 无题`,
+      paras: [{ id: newId('p'), text: '', ai: false }],
+      branchId,
+      nodeId,
+    };
+    if (ctx.doc && typeof ctx.doc.addDoc === 'function') ctx.doc.addDoc(d, true);
+    else if (ctx.state) { ctx.state.docs.push(d); ctx.state.activeId = id; }
+    const ch = (ctx.commands || {}) as any;
+    if (ch.chapters && typeof ch.chapters.renderDocList === 'function') ch.chapters.renderDocList();
+    if (ch.editor && typeof ch.editor.renderEditor === 'function') ch.editor.renderEditor();
+    if (ch.session && typeof ch.session.persistNow === 'function') ch.session.persistNow();
+    close();
+    toast('已在该节点下新建章');
+    return { ok: true };
+  }
+
   function reset(): void {
     seq = 0;
     if (typeof document !== 'undefined') document.body.classList.remove('worldtree-open');
@@ -777,5 +1029,8 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     setPage, renameBranch, setBranchNote, archiveBranch, discardBranch, askDiscard,
     deleteBranch, askDeleteBranch, newBranch, switchToBranch, findRow,
     askRenameBranch, askNoteBranch,
+    askDeleteNode, doDeleteNode, closeDeleteNodeDialog,
+    openPendingPanel, closePendingPanel, resolvePending,
+    openChapterDoc, addChapterToNode,
   };
 }

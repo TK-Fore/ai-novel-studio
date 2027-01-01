@@ -1308,6 +1308,25 @@ export class Database {
     }
   }
 
+  /** FR-04：删节点（不限 tier/progress），子节点自动上挂一级；单事务。 */
+  treeDeleteNodeCascade(nodeId: string): { ok: boolean } {
+    try {
+      const row = this.conn.prepare('SELECT parent_id FROM tree_nodes WHERE id = ?').get(nodeId) as
+        | { parent_id: string | null }
+        | undefined;
+      if (!row) return { ok: false };
+      const parentId = row.parent_id ?? null;
+      const tx = this.conn.transaction(() => {
+        this.conn.prepare('UPDATE tree_nodes SET parent_id = ? WHERE parent_id = ?').run(parentId, nodeId);
+        this.conn.prepare('DELETE FROM tree_nodes WHERE id = ?').run(nodeId);
+      });
+      tx();
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
   /** T5 章纲：改 beat / plan（已落地节点只放行「只补 hook」；plan 按字段合并，空串删字段）。 */
   treeUpdateNodePlan(
     nodeId: string,

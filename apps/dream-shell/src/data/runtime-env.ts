@@ -41,6 +41,7 @@ export interface NovelBridgeApi {
     appendNode(node: unknown): Promise<unknown>;
     updateNodeProgress(nodeId: string, progress: string): Promise<unknown>;
     deleteNode(nodeId: string): Promise<unknown>;
+    deleteNodeCascade?(nodeId: string): Promise<unknown>;
     updateNodePlan(nodeId: string, patch: unknown): Promise<unknown>;
     appendNodeRefs(nodeId: string, paraIds: readonly string[]): Promise<unknown>;
     deleteBranch(branchId: string): Promise<unknown>;

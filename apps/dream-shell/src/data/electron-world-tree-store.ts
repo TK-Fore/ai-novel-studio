@@ -42,6 +42,7 @@ export function createElectronWorldTreeRepo(): WorldTreeRepo {
     updateNodeProgress: (nodeId, p: NodeProgress) =>
       readSafe((wt) => wt.updateNodeProgress(nodeId, p), { ok: false }),
     deleteNode: (nodeId) => readSafe((wt) => wt.deleteNode(nodeId), { ok: false }),
+    deleteNodeCascade: (nodeId) => readSafe((wt) => wt.deleteNodeCascade ? wt.deleteNodeCascade(nodeId) : Promise.resolve({ ok: false }), { ok: false }),
     updateNodePlan: (nodeId, patch: NodePlanPatch) =>
       readSafe((wt) => wt.updateNodePlan(nodeId, patch), { ok: false }),
     appendNodeRefs: (nodeId, paraIds) =>

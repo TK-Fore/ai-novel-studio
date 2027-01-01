@@ -220,6 +220,8 @@ export interface WorldTreeRepo {
   appendNode(n: TreeNode): Promise<{ ok: true; id: string } | { ok: false; code: 'stale' | 'conflict' }>;
   updateNodeProgress(nodeId: string, p: NodeProgress): Promise<{ ok: boolean }>;
   deleteNode(nodeId: string): Promise<{ ok: boolean }>;
+  /** FR-04：删节点（不限 tier/progress），子节点自动上挂一级；缺省实现不存在时回退 ok:false。 */
+  deleteNodeCascade?(nodeId: string): Promise<{ ok: boolean }>;
   /**
    * T5 章纲：改节点的走向（beat / plan）。已落地节点冻结成事实 → 除「只补 `plan.hook`」
    * （章末钩子软提示）外一律 `ok:false`；`plan` 按字段合并（空串 = 删掉该字段）；

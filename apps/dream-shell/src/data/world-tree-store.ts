@@ -191,6 +191,20 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
+  /** FR-04：删节点（任意 tier/progress）+ 子节点上挂一级。 */
+  const deleteNodeCascade = async (nodeId: string): Promise<{ ok: boolean }> => {
+    const st = read();
+    if (!st) return { ok: false };
+    const idx = st.nodes.findIndex((x) => x.id === nodeId);
+    if (idx < 0) return { ok: false };
+    const parentId = st.nodes[idx]!.parentId ?? null;
+    for (const x of st.nodes) {
+      if (x.parentId === nodeId) x.parentId = parentId;
+    }
+    st.nodes.splice(idx, 1);
+    return { ok: write(st) };
+  };
+
   /**
    * T5 章纲：改节点走向（beat / plan 合并）。
    * 已落地节点冻结成事实 → 改 beat / when / where 一律 ok:false；**唯一例外**：
@@ -267,7 +281,7 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, updateNodePlan, appendNodeRefs, deleteBranch };
+  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, deleteNodeCascade, updateNodePlan, appendNodeRefs, deleteBranch };
 }
 
 /**

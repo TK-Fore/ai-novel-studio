@@ -21,6 +21,7 @@ import { Popover, TipButton, TipSpan, Tooltip, TOOLTIP_DELAY_MS, type ReactMenuH
 import { useStore } from '../../store';
 import { applyPoint, placeAfter } from '../../services/anchor';
 import { useEditor } from './editor-store';
+import { BindNodeBar, type BindNodeActions } from '../bind-node/BindNodeBar';
 
 export interface EditorActions {
   /** 选区工具条四键 / 关闭：回注 app.js 的 doSelAct。 */
@@ -33,6 +34,8 @@ export interface EditorActions {
   ghostMoreDown(): void;
   ghostMoreClick(): void;
   ghostBar(act: string): void;
+  /** FR-03：保存绑节点底栏（可选：测试桩可不带）。 */
+  bindNode?: BindNodeActions;
 }
 
 function rectOf(l: number, t: number, r: number, b: number) {
@@ -186,6 +189,7 @@ function slot(id: string): HTMLElement | null {
 
 function StatusSlots({ actions }: { actions: EditorActions }) {
   const docTitle = useEditor((s) => s.docTitle);
+  const bindWarn = useEditor((s) => s.bindWarn);
   const aiText = useEditor((s) => s.aiText);
   const aiOn = useEditor((s) => s.aiOn);
   const aiTip = useEditor((s) => s.aiTip);
@@ -199,9 +203,12 @@ function StatusSlots({ actions }: { actions: EditorActions }) {
     <>
       {docSlot
         ? createPortal(
-            <TipSpan id="sbDoc" className="sb-item sb-doc" tip={docTitle}>
-              {docTitle}
-            </TipSpan>,
+            <>
+              <TipSpan id="sbDoc" className="sb-item sb-doc" tip={docTitle}>
+                {docTitle}
+              </TipSpan>
+              {bindWarn ? <span id="sbBind" className="sb-item sb-bind-warn" data-testid="sbBind">未绑定节点</span> : null}
+            </>,
             docSlot,
           )
         : null}
@@ -238,6 +245,7 @@ export function EditorIsland({ host, actions }: { host: ReactMenuHost; actions: 
       <SelToolbar host={host} actions={actions} />
       <GhostLayer actions={actions} />
       <StatusSlots actions={actions} />
+      {actions.bindNode ? <BindNodeBar actions={actions.bindNode} /> : null}
     </Tooltip.Provider>
   );
 }

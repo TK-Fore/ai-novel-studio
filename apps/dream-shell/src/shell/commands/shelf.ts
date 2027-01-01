@@ -199,6 +199,10 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
       if (!docs.length) clearEditorDom();
       commands().editor.updateStatusBar();
       renderBookLabel();
+      // FR-03：切枝 / 分岔换正文后同步「未绑定节点」与黄点（不弹窗打断切枝 toast 的由判定层控制）
+      if (commands().bindNode && typeof commands().bindNode.onChapterSaved === 'function') {
+        void Promise.resolve(commands().bindNode.onChapterSaved()).catch(function () { /* noop */ });
+      }
     }
     return true;
   }

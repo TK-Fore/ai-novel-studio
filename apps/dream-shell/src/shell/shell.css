@@ -1946,3 +1946,89 @@ body.outline-open .outline-layer { opacity: 1; pointer-events: auto; transform: 
   .outline-write, .outline-edge, .outline-tool-write, .outline-hook-acts, .outline-legend-tip { display: none; }
   .outline-card.is-minor { margin-left: 10px; }
 }
+
+/* ---- FR-03 章节绑节点：状态栏提示 / 世界树黄点 / 树视图软提示 / S5 三选一底栏 ---- */
+.sb-bind-warn { color: var(--warn); font-weight: 600; }
+.wt-dot { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--warn); vertical-align: middle; }
+.wt-soft-hint {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 10px;
+  padding: 7px 16px; font-size: 12px; color: var(--ink);
+  background: color-mix(in srgb, var(--warn) 10%, var(--panel));
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 35%, var(--line));
+}
+.wt-soft-hint button {
+  padding: 3px 10px; border: 1px solid var(--warn); border-radius: 999px;
+  background: transparent; color: var(--warn); font-size: 12px; cursor: pointer;
+}
+.wt-soft-hint button:hover { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.bn-bar {
+  position: fixed; left: 50%; bottom: calc(var(--sbh, 30px) + 12px); transform: translateX(-50%);
+  z-index: 85; width: min(720px, calc(100vw - 32px));
+  padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--raised); box-shadow: 0 18px 50px rgba(0,0,0,.32);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.bn-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.bn-head b { font-size: 13px; color: var(--ink); }
+.bn-head span { font-size: 11px; color: var(--ink-soft); }
+.bn-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.bn-opt {
+  display: flex; flex-direction: column; gap: 4px; text-align: left;
+  padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--ink); cursor: pointer;
+}
+.bn-opt:hover:not(:disabled) { border-color: var(--brand); }
+.bn-opt.on { border-color: var(--brand); background: var(--brand-soft); }
+.bn-opt:disabled { opacity: .5; cursor: not-allowed; }
+.bn-opt b { font-size: 12px; }
+.bn-opt span { font-size: 11px; color: var(--ink-soft); line-height: 1.4; }
+.bn-act { display: flex; justify-content: flex-end; }
+@media (max-width: 767px) {
+  .bn-bar { width: calc(100vw - 20px); bottom: calc(var(--sbh, 30px) + 8px); }
+  .bn-opts { grid-template-columns: 1fr; }
+}
+
+/* ---- FR-04 待分节点占位卡 / 删节点三段弹窗 / 重新分节点面板 ---- */
+.wt-pending-card {
+  box-sizing: border-box; width: 168px; height: 58px; padding: 8px 10px;
+  display: flex; flex-direction: column; gap: 3px;
+  border: 1.5px dashed var(--warn); border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 8%, var(--panel)); color: var(--ink);
+}
+.wt-pending-title { font-size: 11px; font-weight: 600; color: var(--warn); }
+.wt-pending-meta { font-size: 10px; color: var(--ink-soft); }
+.wt-pending-open { padding: 0; border: 0; background: transparent; color: var(--warn); font-size: 10px; text-align: left; cursor: pointer; }
+.wt-modal-mask {
+  position: fixed; inset: 0; z-index: 95; display: flex; align-items: center; justify-content: center;
+  background: rgba(0, 0, 0, .42); padding: 16px;
+}
+.wt-modal {
+  width: min(560px, 100%); max-height: 85dvh; overflow: auto;
+  padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--raised); box-shadow: 0 24px 60px rgba(0, 0, 0, .4);
+}
+.wt-modal h3 { margin: 0 0 12px; font-size: 15px; color: var(--ink); }
+.wt-del-sec { padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.wt-del-sec b { display: block; font-size: 12px; color: var(--ink); margin-bottom: 3px; }
+.wt-del-sec p { margin: 0; font-size: 12px; color: var(--ink-soft); }
+.wt-del-sec ul, .wt-pending-titles { margin: 6px 0 0; padding-left: 18px; font-size: 11px; color: var(--ink-soft); }
+.wt-del-acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: 12px; }
+.wt-del-tip { margin: 8px 0 0; font-size: 11px; color: var(--ink-faint); }
+.wt-pending-manual { display: flex; gap: 8px; margin-top: 12px; }
+.wt-pending-manual input {
+  flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--ink); font-size: 12px;
+}
+
+/* ---- FR-05 节点卡章 chip（只读投影） ---- */
+.wt-node { min-height: 58px; height: auto; }
+.wt-chips { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.wt-chip {
+  max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 5px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--panel); color: var(--ink-soft); font-size: 10px; cursor: pointer;
+}
+.wt-chip:hover { border-color: var(--brand); color: var(--brand); }
+.wt-chip-more { font-size: 10px; color: var(--ink-faint); }
+.wt-chip-add { padding: 1px 5px; border: 1px dashed var(--line); border-radius: 999px; background: transparent; color: var(--ink-soft); font-size: 10px; cursor: pointer; }
+.wt-chip-add:hover { border-color: var(--brand); color: var(--brand); }

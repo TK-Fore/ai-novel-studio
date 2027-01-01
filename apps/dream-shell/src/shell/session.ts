@@ -16,6 +16,7 @@ import { healDocumentIds } from './id-seq';
 import { sanitizeTrashEntries } from './trash';
 import { recordError } from './error-log';
 import { initModelSettings } from './model-settings';
+import { getWorldtree } from '../ui/features/worldtree/worldtree-store';
 
 export interface SessionDeps {
   state: any;
@@ -54,9 +55,15 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
         });
         if (okDocs.length) {
           var loadedDocs = okDocs.map(function (d: any) {
-            return { id: d.id, title: d.title, paras: d.paras.filter(function (p: any) {
+            var doc: any = { id: d.id, title: d.title, paras: d.paras.filter(function (p: any) {
               return p && typeof p.text === 'string';
             }).map(function (p: any) { return { id: String(p.id || idSeq.next('p')), text: p.text, ai: !!p.ai }; }) };
+            // schema v3：章归属 / 节点绑定 / 待分 / 分岔来源逐字段透传（缺省不外露，老存档形状不变）
+            if (typeof d.branchId === 'string' && d.branchId) doc.branchId = d.branchId;
+            if (typeof d.nodeId === 'string' && d.nodeId) doc.nodeId = d.nodeId;
+            if (d.pendingSplit === true) doc.pendingSplit = true;
+            if (typeof d.originChapterId === 'string' && d.originChapterId) doc.originChapterId = d.originChapterId;
+            return doc;
           });
           var hasActive = loadedDocs.some(function (d: any) { return d.id === savedWs.activeId; });
           ctx.doc.replaceDocs(loadedDocs, hasActive ? savedWs.activeId : loadedDocs[0].id);
@@ -119,6 +126,10 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
           ctx.commands.shelf.queueShelfSave();
         }
       }
+      // FR-03：字先存，再异步判定是否弹绑定条 / 亮黄点（不阻断保存）
+      if (commands().bindNode && typeof commands().bindNode.onChapterSaved === 'function') {
+        void Promise.resolve(commands().bindNode.onChapterSaved()).catch(function () { /* 判定失败不打断写稿 */ });
+      }
     } catch (e) {
       // 落盘失败（配额满 / 隐私模式）不打断写稿，但要有据可查
       recordError('persist.local', e, 'localStorage');
@@ -130,7 +141,14 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
     $('#btnNewDoc').addEventListener('click', function () {
       commands().editor.syncActiveFromDom();
       var n = state.docs.length + 1;
-      var d = { id: idSeq.next('d'), title: '第 ' + n + ' 章 无题', paras: [{ id: idSeq.next('p'), text: '', ai: false }] };
+      var d: any = { id: idSeq.next('d'), title: '第 ' + n + ' 章 无题', paras: [{ id: idSeq.next('p'), text: '', ai: false }] };
+      // FR-03 规则 1：新建章默认绑当前枝当前节点（无节点则 NULL，保存后由绑定条接管）
+      var wt = getWorldtree();
+      var branch = state.activeBranchId || 'main';
+      if (wt.selectedId && (!wt.activeBranchId || wt.activeBranchId === branch)) {
+        d.nodeId = wt.selectedId;
+        d.branchId = branch;
+      }
       ctx.doc.addDoc(d, true);
       undoStack.clear();
       commands().chapters.renderDocList();
@@ -138,6 +156,10 @@ export function createSessionCommands(ctx: any, deps: SessionDeps) {
       commands().chapters.closeSide();
       docTitle.focus();
       try { docTitle.select(); } catch (e) {}
+      // FR-03：无节点的新章同步状态栏「未绑定节点」/黄点（真正弹条在保存后）
+      if (commands().bindNode && typeof commands().bindNode.onChapterSaved === 'function') {
+        void Promise.resolve(commands().bindNode.onChapterSaved()).catch(function () { /* noop */ });
+      }
     });
     docTitle.addEventListener('input', function () {
       var doc = activeDoc(); if (!doc) return;

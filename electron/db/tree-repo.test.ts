@@ -369,3 +369,18 @@ it('workDelete / workRestore：删书回收站保留所有分枝章节，恢复�
   expect(restoredFork.docs[0]!.paras[0]!.text).toBe('分岔正文');
   db.close();
 });
+
+it('treeDeleteNodeCascade：任意节点可删（含 landed major）+ 子上挂一级 + 其它枝不动', () => {
+  const db = makeDb();
+  db.treeSaveBranch(branch());
+  db.treeSaveBranch(branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main', forkedAtNodeId: 'n1' }));
+  db.treeAppendNode(node({ id: 'n0', beat: '起点', progress: 'landed' }));
+  db.treeAppendNode(node({ id: 'n1', parentId: 'n0', beat: '雨夜', progress: 'landed' }));
+  db.treeAppendNode(node({ id: 'n2', parentId: 'n1', beat: '推门' }));
+  db.treeAppendNode(node({ id: 'fn0', branchId: 'fork1', parentId: null, beat: '分岔起点' }));
+  expect(db.treeDeleteNodeCascade('nope')).toEqual({ ok: false });
+  expect(db.treeDeleteNodeCascade('n1')).toEqual({ ok: true });
+  expect(db.treeListNodes('main').map((n) => [n.id, n.parentId])).toEqual([['n0', null], ['n2', 'n0']]);
+  expect(db.treeListNodes('fork1').map((n) => n.id)).toEqual(['fn0']);
+  db.close();
+});

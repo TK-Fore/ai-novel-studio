@@ -36,6 +36,7 @@ export function ChromeIsland({ actions }: { actions: ChromeActions }) {
   const sideCollapsed = useChrome((s) => s.sideCollapsed);
   const shelfView = useChrome((s) => s.shelfView);
   const activeView = useChrome((s) => s.activeView);
+  const worldtreeDot = useChrome((s) => s.worldtreeDot);
   const sideSlot = slot('slotSideToggle');
   const viewSlot = slot('slotShelfViewSeg');
   const topSlot = slot('slotViewSeg');
@@ -73,6 +74,7 @@ export function ChromeIsland({ actions }: { actions: ChromeActions }) {
               {VIEW_SEG.map((v) => (
                 <Toggle key={v.key} value={v.key} data-view={v.key} disabled={v.disabled}>
                   {v.label}
+                  {v.key === 'worldtree' && worldtreeDot ? <i className="wt-dot" aria-label="有章节未绑定节点" /> : null}
                 </Toggle>
               ))}
             </ToggleGroup>,

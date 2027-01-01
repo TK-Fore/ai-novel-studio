@@ -8,6 +8,28 @@
 import type { BranchListView, MomentView, NodeCardDigest, TreeEdge, TreeLayout, TreeView } from '@novel/usecase';
 import { createStore, useStore } from '../../store';
 
+/** FR-04：删节点三段确认弹窗的数据（节点 / 绑定章 / 不受影响）。 */
+export interface DeleteNodeDialog {
+  nodeId: string;
+  nodeLabel: string;
+  branchName: string;
+  chapters: Array<{ id: string; title: string; words: number }>;
+  chapterCount: number;
+  chapterWords: number;
+  childCount: number;
+}
+
+/** FR-04：待分节点虚拟占位卡（不落库，由 pendingSplit 的章反查）。 */
+export interface PendingSplitCard {
+  id: string;
+  branchId: string;
+  parentId: string | null;
+  chapterIds: string[];
+  chapterTitles: string[];
+  count: number;
+  words: number;
+}
+
 export interface WorldTreeSnapshot {
   /** 世界树层显隐（body.worldtree-open 的镜像）。 */
   open: boolean;
@@ -32,6 +54,16 @@ export interface WorldTreeSnapshot {
   /** 时刻面板（点中节点后的该刻世界；detailOpen 为 true 时才显示）。 */
   moment: MomentView | null;
   detailOpen: boolean;
+  /** FR-03 / D11：当前枝有 N 章未挂节点时的顶部软提示（不弹绑定条）。 */
+  softHint: { unbound: number; enabled: boolean } | null;
+  /** FR-04：删节点三段确认弹窗（有绑定章时出现）。 */
+  deleteNodeDialog: DeleteNodeDialog | null;
+  /** FR-04：待分节点虚拟占位卡（由 pendingSplit 章节推导）。 */
+  pendingCards: PendingSplitCard[];
+  /** FR-04：当前展开的占位卡重新分节点面板 id。 */
+  pendingPanel: string | null;
+  /** FR-05：节点 id → 绑定章节 chip（只读投影，由 chapters.node_id 反查）。 */
+  nodeChapters: Record<string, Array<{ id: string; title: string }>>;
   loading: boolean;
   error: string;
   bookId: string;
@@ -50,6 +82,11 @@ export const WORLDTREE_INITIAL: WorldTreeSnapshot = {
   page: 'tree',
   moment: null,
   detailOpen: false,
+  softHint: null,
+  deleteNodeDialog: null,
+  pendingCards: [],
+  pendingPanel: null,
+  nodeChapters: {},
   loading: false,
   error: '',
   bookId: '',

@@ -19,9 +19,11 @@ export interface ChromeSnapshot {
   shelfView: ShelfView;
   /** 顶栏四档 seg 当前档（#slotViewSeg；设定 = 设定总览页）。 */
   activeView: ActiveView;
+  /** FR-03：已启用世界树且有章未绑节点时，「世界树」入口亮黄点（D10）。 */
+  worldtreeDot: boolean;
 }
 
-export const CHROME_INITIAL: ChromeSnapshot = { sideCollapsed: false, shelfView: 'grid', activeView: 'editor' };
+export const CHROME_INITIAL: ChromeSnapshot = { sideCollapsed: false, shelfView: 'grid', activeView: 'editor', worldtreeDot: false };
 
 const store = createStore<ChromeSnapshot>(CHROME_INITIAL);
 
