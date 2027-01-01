@@ -15,8 +15,14 @@
  * v2（2026-12-30，T2）：世界树四表（tree_nodes/tree_branches/map_graph/choice_events）+
  * world_events 表同形补 + tree_branches ix_tree_branches_work。
  * 迁移仍只 execute(MIGRATION_SQL) + 写版本号：全部 CREATE TABLE/INDEX IF NOT EXISTS，幂等、无 ALTER 循环。
+ *
+ * v3（2027-01-01，世界树分枝章节模型 v1.0）：
+ *   chapters 加 branch_id / node_id / pending_split / origin_chapter_id；
+ *   works 加 active_branch_id；tree_branches 加 status / note；
+ *   trash_chapters 加 branch_id / node_id / pending_split。
+ *   v2 → v3 走 `V3_COLUMN_MIGRATIONS`（逐列检查再 ALTER，幂等），迁移前 Database 负责备份旧库文件。
  */
-export const SCHEMA_VERSION = '2';
+export const SCHEMA_VERSION = '3';
 
 export const DEFAULT_WORK_ID = 'default';
 
@@ -37,6 +43,7 @@ CREATE TABLE IF NOT EXISTS works (
   export_indent INTEGER NOT NULL DEFAULT 1,
   export_blank INTEGER NOT NULL DEFAULT 1,
   export_skip_empty INTEGER NOT NULL DEFAULT 1,
+  active_branch_id TEXT NOT NULL DEFAULT 'main',
   updated_at TEXT NOT NULL
 );
 
@@ -54,8 +61,14 @@ CREATE TABLE IF NOT EXISTS chapters (
   id TEXT PRIMARY KEY,
   work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
   title TEXT NOT NULL,
-  position INTEGER NOT NULL
+  position INTEGER NOT NULL,
+  branch_id TEXT NOT NULL DEFAULT 'main',
+  node_id TEXT,
+  pending_split INTEGER NOT NULL DEFAULT 0,
+  origin_chapter_id TEXT
 );
+-- 注意：ix_chapters_branch 建在 V3_INDEX_SQL（迁移补列之后再建），不能放在这里：
+-- v2 老库的 chapters 还没有 branch_id，先建索引会让 MIGRATION_SQL 整体失败。
 
 -- 段落：origin 为 'ai' | 'user'（来源诚实；对应 snapshot 的 ai 布尔）
 CREATE TABLE IF NOT EXISTS paragraphs (
@@ -73,7 +86,10 @@ CREATE TABLE IF NOT EXISTS trash_chapters (
   title TEXT NOT NULL,
   deleted_at INTEGER NOT NULL DEFAULT 0,
   orig_index INTEGER NOT NULL DEFAULT 0,
-  position INTEGER NOT NULL
+  position INTEGER NOT NULL,
+  branch_id TEXT NOT NULL DEFAULT 'main',
+  node_id TEXT,
+  pending_split INTEGER NOT NULL DEFAULT 0
 );
 
 -- 回收站段落：origin 同 paragraphs（'ai' | 'user'）
@@ -134,7 +150,8 @@ CREATE INDEX IF NOT EXISTS ix_tree_nodes_branch ON tree_nodes(work_id, branch_id
 CREATE TABLE IF NOT EXISTS tree_branches (
   id TEXT PRIMARY KEY, work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
   name TEXT NOT NULL, is_main INTEGER NOT NULL DEFAULT 0, parent_branch_id TEXT, forked_at_node_id TEXT,
-  style_ref_json TEXT, created_at INTEGER NOT NULL
+  style_ref_json TEXT, created_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active', note TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS ix_tree_branches_work ON tree_branches(work_id);
 
@@ -164,3 +181,26 @@ CREATE TABLE IF NOT EXISTS world_events (
 );
 CREATE INDEX IF NOT EXISTS ix_world_events_scope ON world_events(project_id, branch_id, timeline_id, story_time);
 `;
+
+/**
+ * v3 增量列（老库 v2 升级用）：表名 → [列名, 列定义]。
+ * Database.migrate() 在 `MIGRATION_SQL` 之后逐列 PRAGMA table_info 检查，缺哪列补哪列（幂等）。
+ * 新库走上面的 CREATE TABLE 已经带齐，这些检查全部命中「已存在」。
+ */
+export const V3_COLUMN_MIGRATIONS: ReadonlyArray<readonly [string, string, string]> = [
+  ['works', 'active_branch_id', "TEXT NOT NULL DEFAULT 'main'"],
+  ['chapters', 'branch_id', "TEXT NOT NULL DEFAULT 'main'"],
+  ['chapters', 'node_id', 'TEXT'],
+  ['chapters', 'pending_split', 'INTEGER NOT NULL DEFAULT 0'],
+  ['chapters', 'origin_chapter_id', 'TEXT'],
+  ['trash_chapters', 'branch_id', "TEXT NOT NULL DEFAULT 'main'"],
+  ['trash_chapters', 'node_id', 'TEXT'],
+  ['trash_chapters', 'pending_split', 'INTEGER NOT NULL DEFAULT 0'],
+  ['tree_branches', 'status', "TEXT NOT NULL DEFAULT 'active'"],
+  ['tree_branches', 'note', "TEXT NOT NULL DEFAULT ''"],
+];
+
+/** v3 索引（老库升级时补建；IF NOT EXISTS 幂等）。 */
+export const V3_INDEX_SQL = [
+  'CREATE INDEX IF NOT EXISTS ix_chapters_branch ON chapters(work_id, branch_id, position)',
+] as const;

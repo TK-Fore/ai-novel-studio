@@ -17,6 +17,14 @@ export interface SnapshotDoc {
   id: string;
   title: string;
   paras: SnapshotPara[];
+  /** schema v3：章归属分枝（缺省 = 'main'）。 */
+  branchId?: string;
+  /** schema v3：章绑定的节点 id（null / 缺省 = 未绑定）。 */
+  nodeId?: string | null;
+  /** schema v3：删节点选 B 后的「待重新分节点」标记。 */
+  pendingSplit?: boolean;
+  /** schema v3：分岔复制来源章 id（可追溯）。 */
+  originChapterId?: string;
 }
 
 export interface ExportOpts {
@@ -32,6 +40,10 @@ export interface TrashDoc {
   paras: SnapshotPara[];
   deletedAt: number;
   origIndex: number;
+  /** schema v3：恢复时按原值写回（缺省 main / 未绑定）。 */
+  branchId?: string;
+  nodeId?: string | null;
+  pendingSplit?: boolean;
 }
 
 export interface WorkspaceSnapshot {
@@ -39,6 +51,8 @@ export interface WorkspaceSnapshot {
   activeId: string;
   exportOpts: ExportOpts;
   trash: TrashDoc[];
+  /** schema v3：当前工作集所在分枝（缺省 = 'main'）；docs 即该枝的章（按 position）。 */
+  activeBranchId?: string;
 }
 
 export interface WorkMeta {

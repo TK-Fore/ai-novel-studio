@@ -28,13 +28,13 @@ function ev(over: Partial<WorldEvent> = {}): WorldEvent {
   };
 }
 
-it('schema v2：世界树四表与 world_events 均存在，schema_version = 2', () => {
+it('schema v2：世界树四表与 world_events 均存在，schema_version = 当前版本（v3 起）', () => {
   const db = Database.openInMemory();
   for (const table of ['tree_nodes', 'tree_branches', 'map_graph', 'choice_events', 'world_events']) {
     expect(() => db.countRows(table)).not.toThrow();
   }
   expect(db.schemaVersion()).toBe(SCHEMA_VERSION);
-  expect(SCHEMA_VERSION).toBe('2');
+  expect(SCHEMA_VERSION).toBe('3');
   // 列名形状
   expect(db.columnsOf('tree_nodes')).toEqual([
     'id',

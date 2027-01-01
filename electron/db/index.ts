@@ -10,6 +10,7 @@
  * - 错误统一包装为「数据库错误：…」，调用方（IPC 层）只透传消息，不吞异常。
  */
 
+import { copyFileSync } from 'node:fs';
 import SqliteCtor from 'better-sqlite3';
 import type { WorldEvent } from '@novel/contracts';
 import {
@@ -30,6 +31,8 @@ import {
   META_SCHEMA_VERSION,
   MIGRATION_SQL,
   SCHEMA_VERSION,
+  V3_COLUMN_MIGRATIONS,
+  V3_INDEX_SQL,
 } from './schema.js';
 
 /** 包装为对外错误文案（与 Rust `db_err` 一致）；幂等，避免已在调用链内包装过的消息被重复加前缀。 */
@@ -73,48 +76,66 @@ function parseModels(raw: unknown): ModelEntry[] {
 /** 规范化传入的快照（调用方可能省略 trash / exportOpts / paras，与 Rust serde default 对齐）。 */
 function normalizeSnapshot(snap: WorkspaceSnapshot): WorkspaceSnapshot {
   const opts = snap.exportOpts ?? DEFAULT_EXPORT_OPTS;
-  return {
-    docs: (snap.docs ?? []).map((doc) => ({
-      id: String(doc.id ?? ''),
-      title: String(doc.title ?? ''),
-      paras: (doc.paras ?? []).map((p) => ({
-        id: String(p.id ?? ''),
-        text: String(p.text ?? ''),
-        ai: Boolean(p.ai),
-      })),
-    })),
+  const activeBranchId = typeof snap.activeBranchId === 'string' ? snap.activeBranchId : '';
+  const out: WorkspaceSnapshot = {
+    docs: (snap.docs ?? []).map((doc) => {
+      const d: SnapshotDoc = {
+        id: String(doc.id ?? ''),
+        title: String(doc.title ?? ''),
+        paras: (doc.paras ?? []).map((p) => ({
+          id: String(p.id ?? ''),
+          text: String(p.text ?? ''),
+          ai: Boolean(p.ai),
+        })),
+      };
+      if (typeof doc.branchId === 'string' && doc.branchId) d.branchId = doc.branchId;
+      if (typeof doc.nodeId === 'string' && doc.nodeId) d.nodeId = doc.nodeId;
+      if (doc.pendingSplit) d.pendingSplit = true;
+      if (typeof doc.originChapterId === 'string' && doc.originChapterId) d.originChapterId = doc.originChapterId;
+      return d;
+    }),
     activeId: String(snap.activeId ?? ''),
     exportOpts: {
       indent: Boolean(opts.indent),
       blank: Boolean(opts.blank),
       skipEmpty: Boolean(opts.skipEmpty),
     },
-    trash: (snap.trash ?? []).map((t) => ({
-      id: String(t.id ?? ''),
-      title: String(t.title ?? ''),
-      paras: (t.paras ?? []).map((p) => ({
-        id: String(p.id ?? ''),
-        text: String(p.text ?? ''),
-        ai: Boolean(p.ai),
-      })),
-      deletedAt: int(t.deletedAt),
-      origIndex: int(t.origIndex),
-    })),
+    trash: (snap.trash ?? []).map((t) => {
+      const td: TrashDoc = {
+        id: String(t.id ?? ''),
+        title: String(t.title ?? ''),
+        paras: (t.paras ?? []).map((p) => ({
+          id: String(p.id ?? ''),
+          text: String(p.text ?? ''),
+          ai: Boolean(p.ai),
+        })),
+        deletedAt: int(t.deletedAt),
+        origIndex: int(t.origIndex),
+      };
+      if (typeof t.branchId === 'string' && t.branchId) td.branchId = t.branchId;
+      if (typeof t.nodeId === 'string' && t.nodeId) td.nodeId = t.nodeId;
+      if (t.pendingSplit) td.pendingSplit = true;
+      return td;
+    }),
   };
+  if (activeBranchId && activeBranchId !== 'main') out.activeBranchId = activeBranchId;
+  return out;
 }
 
 /** 事务内的共用写入：工作区整树替换（只清本作品子表）。 */
 function writeWorkspaceTx(conn: SqliteCtor.Database, workId: string, input: WorkspaceSnapshot): void {
   const snap = normalizeSnapshot(input);
+  const activeBranchId = snap.activeBranchId || 'main';
   conn
     .prepare(
-      `INSERT INTO works(id, active_chapter_id, export_indent, export_blank, export_skip_empty, updated_at)
-       VALUES(?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
+      `INSERT INTO works(id, active_chapter_id, export_indent, export_blank, export_skip_empty, active_branch_id, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))
        ON CONFLICT(id) DO UPDATE SET
          active_chapter_id = excluded.active_chapter_id,
          export_indent = excluded.export_indent,
          export_blank = excluded.export_blank,
          export_skip_empty = excluded.export_skip_empty,
+         active_branch_id = excluded.active_branch_id,
          updated_at = excluded.updated_at`,
     )
     .run(
@@ -123,13 +144,22 @@ function writeWorkspaceTx(conn: SqliteCtor.Database, workId: string, input: Work
       snap.exportOpts.indent ? 1 : 0,
       snap.exportOpts.blank ? 1 : 0,
       snap.exportOpts.skipEmpty ? 1 : 0,
+      activeBranchId,
     );
 
-  // 整树替换：只清本作品的子表（外键顺序），绝不能 DELETE 全表 —— 否则切书保存会删掉别的作品。
+  // 整树替换按分枝：只清本作品「当前快照涉及的分枝」（= activeBranchId + docs 里出现的 branchId），
+  // 其它分枝的章节/段落原样保留 —— 切枝保存不会误删别的枝。
+  const branchIds = Array.from(
+    new Set<string>([activeBranchId, ...snap.docs.map((d) => d.branchId || activeBranchId)]),
+  );
+  const marks = branchIds.map(() => '?').join(',');
   conn
-    .prepare('DELETE FROM paragraphs WHERE chapter_id IN (SELECT id FROM chapters WHERE work_id = ?)')
-    .run(workId);
-  conn.prepare('DELETE FROM chapters WHERE work_id = ?').run(workId);
+    .prepare(
+      `DELETE FROM paragraphs WHERE chapter_id IN (SELECT id FROM chapters WHERE work_id = ? AND branch_id IN (${marks}))`,
+    )
+    .run(workId, ...branchIds);
+  conn.prepare(`DELETE FROM chapters WHERE work_id = ? AND branch_id IN (${marks})`).run(workId, ...branchIds);
+  // 回收站按整本作品替换（回收站条目保留各自 branch_id / node_id / pending_split）。
   conn
     .prepare(
       'DELETE FROM trash_paragraphs WHERE trash_chapter_id IN (SELECT id FROM trash_chapters WHERE work_id = ?)',
@@ -137,12 +167,24 @@ function writeWorkspaceTx(conn: SqliteCtor.Database, workId: string, input: Work
     .run(workId);
   conn.prepare('DELETE FROM trash_chapters WHERE work_id = ?').run(workId);
 
-  const insChapter = conn.prepare('INSERT INTO chapters(id, work_id, title, position) VALUES(?, ?, ?, ?)');
+  const insChapter = conn.prepare(
+    `INSERT INTO chapters(id, work_id, title, position, branch_id, node_id, pending_split, origin_chapter_id)
+     VALUES(?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
   const insPara = conn.prepare(
     'INSERT INTO paragraphs(id, chapter_id, text, origin, position) VALUES(?, ?, ?, ?, ?)',
   );
   snap.docs.forEach((doc, ci) => {
-    insChapter.run(doc.id, workId, doc.title, ci);
+    insChapter.run(
+      doc.id,
+      workId,
+      doc.title,
+      ci,
+      doc.branchId || activeBranchId,
+      doc.nodeId || null,
+      doc.pendingSplit ? 1 : 0,
+      doc.originChapterId || null,
+    );
     doc.paras.forEach((p, pi) => {
       insPara.run(p.id, doc.id, p.text, p.ai ? 'ai' : 'user', pi);
     });
@@ -150,13 +192,24 @@ function writeWorkspaceTx(conn: SqliteCtor.Database, workId: string, input: Work
 
   // 回收站：同样整表替换，按数组顺序写 position（最近删除在前）；空 trash 即清空旧回收站。
   const insTrashChapter = conn.prepare(
-    'INSERT INTO trash_chapters(id, work_id, title, deleted_at, orig_index, position) VALUES(?, ?, ?, ?, ?, ?)',
+    `INSERT INTO trash_chapters(id, work_id, title, deleted_at, orig_index, position, branch_id, node_id, pending_split)
+     VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insTrashPara = conn.prepare(
     'INSERT INTO trash_paragraphs(id, trash_chapter_id, text, origin, position) VALUES(?, ?, ?, ?, ?)',
   );
   snap.trash.forEach((t, ti) => {
-    insTrashChapter.run(t.id, workId, t.title, t.deletedAt, t.origIndex, ti);
+    insTrashChapter.run(
+      t.id,
+      workId,
+      t.title,
+      t.deletedAt,
+      t.origIndex,
+      ti,
+      t.branchId || activeBranchId,
+      t.nodeId || null,
+      t.pendingSplit ? 1 : 0,
+    );
     t.paras.forEach((p, pi) => {
       insTrashPara.run(p.id, t.id, p.text, p.ai ? 'ai' : 'user', pi);
     });
@@ -199,30 +252,87 @@ function writeSelectionTx(conn: SqliteCtor.Database, selection: ModelSelection):
 
 export class Database {
   private readonly conn: SqliteCtor.Database;
+  /** 库文件路径（`:memory:` / 空串 = 内存库，不备份）。 */
+  private readonly filePath: string;
 
-  private constructor(conn: SqliteCtor.Database) {
+  private constructor(conn: SqliteCtor.Database, filePath = '') {
     this.conn = conn;
+    this.filePath = filePath;
     this.migrate();
   }
 
+  /**
+   * 建表 + 升级：
+   *  - 老库（schema_version 存在且 ≠ 当前版本）先备份库文件 `workspace.sqlite3.bak-v<prev>-<ts>`，再迁移；
+   *  - 迁移本体：`MIGRATION_SQL`（CREATE IF NOT EXISTS）+ 逐列 PRAGMA 检查补列（V3_COLUMN_MIGRATIONS）
+   *    + v3 索引，全部在一个事务里；任何一步失败回滚，旧库结构与数据保持原样（备份仍在）。
+   *  - 幂等：重复打开不重复备份（版本已是当前版本）、不重复 ALTER（列已存在跳过）。
+   */
   private migrate(): void {
-    this.conn.exec(MIGRATION_SQL);
-    this.conn
-      .prepare(
-        `INSERT INTO migration_meta(key, value) VALUES(?, ?)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-      )
-      .run(META_SCHEMA_VERSION, SCHEMA_VERSION);
+    const prev = this.readSchemaVersionSafe();
+    const needsUpgrade = prev !== '' && prev !== SCHEMA_VERSION;
+    if (needsUpgrade) this.backupBeforeUpgrade(prev);
+    try {
+      this.conn.exec(MIGRATION_SQL);
+      const tx = this.conn.transaction(() => {
+        for (const [table, col, ddl] of V3_COLUMN_MIGRATIONS) {
+          const cols = this.columnsOf(table);
+          if (!cols.includes(col)) this.conn.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+        }
+        for (const sql of V3_INDEX_SQL) this.conn.exec(sql);
+        this.conn.exec("UPDATE chapters SET branch_id = 'main' WHERE branch_id IS NULL OR branch_id = ''");
+        this.conn.exec(
+          "UPDATE works SET active_branch_id = 'main' WHERE active_branch_id IS NULL OR active_branch_id = ''",
+        );
+        this.conn
+          .prepare(
+            `INSERT INTO migration_meta(key, value) VALUES(?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+          )
+          .run(META_SCHEMA_VERSION, SCHEMA_VERSION);
+      });
+      tx();
+    } catch (err) {
+      if (needsUpgrade) {
+        const message = err instanceof Error ? err.message : String(err);
+        throw new Error(`升级失败，已保留旧库备份：${message}`);
+      }
+      throw err;
+    }
+  }
+
+  /** 读已存在的 schema_version；表/行不存在或读失败 → ''（新库）。 */
+  private readSchemaVersionSafe(): string {
+    try {
+      const row = this.conn
+        .prepare('SELECT value FROM migration_meta WHERE key = ?')
+        .get(META_SCHEMA_VERSION) as { value?: string } | undefined;
+      return row && typeof row.value === 'string' ? row.value : '';
+    } catch {
+      return '';
+    }
+  }
+
+  /** 升级前备份旧库文件；无文件（内存库 / 测试库）跳过。备份失败 → 中止升级（不带病迁移）。 */
+  private backupBeforeUpgrade(prev: string): void {
+    if (!this.filePath || this.filePath === ':memory:') return;
+    try {
+      const dest = `${this.filePath}.bak-v${prev}-${Date.now()}`;
+      copyFileSync(this.filePath, dest);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      throw new Error(`升级前备份失败，已中止：${message}`);
+    }
   }
 
   /* ================= 打开 / 关闭 ================= */
 
   static open(path: string): Database {
-    return new Database(new SqliteCtor(path));
+    return new Database(new SqliteCtor(path), path);
   }
 
   static openInMemory(): Database {
-    return new Database(new SqliteCtor(':memory:'));
+    return new Database(new SqliteCtor(':memory:'), '');
   }
 
   close(): void {
@@ -267,11 +377,12 @@ export class Database {
   workspaceLoadFor(workId: string): WorkspaceSnapshot | null {
     const work = this.conn
       .prepare(
-        'SELECT active_chapter_id, export_indent, export_blank, export_skip_empty FROM works WHERE id = ?',
+        'SELECT active_chapter_id, active_branch_id, export_indent, export_blank, export_skip_empty FROM works WHERE id = ?',
       )
       .get(workId) as
       | {
           active_chapter_id: string;
+          active_branch_id: string;
           export_indent: number;
           export_blank: number;
           export_skip_empty: number;
@@ -279,9 +390,20 @@ export class Database {
       | undefined;
     if (!work) return null;
 
+    // 按当前分枝加载（schema v3）：只取该枝的章，position 升序。
+    const activeBranchId = work.active_branch_id || 'main';
     const chapterRows = this.conn
-      .prepare('SELECT id, title FROM chapters WHERE work_id = ? ORDER BY position ASC, id ASC')
-      .all(workId) as Array<{ id: string; title: string }>;
+      .prepare(
+        'SELECT id, title, branch_id, node_id, pending_split, origin_chapter_id FROM chapters WHERE work_id = ? AND branch_id = ? ORDER BY position ASC, id ASC',
+      )
+      .all(workId, activeBranchId) as Array<{
+      id: string;
+      title: string;
+      branch_id: string;
+      node_id: string | null;
+      pending_split: number;
+      origin_chapter_id: string | null;
+    }>;
     if (chapterRows.length === 0) return null;
 
     const paraStmt = this.conn.prepare(
@@ -291,34 +413,54 @@ export class Database {
       const paras = (
         paraStmt.all(row.id) as Array<{ id: string; text: string; origin: string }>
       ).map((p): SnapshotPara => ({ id: p.id, text: p.text, ai: p.origin === 'ai' }));
-      return { id: row.id, title: row.title, paras };
+      const doc: SnapshotDoc = { id: row.id, title: row.title, paras };
+      // 默认值不外露，保证老形状快照读回与写入逐字段相等（toEqual）。
+      if (row.branch_id && row.branch_id !== 'main') doc.branchId = row.branch_id;
+      if (row.node_id) doc.nodeId = row.node_id;
+      if (row.pending_split) doc.pendingSplit = true;
+      if (row.origin_chapter_id) doc.originChapterId = row.origin_chapter_id;
+      return doc;
     });
 
     // 回收站：按 position 还原数组顺序（最近删除在前），每条带 deletedAt / origIndex 与段落 origin。
     const trashRows = this.conn
       .prepare(
-        'SELECT id, title, deleted_at, orig_index FROM trash_chapters WHERE work_id = ? ORDER BY position ASC, id ASC',
+        'SELECT id, title, deleted_at, orig_index, branch_id, node_id, pending_split FROM trash_chapters WHERE work_id = ? ORDER BY position ASC, id ASC',
       )
-      .all(workId) as Array<{ id: string; title: string; deleted_at: number; orig_index: number }>;
+      .all(workId) as Array<{
+      id: string;
+      title: string;
+      deleted_at: number;
+      orig_index: number;
+      branch_id: string;
+      node_id: string | null;
+      pending_split: number;
+    }>;
     const trashParaStmt = this.conn.prepare(
       'SELECT id, text, origin FROM trash_paragraphs WHERE trash_chapter_id = ? ORDER BY position ASC, id ASC',
     );
-    const trash: TrashDoc[] = trashRows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      paras: (
-        trashParaStmt.all(row.id) as Array<{ id: string; text: string; origin: string }>
-      ).map((p): SnapshotPara => ({ id: p.id, text: p.text, ai: p.origin === 'ai' })),
-      deletedAt: row.deleted_at,
-      origIndex: row.orig_index,
-    }));
+    const trash: TrashDoc[] = trashRows.map((row) => {
+      const t: TrashDoc = {
+        id: row.id,
+        title: row.title,
+        paras: (
+          trashParaStmt.all(row.id) as Array<{ id: string; text: string; origin: string }>
+        ).map((p): SnapshotPara => ({ id: p.id, text: p.text, ai: p.origin === 'ai' })),
+        deletedAt: row.deleted_at,
+        origIndex: row.orig_index,
+      };
+      if (row.branch_id && row.branch_id !== 'main') t.branchId = row.branch_id;
+      if (row.node_id) t.nodeId = row.node_id;
+      if (row.pending_split) t.pendingSplit = true;
+      return t;
+    });
 
     const first = docs[0] as SnapshotDoc;
     const activeId = docs.some((d) => d.id === work.active_chapter_id)
       ? work.active_chapter_id
       : first.id;
 
-    return {
+    const snap: WorkspaceSnapshot = {
       docs,
       activeId,
       exportOpts: {
@@ -328,6 +470,31 @@ export class Database {
       },
       trash,
     };
+    if (activeBranchId !== 'main') snap.activeBranchId = activeBranchId;
+    return snap;
+  }
+
+  /**
+   * 切到某条分枝（FR-01）：改 works.active_branch_id 并把它在该枝的首章设为 active_chapter_id；
+   * 返回该枝快照（空枝无章 → null，调用方据此显示「空枝」）。
+   */
+  workspaceSetActiveBranch(workId: string, branchId: string): WorkspaceSnapshot | null {
+    try {
+      const id = String(branchId || 'main') || 'main';
+      const exists = this.conn.prepare('SELECT id FROM works WHERE id = ?').get(workId) as
+        | { id: string }
+        | undefined;
+      if (!exists) throw noRow();
+      const first = this.conn
+        .prepare('SELECT id FROM chapters WHERE work_id = ? AND branch_id = ? ORDER BY position ASC, id ASC LIMIT 1')
+        .get(workId, id) as { id: string } | undefined;
+      this.conn
+        .prepare('UPDATE works SET active_branch_id = ?, active_chapter_id = ?, updated_at = strftime(\'%Y-%m-%dT%H:%M:%SZ\',\'now\') WHERE id = ?')
+        .run(id, first ? first.id : '', workId);
+      return this.workspaceLoadFor(workId);
+    } catch (err) {
+      throw dbError(err);
+    }
   }
 
   /** 保存当前作品：单事务整树替换。 */

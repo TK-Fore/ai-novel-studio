@@ -24,6 +24,10 @@ export interface TrashEntry {
   deletedAt: number;
   /** 删除前在 docs 数组中的下标（>= 0）。 */
   origIndex: number;
+  /** schema v3：恢复时按原值写回（缺省则按当前枝 / 未绑定处理）。 */
+  branchId?: string;
+  nodeId?: string | null;
+  pendingSplit?: boolean;
 }
 
 /** 章节的最小结构约束（app.js 的 doc 与 WorkspaceDoc 都满足）。 */
@@ -31,6 +35,9 @@ export interface TrashableDoc {
   id: string;
   title: string;
   paras: TrashPara[];
+  branchId?: string;
+  nodeId?: string | null;
+  pendingSplit?: boolean;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -67,7 +74,11 @@ export function sanitizeTrashEntries(raw: unknown): TrashEntry[] {
       typeof rawIndex === 'number' && Number.isFinite(rawIndex) && rawIndex >= 0
         ? Math.floor(rawIndex)
         : 0;
-    out.push({ id: item.id, title: item.title, paras, deletedAt, origIndex });
+    const entry: TrashEntry = { id: item.id, title: item.title, paras, deletedAt, origIndex };
+    if (typeof item.branchId === 'string' && item.branchId) entry.branchId = item.branchId;
+    if (typeof item.nodeId === 'string' && item.nodeId) entry.nodeId = item.nodeId;
+    if (item.pendingSplit === true) entry.pendingSplit = true;
+    out.push(entry);
   }
   return out;
 }
@@ -102,6 +113,9 @@ export function moveDocToTrash<D extends TrashableDoc>(
     deletedAt: now,
     origIndex: idx,
   };
+  if (typeof removed.branchId === 'string' && removed.branchId) entry.branchId = removed.branchId;
+  if (typeof removed.nodeId === 'string' && removed.nodeId) entry.nodeId = removed.nodeId;
+  if (removed.pendingSplit === true) entry.pendingSplit = true;
   return { docs: nextDocs, trash: [entry, ...trash], entry };
 }
 
@@ -158,6 +172,9 @@ export function restoreTrashEntry(
   });
 
   const restored: TrashableDoc = { id, title: src.title, paras };
+  if (typeof src.branchId === 'string' && src.branchId) restored.branchId = src.branchId;
+  if (typeof src.nodeId === 'string' && src.nodeId) restored.nodeId = src.nodeId;
+  if (src.pendingSplit === true) restored.pendingSplit = true;
 
   const rawIndex = Number.isFinite(src.origIndex) ? Math.floor(src.origIndex) : 0;
   const index = Math.min(Math.max(0, rawIndex), docs.length);

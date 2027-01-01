@@ -293,6 +293,13 @@ export {
   type BranchStatus,
 } from './tree/branches.js';
 export {
+  planForkCopy,
+  type ForkableChapter,
+  type ForkCopyInput,
+  type ForkCopyPlan,
+  type ForkPara,
+} from './tree/fork.js';
+export {
   buildMomentView,
   buildNodeCardDigest,
   type MomentChange,

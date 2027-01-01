@@ -61,6 +61,14 @@ export interface WorkspaceDoc {
   id: string;
   title: string;
   paras: WorkspacePara[];
+  /** schema v3：章归属分枝（缺省 = 'main'）。 */
+  branchId?: string;
+  /** schema v3：绑定的节点 id（null / 缺省 = 未绑定）。 */
+  nodeId?: string | null;
+  /** schema v3：待分节点标记。 */
+  pendingSplit?: boolean;
+  /** schema v3：分岔复制来源章 id。 */
+  originChapterId?: string;
 }
 
 export interface ExportOpts {
@@ -76,6 +84,8 @@ export interface WorkspaceSnapshot {
   exportOpts: ExportOpts;
   /** 回收站（旧数据没有该字段时按 [] 处理）。 */
   trash: TrashEntry[];
+  /** schema v3：当前工作集所在分枝（缺省 = 'main'）；docs 即该枝的章。 */
+  activeBranchId?: string;
 }
 
 /** 作品元数据（书架卡片所需字段，不含正文）。对齐 Rust WorkMeta。 */
@@ -181,7 +191,13 @@ export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapsho
         ai: Boolean(para.ai),
       });
     }
-    docs.push({ id: doc.id, title: doc.title, paras });
+    const wd: WorkspaceDoc = { id: doc.id, title: doc.title, paras };
+    // schema v3 可选字段：逐字段容错，缺省不外露（老快照序列化形状不变）
+    if (typeof doc.branchId === 'string' && doc.branchId) wd.branchId = doc.branchId;
+    if (typeof doc.nodeId === 'string' && doc.nodeId) wd.nodeId = doc.nodeId;
+    if (doc.pendingSplit === true) wd.pendingSplit = true;
+    if (typeof doc.originChapterId === 'string' && doc.originChapterId) wd.originChapterId = doc.originChapterId;
+    docs.push(wd);
   }
   if (docs.length === 0) return null;
 
@@ -200,17 +216,21 @@ export function buildWorkspaceSnapshot(rawJson: string | null): WorkspaceSnapsho
   };
   // 回收站：旧数据没有 trash 字段 → []；逐条容错由 sanitizeTrashEntries 负责。
   const trash = sanitizeTrashEntries(obj.trash);
-  return { docs, activeId, exportOpts, trash };
+  const snap: WorkspaceSnapshot = { docs, activeId, exportOpts, trash };
+  if (typeof obj.activeBranchId === 'string' && obj.activeBranchId) snap.activeBranchId = obj.activeBranchId;
+  return snap;
 }
 
 /** 序列化快照为 legacy workspace JSON，字段顺序与 app.js 一致（docs/activeId/exportOpts/trash）。 */
 export function serializeWorkspaceSnapshot(snapshot: WorkspaceSnapshot): string {
-  return JSON.stringify({
+  const out: Record<string, unknown> = {
     docs: snapshot.docs,
     activeId: snapshot.activeId,
     exportOpts: snapshot.exportOpts,
     trash: snapshot.trash,
-  });
+  };
+  if (snapshot.activeBranchId) out.activeBranchId = snapshot.activeBranchId;
+  return JSON.stringify(out);
 }
 
 /** 迁移时保留的原始键值（未清洗），供后续 SQLite 归档。 */
