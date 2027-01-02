@@ -182,7 +182,10 @@ export function createShellRegistry(deps) {
       mountWorldtree(document.getElementById('reactWorldTree'), { actions: {
         pickNode: function (id) { return ctx.commands.worldtree.pickNode(id); }, enterNode: function (id) { return ctx.commands.worldtree.enterNode(id); },
         closeMoment: function () { ctx.commands.worldtree.closeMoment(); }, switchBranch: function (id) { return ctx.commands.worldtree.switchBranch(id); },
-        forkAt: function (id) { return ctx.commands.worldtree.forkAt(id); }, askRollback: function (id) { ctx.commands.worldtree.askRollback(id); },
+        forkAt: function (id) { return ctx.commands.worldtree.forkAt(id); }, askFork: function (id) { return ctx.commands.worldtree.askFork(id); },
+        confirmFork: function (id, name) { return ctx.commands.worldtree.confirmFork(id, name); }, cancelFork: function () { ctx.commands.worldtree.cancelFork(); },
+        toggleCollapse: function (kind) { return ctx.commands.worldtree.toggleCollapse(kind); },
+        askRollback: function (id) { ctx.commands.worldtree.askRollback(id); },
         createRoot: function () { return ctx.commands.worldtree.createRoot(); }, jumpToPara: function (id) { return ctx.commands.worldtree.jumpToPara(id); },
         close: function () { ctx.commands.worldtree.close(); }, refresh: function () { return ctx.commands.worldtree.refresh(); },
         openMap: function (id) { return ctx.commands.map.openAt(id); },

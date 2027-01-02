@@ -19,6 +19,20 @@ export interface DeleteNodeDialog {
   childCount: number;
 }
 
+/** FR-02：分岔三段弹窗数据（新枝名 / 复制章节清单 / 节点快照说明）。 */
+export interface ForkDialogData {
+  nodeId: string;
+  nodeLabel: string;
+  defaultName: string;
+  /** 祖先链首节点标签（如 N0）；用于「复制 N0–N1 的快照作为起点」。 */
+  fromLabel: string;
+  chapters: Array<{ id: string; title: string; words: number }>;
+  chapterCount: number;
+  chapterWords: number;
+  /** 复制超过 300ms 才置 true：弹窗内显示「正在复制…」并禁用确认按钮。 */
+  copying: boolean;
+}
+
 /** FR-04：待分节点虚拟占位卡（不落库，由 pendingSplit 的章反查）。 */
 export interface PendingSplitCard {
   id: string;
@@ -56,6 +70,8 @@ export interface WorldTreeSnapshot {
   detailOpen: boolean;
   /** FR-03 / D11：当前枝有 N 章未挂节点时的顶部软提示（不弹绑定条）。 */
   softHint: { unbound: number; enabled: boolean } | null;
+  /** FR-02：分岔三段弹窗（新枝名 / 复制章节 / 节点快照）。 */
+  forkDialog: ForkDialogData | null;
   /** FR-04：删节点三段确认弹窗（有绑定章时出现）。 */
   deleteNodeDialog: DeleteNodeDialog | null;
   /** FR-04：待分节点虚拟占位卡（由 pendingSplit 章节推导）。 */
@@ -64,6 +80,10 @@ export interface WorldTreeSnapshot {
   pendingPanel: string | null;
   /** FR-05：节点 id → 绑定章节 chip（只读投影，由 chapters.node_id 反查）。 */
   nodeChapters: Record<string, Array<{ id: string; title: string }>>;
+  /** D9：超 3 枝 / 超 50 节点折叠（点开展开后保持展开）。 */
+  branchesExpanded: boolean;
+  nodesExpanded: boolean;
+  collapsed: { branches: number; nodes: number } | null;
   loading: boolean;
   error: string;
   bookId: string;
@@ -83,10 +103,14 @@ export const WORLDTREE_INITIAL: WorldTreeSnapshot = {
   moment: null,
   detailOpen: false,
   softHint: null,
+  forkDialog: null,
   deleteNodeDialog: null,
   pendingCards: [],
   pendingPanel: null,
   nodeChapters: {},
+  branchesExpanded: false,
+  nodesExpanded: false,
+  collapsed: null,
   loading: false,
   error: '',
   bookId: '',

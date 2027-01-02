@@ -384,3 +384,31 @@ it('treeDeleteNodeCascade：任意节点可删（含 landed major）+ 子上挂�
   expect(db.treeListNodes('fork1').map((n) => n.id)).toEqual(['fn0']);
   db.close();
 });
+
+it('treeDeleteBranch：删非主线枝清该枝章节与节点，章节已在回收站可恢复，主线不受影响', () => {
+  const db = makeDb();
+  db.treeSaveBranch(branch());
+  db.treeSaveBranch(branch({ id: 'fork1', name: '分岔 1', isMain: false, parentBranchId: 'main' }));
+  db.treeAppendNode(node({ id: 'n0', beat: '起点' }));
+  db.treeAppendNode(node({ id: 'fn0', branchId: 'fork1', beat: '分岔起点' }));
+  const mainDoc = { id: 'a1', title: '主线章', paras: [{ id: 'ap1', text: '主线正文', ai: false }], branchId: 'main' };
+  const forkDoc = { id: 'b1', title: '分岔章', paras: [{ id: 'bp1', text: '分岔正文', ai: false }], branchId: 'fork1', nodeId: 'fn0' };
+  db.workspaceSaveFor('w1', {
+    docs: [mainDoc, forkDoc], activeId: 'a1', activeBranchId: 'main',
+    exportOpts: { indent: true, blank: true, skipEmpty: true }, trash: [],
+  });
+  // 命令层先把被删枝章节移入回收站（此时 chapters 表仍含两枝章）
+  db.workspaceSaveFor('w1', {
+    docs: [mainDoc], activeId: 'a1', activeBranchId: 'main',
+    exportOpts: { indent: true, blank: true, skipEmpty: true },
+    trash: [{ id: 'b1', title: '分岔章', paras: [{ id: 'bp1', text: '分岔正文', ai: false }], deletedAt: 1, origIndex: 0, branchId: 'fork1', nodeId: 'fn0' }],
+  });
+  expect(db.treeDeleteBranch('main')).toEqual({ ok: false });
+  expect(db.treeDeleteBranch('fork1')).toEqual({ ok: true });
+  expect(db.treeListNodes('fork1')).toEqual([]);
+  expect(db.treeListBranches('w1').map((b) => b.id)).toEqual(['main']);
+  const snap = db.workspaceLoadFor('w1')!;
+  expect(snap.docs.map((d) => d.id)).toEqual(['a1']);
+  expect(snap.trash.map((t) => [t.id, t.branchId])).toEqual([['b1', 'fork1']]);
+  db.close();
+});

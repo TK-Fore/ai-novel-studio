@@ -1424,6 +1424,12 @@ export class Database {
         | undefined;
       if (!row || row.is_main) return { ok: false };
       const tx = this.conn.transaction(() => {
+        // FR-01 规则 4 / D2：章节由命令层先转进回收站（可恢复），这里清掉该枝在原表里的段落与章节，
+        // 避免留下 branch_id 指向已删枝的孤儿章；节点与分枝本身不可恢复。
+        this.conn
+          .prepare('DELETE FROM paragraphs WHERE chapter_id IN (SELECT id FROM chapters WHERE branch_id = ?)')
+          .run(branchId);
+        this.conn.prepare('DELETE FROM chapters WHERE branch_id = ?').run(branchId);
         this.conn.prepare('DELETE FROM tree_nodes WHERE branch_id = ?').run(branchId);
         this.conn.prepare('DELETE FROM tree_branches WHERE id = ?').run(branchId);
       });

@@ -11,7 +11,7 @@
  *  - 空世界：空态「＋ 起点」；手机：横向滚动只读（外壳 .worldtree-canvas 可横向滑动）。
  *  - spy 三坑照 spike：自写 ResizeObserver（jsdom 无）、节点显式 width/height、数据驱动 handles、nodeTypes 常量放组件外。
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Handle, Position, ReactFlow, Background, Controls, type Edge, type Node, type NodeProps } from '@xyflow/react';
@@ -26,6 +26,12 @@ export interface WorldTreeActions {
   closeMoment(): void;
   switchBranch(branchId: string): void;
   forkAt(nodeId: string): void;
+  /** FR-02：分岔三段弹窗（新枝名 / 复制章节 / 节点快照）与复制进度态。 */
+  askFork?(nodeId: string): void;
+  confirmFork?(nodeId: string, name: string): void;
+  cancelFork?(): void;
+  /** D9：点折叠提示条展开超 3 枝 / 超 50 节点。 */
+  toggleCollapse?(kind: 'branches' | 'nodes'): void;
   askRollback(nodeId: string): void;
   /** T4：看这一刻的地图（打开地图层并叠该节点时刻的 mapDiffs）。 */
   openMap?(nodeId: string): void;
@@ -474,7 +480,7 @@ function MomentPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: Worl
             {moment.paras.some((p) => !!p.id && !p.missing) ? '进入这一刻' : '从这一刻开始写'}
           </Button>
         ) : null}
-        <Button variant="ghost" data-testid="wtForkBtn" onClick={() => actions.forkAt(moment.nodeId)}>
+        <Button variant="ghost" data-testid="wtForkBtn" onClick={() => (actions.askFork || actions.forkAt)(moment.nodeId)}>
           在这里分岔
         </Button>
         <Button variant="ghost" data-testid="wtRollbackBtn" onClick={() => actions.askRollback(moment.nodeId)}>
@@ -694,6 +700,59 @@ function BranchListPanel({ snap, actions }: { snap: WorldTreeSnapshot; actions: 
 
 /* ================= FR-04 三段删节点弹窗 / 待分节点四选一面板 ================= */
 
+/** FR-02：分岔弹窗固定三段（新枝名 / 复制章节 / 节点），复制 >300ms 显示「正在复制…」并禁确认。 */
+export function ForkDialog({ snap, actions }: { snap: WorldTreeSnapshot; actions: WorldTreeActions }) {
+  const d = snap.forkDialog;
+  const [name, setName] = useState(d ? d.defaultName : '');
+  useEffect(() => {
+    if (d) setName(d.defaultName);
+  }, [d?.nodeId, d?.defaultName]);
+  if (!d) return null;
+  return (
+    <div className="wt-modal-mask" data-testid="wtForkDialog" role="dialog" aria-label="在这里分岔">
+      <div className="wt-modal">
+        <h3>在这里分岔</h3>
+        <div className="wt-del-sec">
+          <b>新枝名</b>
+          <input
+            type="text"
+            className="wt-fork-name"
+            data-testid="wtForkName"
+            value={name}
+            disabled={d.copying}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="wt-del-sec">
+          <b>复制章节（{d.chapterCount} 章 · 约 {d.chapterWords} 字）</b>
+          {d.chapters.length ? (
+            <ul>{d.chapters.map((c) => <li key={c.id}>{c.title}（{c.words} 字）</li>)}</ul>
+          ) : (
+            <p>没有绑定章节，将建一条空枝。</p>
+          )}
+        </div>
+        <div className="wt-del-sec">
+          <b>节点</b>
+          <p>复制 {d.fromLabel}–{d.nodeLabel} 的快照作为起点</p>
+        </div>
+        {d.copying ? <p className="wt-fork-copying" data-testid="wtForkCopying">正在复制…</p> : null}
+        <div className="wt-del-acts">
+          <Button variant="ghost" disabled={d.copying} data-testid="wtForkCancel" onClick={() => actions.cancelFork && actions.cancelFork()}>
+            取消
+          </Button>
+          <Button
+            disabled={d.copying}
+            data-testid="wtForkConfirm"
+            onClick={() => actions.confirmFork && actions.confirmFork(d.nodeId, name.trim() || d.defaultName)}
+          >
+            {d.copying ? '正在复制…' : '确认分岔'}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function DeleteNodeDialog({ snap, actions }: { snap: WorldTreeSnapshot; actions: WorldTreeActions }) {
   const d = snap.deleteNodeDialog;
   if (!d) return null;
@@ -784,6 +843,11 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
     snap, actions.setProgress, actions.openPendingPanel, actions.openChapterDoc, actions.addChapterToNode,
   );
   const page = snap.page === 'list' ? 'list' : 'tree';
+  // D9：画板高固定 360、宽 = 列数 × 224（至少 3 列），超宽横向滚动
+  const maxCol = snap.layout && snap.layout.nodes.length
+    ? Math.max(3, ...snap.layout.nodes.map((n) => n.col + 1))
+    : 3;
+  const boardWidth = maxCol * 224;
 
   if (snap.error) {
     return (
@@ -885,6 +949,7 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
       ) : (
         <div className="wt-body">
           <div className="wt-canvas" data-testid="wtCanvas">
+            <div className="wt-flow" data-testid="wtFlowBoard" style={{ width: boardWidth, height: 360 }}>
             <ReactFlow
               nodes={nodes}
               edges={edges}
@@ -905,6 +970,7 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
               <Background gap={18} />
               <Controls showInteractive={false} />
             </ReactFlow>
+            </div>
           </div>
           {snap.view ? (
             <div className="wt-branches" data-testid="wtBranches">
@@ -929,6 +995,20 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
           <MomentPanel snap={snap} actions={actions} />
         </div>
       )}
+      {snap.collapsed && (snap.collapsed.branches > 0 || snap.collapsed.nodes > 0) ? (
+        <div className="wt-collapse-bar" data-testid="wtCollapseBar">
+          {snap.collapsed.branches > 0 ? (
+            <button type="button" data-testid="wtExpandBranches" onClick={() => actions.toggleCollapse && actions.toggleCollapse('branches')}>
+              还有 {snap.collapsed.branches} 条分枝已折叠 · 点开展开
+            </button>
+          ) : null}
+          {snap.collapsed.nodes > 0 ? (
+            <button type="button" data-testid="wtExpandNodes" onClick={() => actions.toggleCollapse && actions.toggleCollapse('nodes')}>
+              还有 {snap.collapsed.nodes} 个节点已折叠 · 点开展开
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="wt-legend">
         <span>● 已落地</span>
         <span>◐ 写作中</span>
@@ -936,6 +1016,7 @@ export function WorldTreeIsland({ actions }: { actions: WorldTreeActions }) {
         <span>◇ 已忽略</span>
         <span className="wt-legend-tip">只读：拖空白平移 · 滚轮缩放 · 点节点看这一刻</span>
       </div>
+      <ForkDialog snap={snap} actions={actions} />
       <DeleteNodeDialog snap={snap} actions={actions} />
       <PendingPanel snap={snap} actions={actions} />
     </section>

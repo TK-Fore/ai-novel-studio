@@ -333,6 +333,8 @@ export interface WorkspacePort extends WorksPort {
   loadBranch?(workId: string, branchId: string): Promise<WorkspaceSnapshot | null>;
   /** 分岔提交（FR-02）：新枝 + 复制节点 + 复制章节，并把新枝设为当前；失败整单不生效。 */
   forkBranch?(plan: ForkCommitPlan): Promise<{ ok: boolean; code?: string }>;
+  /** 删枝后清掉该枝的章节缓存（FR-01 规则 4；桌面端无独立缓存，可不实现）。 */
+  dropBranchCache?(workId: string, branchId: string): Promise<void>;
   listProviders(): Promise<ProviderConfig[]>;
   saveProviders(list: ProviderConfig[]): Promise<void>;
   getSelection(): Promise<ModelSelection>;
@@ -402,6 +404,16 @@ export class LocalStorageStore implements WorkspacePort {
     } catch {
       return false;
     }
+  }
+
+  /** 删枝（FR-01 规则 4）：清掉该枝在浏览器端缓存里的章节，避免残留被后续同名枝读到。 */
+  async dropBranchCache(workId: string, branchId: string): Promise<void> {
+    if (!workId || !branchId) return;
+    const cache = this.readBranchCache();
+    if (!cache[workId]?.[branchId]) return;
+    delete cache[workId]![branchId];
+    if (!Object.keys(cache[workId]!).length) delete cache[workId];
+    this.writeBranchCache(cache);
   }
 
   /**

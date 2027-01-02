@@ -16,6 +16,7 @@ import { setChrome } from '../../ui/features/chrome/chrome-store';
 import { setShelfTrashAlert } from '../../ui/features/alerts/alert-store';
 import { toast } from '../../ui/features/feedback/toast-bridge';
 import { recordError } from '../error-log';
+import { moveDocToTrash } from '../trash';
 
 export interface ShelfDeps {
   state: any;
@@ -260,6 +261,47 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
     return worksStore.loadBranch(bookId, branchId).then(function (snap: any) {
       return snap && Array.isArray(snap.docs) ? snap.docs : [];
     }).catch(function () { return []; });
+  }
+
+  /** 统计一组章节的正文净字数（与 bookWords 同口径：去空白字符）。 */
+  function docsWordCount(docs: any[]): number {
+    var n = 0;
+    (docs || []).forEach(function (d: any) {
+      (d && Array.isArray(d.paras) ? d.paras : []).forEach(function (p: any) {
+        n += Array.from(String((p && p.text) || '').replace(/\s/g, '')).length;
+      });
+    });
+    return n;
+  }
+
+  /**
+   * 删枝（FR-01 规则 4 / D2）：把该枝全部章节移入全书共享回收站（可恢复）并立即落盘，
+   * 清掉浏览器端该枝缓存；节点与分枝本身仍不可恢复。
+   */
+  async function trashBranchDocs(bookId: any, branchId: any, docs: any[]): Promise<{ ok: boolean; count: number; words: number }> {
+    const list = Array.isArray(docs) ? docs.slice() : [];
+    const words = docsWordCount(list);
+    if (!list.length) return { ok: true, count: 0, words: 0 };
+    if (!(await flushCurrentBookSync())) return { ok: false, count: 0, words: 0 };
+    let remain = list.slice();
+    let trash = (state.trash || []).slice();
+    for (var i = 0; i < list.length; i++) {
+      const moved = moveDocToTrash(remain as any, trash as any, list[i].id, Date.now());
+      if (!moved.entry) return { ok: false, count: 0, words: 0 };
+      remain = moved.docs;
+      trash = moved.trash;
+    }
+    state.trash = trash;
+    const b = bookById(bookId);
+    if (b) b.trash = trash;
+    if (!(await flushCurrentBookSync())) return { ok: false, count: 0, words: 0 };
+    if (typeof worksStore.dropBranchCache === 'function') {
+      await worksStore.dropBranchCache(String(bookId), String(branchId));
+    }
+    if (commands().system && typeof commands().system.syncTrashStore === 'function') {
+      commands().system.syncTrashStore();
+    }
+    return { ok: true, count: list.length, words: words };
   }
 
   /* ---- 书架渲染（F9：只算视图模型推快照，DOM 由 ShelfIsland 渲染） ---- */
@@ -630,7 +672,7 @@ export function createShelfCommands(ctx: any, deps: ShelfDeps) {
     renderBookLabel, showShelfLayer, showEditorLayer, openBook, openCardMenu, closeCardMenu, doBookOp,
     confirmDeleteBook, syncShelfTrashStore, restoreBook, purgeShelfTrash, emptyShelfTrash, openShelfTrashDlg,
     createBook, askNewBook, bootShelf, toggleShelf, pickBook, pickerMore, pickerMark, pickerToggle, setShelfView,
-    switchBranch, forkBranch, loadBranchDocs, applyBranchDocs,
+    switchBranch, forkBranch, loadBranchDocs, applyBranchDocs, trashBranchDocs, docsWordCount,
     getCurrentBookId(): string { return currentBookId; },
     isBootstrapped(): boolean { return shelfBootstrapped; },
   };

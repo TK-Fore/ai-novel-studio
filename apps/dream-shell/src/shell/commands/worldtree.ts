@@ -103,10 +103,31 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
       var selectedId = patch && typeof patch.selectedId === 'string' ? patch.selectedId : cur.selectedId;
       var activeBranch = patch && typeof patch.activeBranchId === 'string' ? patch.activeBranchId : (cur.activeBranchId || '');
       var view = buildTreeView(branches, nodes, selectedId, activeBranch);
-      var layout = layoutTree(view);
+      var fullLayout = layoutTree(view);
+      // D9：超 3 枝折叠子树、超 50 节点折叠，点开展开；view 保持全量（统计/分枝管理不受影响），
+      // 只裁剪画布布局与连线，避免压力态挤爆 360px 高的画板。
+      var visibleRows = cur.branchesExpanded ? view.rows : view.rows.slice(0, 3);
+      var visibleIds = new Set<string>();
+      for (var vr = 0; vr < visibleRows.length; vr++) {
+        visibleRows[vr]!.nodes.forEach(function (n: any) { visibleIds.add(n.id); });
+      }
+      var nodeCap = cur.nodesExpanded ? fullLayout.nodes.length : 50;
+      var kept: typeof fullLayout.nodes = [];
+      for (var ni = 0; ni < fullLayout.nodes.length && kept.length < nodeCap; ni++) {
+        if (visibleIds.has(fullLayout.nodes[ni]!.id)) kept.push(fullLayout.nodes[ni]!);
+      }
+      var hiddenBranches = Math.max(0, view.rows.length - visibleRows.length);
+      var hiddenNodes = Math.max(0, fullLayout.nodes.length - kept.length);
+      var layout = {
+        nodes: kept,
+        width: fullLayout.width,
+        height: fullLayout.height,
+        rowCenters: fullLayout.rowCenters.slice(0, visibleRows.length),
+      };
       var edges = buildTreeEdges(view, layout);
+      var collapsed = hiddenBranches > 0 || hiddenNodes > 0 ? { branches: hiddenBranches, nodes: hiddenNodes } : null;
       var nextSelected = selectedId;
-      if (!nextSelected || !layout.nodes.some(function (n) { return n.id === nextSelected; })) {
+      if (!nextSelected || !fullLayout.nodes.some(function (n) { return n.id === nextSelected; })) {
         nextSelected = view.rows[0] && view.rows[0].nodes[0] ? view.rows[0].nodes[0].id : '';
       }
       var nextBranch = view.activeBranchId || activeBranch || '';
@@ -114,7 +135,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
       var activeRow = view.rows.find(function (r) { return r.branchId === nextBranch; });
       if (activeRow && activeRow.nodes.length === 0) nextSelected = '';
       var pointerId = patch && typeof patch.pointerId === 'string' ? patch.pointerId : cur.pointerId;
-      if (pointerId && !layout.nodes.some(function (n) { return n.id === pointerId; })) pointerId = '';
+      if (pointerId && !fullLayout.nodes.some(function (n) { return n.id === pointerId; })) pointerId = '';
       var momentNodeId = patch && typeof patch.momentOf === 'string' ? patch.momentOf : nextSelected;
       var nodeHit = momentNodeId ? nodes.find(function (n) { return n.id === momentNodeId; }) || null : null;
       var moment: MomentView | null = nodeHit ? buildMomentView(nodeHit, nodes, currentParas()) : null;
@@ -185,6 +206,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
         softHint: unbound > 0 ? { unbound: unbound, enabled: enabled } : null,
         pendingCards: pendingCards,
         nodeChapters: nodeChapters,
+        collapsed: collapsed,
         view: view,
         layout: layout,
         edges: edges,
@@ -362,7 +384,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
    * 单事务提交走 `shelf.forkBranch`（Electron：主进程 Database.forkBranch；浏览器：LocalStorageStore.forkBranch）；
    * 没有提交能力（纯仓库演示 / 旧测试桩）时回退：只把新枝与复制节点写进树仓（不复制章节）。
    */
-  async function forkAt(nodeId: string): Promise<{ ok: boolean; branchId?: string; nodeId?: string }> {
+  async function forkAt(nodeId: string, opts?: { name?: string }): Promise<{ ok: boolean; branchId?: string; nodeId?: string }> {
     var cur = getWorldtree();
     var wid = workId();
     var view = cur.view;
@@ -396,7 +418,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     var branch: TreeBranch = {
       id: branchId,
       workId: wid,
-      name: `分岔 ${no}`,
+      name: (opts && opts.name) || `分岔 ${no}`,
       isMain: false,
       parentBranchId: parentBranchId,
       forkedAtNodeId: nodeId,
@@ -440,6 +462,89 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     toast(`已建立「${branch.name}」，已切到该枝`);
     await load({ activeBranchId: branchId, selectedId: head.id, momentOf: head.id, detailOpen: false });
     return { ok: true, branchId: branchId, nodeId: head.id };
+  }
+
+  /** 净字数（与书架 / 回收站同口径）。 */
+  function forkPreviewWords(d: any): number {
+    var n = 0;
+    (d && Array.isArray(d.paras) ? d.paras : []).forEach(function (p: any) {
+      n += Array.from(String((p && p.text) || '').replace(/\s/g, '')).length;
+    });
+    return n;
+  }
+
+  /** FR-02 规则 1：打开分岔三段弹窗（新枝名 / 复制章节 / 节点快照）。 */
+  async function askFork(nodeId: string): Promise<void> {
+    var row = findNodeRow(nodeId);
+    if (!row) return;
+    var wid = workId();
+    var parentBranchId = row.branchId as string;
+    var sourceNodes: TreeNode[] = [];
+    try {
+      var listed = await repo.listNodes(parentBranchId);
+      if (Array.isArray(listed)) sourceNodes = listed;
+    } catch { sourceNodes = []; }
+    var chapters = await sourceChapters(parentBranchId);
+    var no = await nextForkNo(wid);
+    var seq = 0;
+    var preview = planForkCopy({
+      sourceBranchId: parentBranchId,
+      newBranchId: '__preview__',
+      forkNodeId: nodeId,
+      nodes: sourceNodes,
+      chapters: chapters,
+      newId: function (prefix) { seq += 1; return `${prefix}-preview-${seq}`; },
+      now: nowIso(),
+    });
+    if (!preview || !preview.nodes.length) return;
+    var chain = sourceNodes.filter(function (n: TreeNode) { return preview!.sourceNodeIds.indexOf(n.id) >= 0; });
+    var chainSet = new Set(preview.sourceNodeIds);
+    var picked = chapters.filter(function (c: any) { return c && c.nodeId && chainSet.has(c.nodeId); });
+    var list = picked.map(function (c: any) { return { id: c.id, title: c.title, words: forkPreviewWords(c) }; });
+    var chapterWords = list.reduce(function (n: number, c: any) { return n + c.words; }, 0);
+    var fromLabel = chain[0] ? (chain[0]!.beat || 'N0') : 'N0';
+    var toLabel = chain[chain.length - 1] ? (chain[chain.length - 1]!.beat || row.label || 'N1') : (row.label || 'N1');
+    setWorldtree({
+      forkDialog: {
+        nodeId: nodeId,
+        nodeLabel: toLabel,
+        defaultName: `分岔 ${no}`,
+        fromLabel: fromLabel,
+        chapters: list,
+        chapterCount: list.length,
+        chapterWords: chapterWords,
+        copying: false,
+      },
+    });
+  }
+
+  /** 确认分岔：>300ms 才显示「正在复制…」并禁用确认按钮（FR-02 规则 7）。 */
+  async function confirmFork(nodeId: string, name: string): Promise<void> {
+    var d = getWorldtree().forkDialog;
+    if (!d || d.copying) return;
+    var timer: any = setTimeout(function () {
+      var cur = getWorldtree().forkDialog;
+      if (cur && cur.nodeId === nodeId) setWorldtree({ forkDialog: { ...cur, copying: true } });
+    }, 300);
+    try {
+      await forkAt(nodeId, { name: name || d.defaultName });
+    } finally {
+      clearTimeout(timer);
+      setWorldtree({ forkDialog: null });
+    }
+  }
+
+  function cancelFork(): void {
+    var d = getWorldtree().forkDialog;
+    if (d && d.copying) return;
+    setWorldtree({ forkDialog: null });
+  }
+
+  /** D9：点折叠提示条展开全部分枝 / 全部节点。 */
+  async function toggleCollapse(kind: 'branches' | 'nodes'): Promise<void> {
+    if (kind === 'branches') setWorldtree({ branchesExpanded: true });
+    else setWorldtree({ nodesExpanded: true });
+    await load();
   }
 
   /** 回到这里（回滚最小切片）：确认后移动指针，不删历史；toast 说明后面节点还在。 */
@@ -722,7 +827,33 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     return true;
   }
 
-  /** 删除分枝（枝 + 该枝全部节点一并删除，不可恢复；主枝不能删；删当前枝 → 自动回到母枝/主线）。 */
+  /** 读某枝全部章节（不切当前枝；经 shelf 端口）。 */
+  async function branchChapters(branchId: string): Promise<any[]> {
+    var sh = (ctx.commands || {}).shelf;
+    if (sh && typeof sh.loadBranchDocs === 'function') {
+      var docs = await sh.loadBranchDocs(workId(), branchId);
+      return Array.isArray(docs) ? docs : [];
+    }
+    return [];
+  }
+
+  /** 统计章节净字数（与书架 / 回收站口径一致）。 */
+  function branchWordCount(docs: any[]): number {
+    var sh = (ctx.commands || {}).shelf;
+    if (sh && typeof sh.docsWordCount === 'function') return sh.docsWordCount(docs);
+    var n = 0;
+    (docs || []).forEach(function (d: any) {
+      (d && Array.isArray(d.paras) ? d.paras : []).forEach(function (p: any) {
+        n += Array.from(String((p && p.text) || '').replace(/\s/g, '')).length;
+      });
+    });
+    return n;
+  }
+
+  /**
+   * 删除分枝（FR-01 规则 4 / D2）：主枝不能删；被删枝章节先移入回收站（可恢复），
+   * 节点与枝本身不可恢复；删当前枝 → 自动回到母枝 / 主线。
+   */
   async function deleteBranch(branchId: string): Promise<{ ok: boolean }> {
     var hit = findRow(branchId);
     if (!hit) return { ok: false };
@@ -734,6 +865,23 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
       toast('删除分枝失败（存储不可用）');
       return { ok: false };
     }
+    var sh = (ctx.commands || {}).shelf;
+    if (sh && typeof sh.flushCurrentBookSync === 'function') {
+      if (!(await sh.flushCurrentBookSync())) {
+        toast('保存失败，未删除');
+        return { ok: false };
+      }
+    }
+    var docs = await branchChapters(branchId);
+    var words = branchWordCount(docs);
+    var trashed = { ok: true, count: 0, words: 0 };
+    if (docs.length && sh && typeof sh.trashBranchDocs === 'function') {
+      trashed = await sh.trashBranchDocs(workId(), branchId, docs);
+      if (!trashed.ok) {
+        toast('保存失败，未删除');
+        return { ok: false };
+      }
+    }
     var n = hit.nodeCount || 0;
     var wasCurrent = getWorldtree().activeBranchId === branchId;
     var fallback = hit.parentBranchId || '';
@@ -742,7 +890,12 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
       toast('删除分枝失败（存储不可用）');
       return { ok: false };
     }
-    toast(n > 0 ? `已删除分枝「${hit.displayName}」（连带 ${n} 个节点，不可恢复）` : `已删除分枝「${hit.displayName}」（名字已释放）`);
+    var msg = trashed.count > 0
+      ? `已删除分枝「${hit.displayName}」：${trashed.count} 章（${trashed.words} 字）已进回收站${n > 0 ? `，${n} 个节点不可恢复` : ''}`
+      : n > 0
+        ? `已删除分枝「${hit.displayName}」（连带 ${n} 个节点，不可恢复）`
+        : `已删除分枝「${hit.displayName}」（名字已释放）`;
+    toast(msg);
     if (wasCurrent) {
       var wid = workId();
       var branches = await repo.listBranches(wid);
@@ -758,14 +911,24 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
     var hit = findRow(branchId);
     if (!hit) return false;
     if (hit.isMain) { toast('主线不能删除'); return false; }
-    var desc = hit.nodeCount > 0
-      ? `删除分枝「${hit.displayName}」会连带删掉它的 ${hit.nodeCount} 个节点（无法恢复，正文段落不会删）。想保留就改「归档」或「废弃」。`
-      : `删除空枝「${hit.displayName}」后不可恢复；名字会被释放。`;
-    if (ctx.commands && ctx.commands.system && typeof ctx.commands.system.openConfirmDlg === 'function') {
-      ctx.commands.system.openConfirmDlg(hit.nodeCount > 0 ? '删除这条分枝？' : '删除这条空枝？', desc, function () { void deleteBranch(branchId); });
-      return true;
-    }
-    void deleteBranch(branchId);
+    var n = hit.nodeCount || 0;
+    void (async function () {
+      var docs = await branchChapters(branchId);
+      var words = branchWordCount(docs);
+      var desc = !docs.length && n === 0
+        ? `删除空枝「${hit.displayName}」后不可恢复；名字会被释放。`
+        : docs.length && n > 0
+          ? `删除分枝「${hit.displayName}」会连带删掉它的 ${n} 个节点（不可恢复）；${docs.length} 章（${words} 字）会移入回收站，仍可恢复。想保留就改「归档」或「废弃」。`
+          : docs.length
+            ? `删除分枝「${hit.displayName}」后，${docs.length} 章（${words} 字）会移入回收站，仍可恢复；分枝本身不可恢复。`
+            : `删除分枝「${hit.displayName}」会连带删掉它的 ${n} 个节点（不可恢复）。想保留就改「归档」或「废弃」。`;
+      var sys = (ctx.commands || {}).system;
+      if (sys && typeof sys.openConfirmDlg === 'function') {
+        sys.openConfirmDlg(docs.length || n > 0 ? '删除这条分枝？' : '删除这条空枝？', desc, function () { void deleteBranch(branchId); });
+      } else {
+        void deleteBranch(branchId);
+      }
+    })();
     return true;
   }
 
@@ -1024,7 +1187,7 @@ export function createWorldtreeCommands(ctx: any, deps: WorldtreeDeps) {
 
   return {
     open, close, isOpen, refresh, pickNode, enterNode, closeMoment, switchBranch,
-    forkAt, rollback, askRollback, createRoot, jumpToPara, load, reset,
+    forkAt, askFork, confirmFork, cancelFork, toggleCollapse, rollback, askRollback, createRoot, jumpToPara, load, reset,
     setProgress, enterMoment, startWrite,
     setPage, renameBranch, setBranchNote, archiveBranch, discardBranch, askDiscard,
     deleteBranch, askDeleteBranch, newBranch, switchToBranch, findRow,
