@@ -16,6 +16,7 @@ import { createCtx } from './core/ctx.ts';
 import { createShellDom } from './dom.ts';
 import { createShellRegistry } from './registry.js';
 import { createSessionCommands } from './session.ts';
+import { mountShellV2 } from './v2/mount.ts';
 
 (function () {
   'use strict';
@@ -124,4 +125,8 @@ import { createSessionCommands } from './session.ts';
 
   /* ================= 启动 ================= */
   session.boot();
+
+  // v1.1 壳层 v2（FR-07~11）：增量叠加顶栏/图标轨/侧栏插槽/抽屉/状态栏与新书引导
+  var v2Shell = mountShellV2(ctx);
+  if (v2Shell) window.__v2Shell = v2Shell;
 })();

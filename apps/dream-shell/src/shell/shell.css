@@ -10,6 +10,8 @@
    * （Vite 会把 import 内联到 shell.css 顶部）。tokens.css 放 `src/ui/` 是设计规范的落点
    * （令牌属 ui 层），同为 .css 不进 check-arch 的受检扩展名。 */
   @import '../ui/tokens.css';
+  /* v1.1 壳层 v2（FR-07~11）：顶栏 38 / 图标轨 44 / 侧栏插槽 / AI 抽屉 336 / 状态栏 22 */
+  @import './v2/shell-v2.css';
 
   * { box-sizing: border-box; }
   :root {

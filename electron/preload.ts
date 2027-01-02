@@ -61,6 +61,12 @@ const bridge: ElectronIpcBridge = {
     version: () => invokeClean<string>('novel:app:version'),
     platform: () => invokeClean<string>('novel:app:platform'),
   },
+  window: {
+    minimize: () => invokeClean('novel:window:minimize'),
+    maximize: () => invokeClean('novel:window:maximize'),
+    close: () => invokeClean('novel:window:close'),
+    isMaximized: () => invokeClean<boolean>('novel:window:isMaximized'),
+  },
   workspace: {
     load: () => invokeClean('novel:workspace:load'),
     save: (snapshot) => invokeClean('novel:workspace:save', { snapshot }),
@@ -169,6 +175,12 @@ const MAIN_WORLD_BOOTSTRAP = (rawBridge: unknown): void => {
     app: {
       version: (): Promise<string> => b.app.version(),
       platform: (): Promise<string> => b.app.platform(),
+    },
+    window: {
+      minimize: (): Promise<void> => b.window.minimize(),
+      maximize: (): Promise<void> => b.window.maximize(),
+      close: (): Promise<void> => b.window.close(),
+      isMaximized: (): Promise<boolean> => b.window.isMaximized(),
     },
     workspace: {
       load: (): Promise<unknown> => b.workspace.load(),

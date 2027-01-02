@@ -226,6 +226,26 @@
 <!-- 续写就绪播报（读屏专用；只在 ghost ready 时写一句，见 app.js announceGhost） -->
 <span id="ghostLive" class="sr-only" role="status" aria-live="polite"></span>
 
+<!-- ============ v1.1 桌面壳层 v2（FR-07~11） ============
+     旧节点全部保留给既有命令与 React 岛；body[data-shell="v2"] 时由 shell/v2/mount.ts 接管顶栏、图标轨、
+     侧栏插槽、AI 抽屉与状态栏。新书二选一与起点引导以独立覆盖层挂载，不依赖 v2 开关。 -->
+<header class="v2-topbar" id="v2Topbar" hidden aria-label="壳层顶栏">
+  <div class="v2-window-controls" id="v2WindowControls"></div>
+  <button type="button" class="v2-book-btn" id="v2BookBtn" aria-haspopup="menu" aria-label="书名菜单">未命名新书 ⌄</button>
+  <div class="v2-tabs" id="v2Tabs" role="tablist" aria-label="打开的标签"></div>
+  <button type="button" class="v2-add-tab" id="v2AddTab" aria-label="新建标签">＋</button>
+  <div class="v2-top-spacer"></div>
+  <button type="button" class="v2-top-btn" id="v2Cmd" aria-label="命令口">⌘K 命令口</button>
+  <button type="button" class="v2-top-btn" id="v2Push" aria-label="推演">✦ 推演</button>
+  <button type="button" class="v2-top-btn" id="v2Settings" aria-label="设置">⚙</button>
+</header>
+<nav class="v2-rail" id="v2Rail" hidden aria-label="工作区图标轨"></nav>
+<aside class="v2-sidebar" id="v2Sidebar" hidden aria-label="本书章节目录"></aside>
+<div class="v2-side-resize" id="v2SideResize" hidden role="separator" aria-orientation="vertical" aria-label="拖动调整侧栏宽度"></div>
+<aside class="v2-drawer" id="v2Drawer" hidden aria-label="AI 抽屉"></aside>
+<footer class="v2-statusbar" id="v2Statusbar" hidden aria-label="状态栏"></footer>
+<div class="v2-overlay-root" id="v2OverlayRoot" hidden></div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

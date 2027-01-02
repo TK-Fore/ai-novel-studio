@@ -30,6 +30,7 @@ import { registerWorldtreeIpc } from './ipc/worldtree.js';
 import { registerSecretsIpc } from './ipc/secrets.js';
 import { registerHttpIpc } from './ipc/http.js';
 import { registerUpdaterIpc } from './ipc/updater.js';
+import { registerWindowIpc } from './ipc/window.js';
 import {
   APP_HOST,
   APP_ORIGIN,
@@ -39,12 +40,12 @@ import {
   PROD_CSP,
 } from './protocol.js';
 
-/** 窗口标题与尺寸（与旧 tauri.conf.json 一致）。 */
+/** 窗口标题与尺寸（FR-09：默认 1440×900，最小 1024×680）。 */
 export const WINDOW_TITLE = 'AI 小说工坊 · 创作台';
-export const WINDOW_WIDTH = 1360;
+export const WINDOW_WIDTH = 1440;
 export const WINDOW_HEIGHT = 900;
-export const WINDOW_MIN_WIDTH = 980;
-export const WINDOW_MIN_HEIGHT = 640;
+export const WINDOW_MIN_WIDTH = 1024;
+export const WINDOW_MIN_HEIGHT = 680;
 
 /** 应用标识（与 electron-builder appId、旧 Tauri identifier 一致）。 */
 export const APP_ID = 'com.ainovelstudio.desktop';
@@ -199,6 +200,7 @@ export function startApplication(): void {
   httpProxy = new HttpProxy();
   registerHttpIpc(httpProxy);
   registerUpdaterIpc();
+  registerWindowIpc(() => mainWindow);
 
   mainWindow = createMainWindow({ devUrl: dev, devCsp });
 
@@ -223,6 +225,10 @@ function createMainWindow(options: { devUrl: string; devCsp: boolean }): Browser
     backgroundColor: '#111318',
     show: false,
     autoHideMenuBar: true,
+    // FR-09：macOS 隐藏标题栏并留交通灯位；Windows/Linux 无边框 + 顶栏自绘窗口按钮
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 13 } }
+      : { frame: false }),
     webPreferences: {
       ...SAFE_WEB_PREFERENCES,
       preload: join(__dirname, 'preload.cjs'),

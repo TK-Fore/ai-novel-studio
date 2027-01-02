@@ -16,6 +16,12 @@ export interface ElectronIpcBridge {
     version(): Promise<string>;
     platform(): Promise<string>;
   };
+  window: {
+    minimize(): Promise<void>;
+    maximize(): Promise<void>;
+    close(): Promise<void>;
+    isMaximized(): Promise<boolean>;
+  };
   workspace: {
     load(): Promise<unknown>;
     save(snapshot: unknown): Promise<unknown>;
@@ -120,6 +126,7 @@ export interface NovelWorldtreeApi {
 
 export interface NovelApi {
   app: NovelAppApi;
+  window: ElectronIpcBridge['window'];
   workspace: NovelWorkspaceApi;
   worldtree: NovelWorldtreeApi;
   secret: ElectronIpcBridge['secret'];
