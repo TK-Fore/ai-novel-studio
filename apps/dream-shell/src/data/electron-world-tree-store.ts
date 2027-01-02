@@ -47,6 +47,8 @@ export function createElectronWorldTreeRepo(): WorldTreeRepo {
       readSafe((wt) => wt.updateNodePlan(nodeId, patch), { ok: false }),
     appendNodeRefs: (nodeId, paraIds) =>
       readSafe((wt) => wt.appendNodeRefs(nodeId, paraIds), { ok: false }),
+    appendNodeMapDiffs: (nodeId, diffs) =>
+      readSafe((wt) => (wt.appendNodeMapDiffs ? wt.appendNodeMapDiffs(nodeId, diffs) : Promise.resolve({ ok: false })), { ok: false }),
     deleteBranch: (branchId) => readSafe((wt) => wt.deleteBranch(branchId), { ok: false }),
   };
 }

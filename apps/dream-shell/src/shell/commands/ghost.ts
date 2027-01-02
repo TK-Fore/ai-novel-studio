@@ -13,6 +13,7 @@ import {
   resolveAnchor,
   stripRepeatedPrefix,
   ghostBadgeText,
+  scenePromptLines,
   styleCardPromptLines,
 } from '../continuation';
 import { createRafScheduler, isInPane } from '../../ui/services/anchor';
@@ -451,6 +452,16 @@ export function createGhostCommands(ctx: any, deps: GhostDeps) {
     armGhostWatch(flow, reqId);
     var full = '';
     var req = buildContinuationRequest(context);
+    // D12（v1.2）：地图【场景】摘要行（有摘要才拼，空串保持默认请求逐字节一致；无坐标）
+    try {
+      var mapCmd = ctx.commands && ctx.commands.map;
+      var scene = mapCmd && typeof mapCmd.sceneSummary === 'function' ? mapCmd.sceneSummary() : '';
+      var sceneExtra = scenePromptLines(scene);
+      if (sceneExtra) {
+        var sceneMsg = req.messages[req.messages.length - 1];
+        if (sceneMsg) sceneMsg.content = sceneMsg.content + sceneExtra;
+      }
+    } catch { /* 场景摘要不可用：不加行 */ }
     if (cardRules && cardRules.length) {
       var extra = styleCardPromptLines(cardRules);
       var lastMsg = req.messages[req.messages.length - 1];

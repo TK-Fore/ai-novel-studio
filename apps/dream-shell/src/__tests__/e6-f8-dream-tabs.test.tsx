@@ -117,7 +117,7 @@ describe('F8 · #dreamTabs → kit/Tabs', () => {
     mountDreamIsland();
     const list = document.getElementById('dreamTabs')!;
     expect(list.getAttribute('role')).toBe('tablist');
-    expect(list.getAttribute('aria-label')).toBe('梦境视图');
+    expect(list.getAttribute('aria-label')).toBe('推演视图');
     expect(list.className).toContain('dream-tabs');
     const tabs = [...list.querySelectorAll('[role="tab"]')] as HTMLElement[];
     expect(tabs.map((t) => t.getAttribute('data-dtab'))).toEqual(['steps', 'staged', 'origin']);

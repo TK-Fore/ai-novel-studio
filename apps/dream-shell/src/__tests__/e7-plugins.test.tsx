@@ -414,7 +414,7 @@ describe('E7 · 门控（禁用后入口消失、行为早退；再启用即恢�
     const r = p.setEnabled(PLUGIN_IDS.dream, false);
     expect(r.needsConfirm).toBe(true);
     expect(confirms.length).toBe(1);
-    expect(confirms[0]!.title).toBe('关闭「梦境模式」？');
+    expect(confirms[0]!.title).toBe('关闭「推演模式」？');
     expect(confirms[0]!.desc).toContain('2 步还没合并');
     expect(confirms[0]!.desc).toContain('正文一个字不动');
     expect(dreamOpen).toBe(true);

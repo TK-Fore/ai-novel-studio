@@ -51,7 +51,7 @@ export function AboutSection() {
       <p className="set-about">
         写稿时一段一行：行尾折行只是软折行，仍属同一段；只有 <kbd>Enter</kbd> 才开新段。
         <br />
-        梦境（= 抉择模式）里的选项只写进暂存稿，点「确定合并」才会动中栏正文。
+        推演（= 抉择模式）里的选项只写进暂存稿，点「确定合并」才会动中栏正文。
       </p>
     </section>
   );

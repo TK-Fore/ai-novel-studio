@@ -89,9 +89,9 @@ export function createPluginsCommands(ctx: any, _deps?: any) {
       var d = c.dream.getDream ? c.dream.getDream() : null;
       var n = (d && d.history && d.history.length) || 0;
       if (n > 0) {
-        return '这次梦境有 ' + n + ' 步还没合并，关掉后暂存稿会丢掉；正文一个字不动，之后可以重新进梦境再选。';
+        return '这次推演有 ' + n + ' 步还没合并，关掉后暂存稿会丢掉；正文一个字不动，之后可以重新进推演再选。';
       }
-      return '正在梦境里，关掉后这次没选完的步骤会丢掉；正文一个字不动。';
+      return '正在推演里，关掉后这次没选完的步骤会丢掉；正文一个字不动。';
     }
     return '';
   }

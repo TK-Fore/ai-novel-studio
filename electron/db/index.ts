@@ -12,7 +12,7 @@
 
 import { copyFileSync } from 'node:fs';
 import SqliteCtor from 'better-sqlite3';
-import type { NodeProgress, TreeBranch, TreeNode, WorldEvent } from '@novel/contracts';
+import type { NodeMapDiff, NodeProgress, TreeBranch, TreeNode, WorldEvent } from '@novel/contracts';
 import {
   DEFAULT_EXPORT_OPTS,
   type ModelEntry,
@@ -1407,6 +1407,40 @@ export class Database {
       this.conn
         .prepare('UPDATE tree_nodes SET p_refs_json = ? WHERE id = ?')
         .run(JSON.stringify(cur.concat(add)), nodeId);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
+  }
+
+  /** v1.2 FR-12 未接环 2：节点时刻地图编辑追加进 snapshot_json 的 delta.mapDiffs（保持追加顺序）。 */
+  treeAppendNodeMapDiffs(nodeId: string, diffs: readonly NodeMapDiff[]): { ok: boolean } {
+    const list = (Array.isArray(diffs) ? diffs : []).filter(
+      (d): d is NodeMapDiff => !!d && typeof d === 'object' && (d.op === 'add' || d.op === 'move' || d.op === 'rename'),
+    );
+    if (!list.length) return { ok: false };
+    try {
+      const row = this.conn.prepare('SELECT snapshot_json FROM tree_nodes WHERE id = ?').get(nodeId) as
+        | { snapshot_json: string }
+        | undefined;
+      if (!row) return { ok: false };
+      let snap: { baseSnapshotId?: string | null; delta?: { entityDiffs?: unknown[]; mapDiffs?: unknown[] } } = {};
+      try {
+        const parsed = JSON.parse(row.snapshot_json) as typeof snap;
+        if (parsed && typeof parsed === 'object') snap = parsed;
+      } catch {
+        snap = {};
+      }
+      const delta = (snap.delta && typeof snap.delta === 'object' ? snap.delta : { entityDiffs: [] }) as {
+        entityDiffs?: unknown[];
+        mapDiffs?: unknown[];
+      };
+      const prev = Array.isArray(delta.mapDiffs) ? delta.mapDiffs : [];
+      const next = {
+        ...snap,
+        delta: { ...delta, entityDiffs: Array.isArray(delta.entityDiffs) ? delta.entityDiffs : [], mapDiffs: [...prev, ...list] },
+      };
+      this.conn.prepare('UPDATE tree_nodes SET snapshot_json = ? WHERE id = ?').run(JSON.stringify(next), nodeId);
       return { ok: true };
     } catch {
       return { ok: false };

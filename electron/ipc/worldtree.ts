@@ -71,6 +71,12 @@ export function registerWorldtreeIpc(getDb: () => Database): void {
     );
   });
 
+  ipcMain.handle('novel:worldtree:appendNodeMapDiffs', (_event, args: unknown) => {
+    const diffs = args && typeof args === 'object' ? (args as Record<string, unknown>).diffs : undefined;
+    if (!Array.isArray(diffs)) throw new Error('参数 diffs 必须是数组');
+    return getDb().treeAppendNodeMapDiffs(reqString(args, 'nodeId'), diffs as never);
+  });
+
   ipcMain.handle('novel:worldtree:deleteBranch', (_event, args: unknown) =>
     getDb().treeDeleteBranch(reqString(args, 'branchId')),
   );

@@ -14,7 +14,7 @@
  *
  * 键名只在本文件出现。
  */
-import type { NodeProgress, TreeBranch, TreeNode } from '@novel/contracts';
+import type { NodeMapDiff, NodeProgress, TreeBranch, TreeNode } from '@novel/contracts';
 import type { WorldTreeRepo } from '@novel/usecase';
 import type { StorageLike } from './style-card-store.js';
 import { getNovelBridge, isElectronRuntime } from './runtime-env.js';
@@ -269,8 +269,23 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  /** S6：删除分枝（枝 + 该枝全部节点一并删除；主枝不能删 → ok:false；名字释放）。 */
-  const deleteBranch = async (branchId: string): Promise<{ ok: boolean }> => {
+  /** v1.2 FR-12 未接环 2：节点时刻地图编辑追加进 snapshot.delta.mapDiffs（保持追加顺序）。 */
+  const appendNodeMapDiffs = async (nodeId: string, diffs: readonly NodeMapDiff[]): Promise<{ ok: boolean }> => {
+    const list = (Array.isArray(diffs) ? diffs : []).filter(
+      (d): d is NodeMapDiff => !!d && typeof d === 'object' && (d.op === 'add' || d.op === 'move' || d.op === 'rename'),
+    );
+    if (!list.length) return { ok: false };
+    const st = read();
+    if (!st) return { ok: false };
+    const node = st.nodes.find((x) => x.id === nodeId);
+    if (!node) return { ok: false };
+    const delta = (node.snapshot && node.snapshot.delta) || { entityDiffs: [] };
+    const prev = Array.isArray(delta.mapDiffs) ? delta.mapDiffs : [];
+    node.snapshot = { ...(node.snapshot || { baseSnapshotId: null, delta }), delta: { ...delta, mapDiffs: [...prev, ...list] } };
+    return { ok: write(st) };
+  };
+
+  /** S6：删除分枝（枝 + 该枝全部节点一并删除；主枝不能删 → ok:false；名字释放）。 */  const deleteBranch = async (branchId: string): Promise<{ ok: boolean }> => {
     const st = read();
     if (!st) return { ok: false };
     const idx = st.branches.findIndex((x) => x.id === branchId);
@@ -281,7 +296,7 @@ export function createLocalWorldTreeRepo(opts: WorldTreeRepoOptions = {}): World
     return { ok: write(st) };
   };
 
-  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, deleteNodeCascade, updateNodePlan, appendNodeRefs, deleteBranch };
+  return { listBranches, listNodes, saveBranch, appendNode, updateNodeProgress, deleteNode, deleteNodeCascade, updateNodePlan, appendNodeRefs, appendNodeMapDiffs, deleteBranch };
 }
 
 /**

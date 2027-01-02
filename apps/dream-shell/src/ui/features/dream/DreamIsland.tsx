@@ -71,7 +71,7 @@ function DreamRoot({ actions }: { actions: DreamActions }) {
 
   return (
     <Tabs.Root className="rd-slot" value={tab} onValueChange={(next) => actions.setTab(next as DreamTab)}>
-      <Tabs.List id="dreamTabs" className="dream-tabs" aria-label="梦境视图">
+      <Tabs.List id="dreamTabs" className="dream-tabs" aria-label="推演视图">
         {TAB_VALUES.map((v) => (
           <Tabs.Tab key={v} id={TAB_IDS[v]} value={v} data-dtab={v}>
             {v === 'steps' ? (
@@ -177,10 +177,10 @@ function DreamRoot({ actions }: { actions: DreamActions }) {
           hidden={false}
           inert={false}
           className="dream-pane"
-          render={<aside className="dream-pane" aria-label="梦境步骤" />}
+          render={<aside className="dream-pane" aria-label="推演步骤" />}
         >
           <div className="pane-head">
-            <h3>✦ 梦境</h3>
+            <h3>✦ 推演</h3>
             <span className="grow" />
             <span className="pane-count" id="dreamStepMeta">
               {stepMeta}

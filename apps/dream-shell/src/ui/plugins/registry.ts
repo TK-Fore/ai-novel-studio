@@ -20,7 +20,7 @@ export const PLUGIN_IDS = {
 export const BUILTIN_PLUGIN_MANIFESTS: readonly PluginManifest[] = [
   {
     id: PLUGIN_IDS.dream,
-    name: '梦境模式',
+    name: '推演模式',
     summary: '把下一步写成几个选项，你选哪条路；只改暂存稿，点「确定合并」才动正文。',
     permissions: ['ui', 'llm'],
     defaultEnabled: true,

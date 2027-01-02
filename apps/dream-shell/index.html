@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="description" content="AI 小说工坊 · 双模式创作工作台：写稿时一段一行，梦境（抉择）里把选项写进暂存稿再合并。" />
+    <meta name="description" content="AI 小说工坊 · 双模式创作工作台：写稿时一段一行，推演（抉择）里把选项写进暂存稿再合并。" />
     <title>AI 小说工坊 · 创作台</title>
     <script>
       // 首屏前定主题：默认石墨靛（暗），只认用户显式选过的值，避免先白后黑
@@ -46,12 +46,12 @@
   <div class="top-right">
     <button type="button" class="top-btn" id="btnExport">导出 <kbd>⌘E</kbd></button>
     <button type="button" class="top-btn export-m" id="btnExportM">导出</button>
-    <button type="button" class="dream-entry" id="btnDream"><span class="star">✦</span> 梦境 <kbd>⌘⇧D</kbd></button>
+    <button type="button" class="dream-entry" id="btnDream"><span class="star">✦</span> 推演 <kbd>⌘⇧D</kbd></button>
     <!-- F2：主题按钮由 React 岛（#reactSettings）portal 进来；.rd-slot 是 display:contents 占位 -->
     <span class="rd-slot" id="slotThemeBtn"></span>
     <button type="button" class="icon-btn" id="settingsBtn" aria-label="设置" aria-haspopup="dialog">⚙</button>
   </div>
-  <button type="button" class="icon-btn m-only" id="mDreamBtn" aria-label="进入梦境">✦</button>
+  <button type="button" class="icon-btn m-only" id="mDreamBtn" aria-label="进入推演">✦</button>
   <button type="button" class="icon-btn m-only" id="mMoreBtn" aria-label="更多">⋯</button>
 </header>
 
@@ -105,7 +105,7 @@
       <div class="side-note-body">
         选中一句 → 出工具条 → 改写 / 扩写 / 精简 / 续写 → 右侧候选，选完直接进正文<br>
         光标停在任一段里 → 段尾出现「✦ 续写」，点它或按 <kbd>⌘↵</kbd> → 等它想、流式出补全；<kbd>Tab</kbd> 采纳 · <kbd>⇧Tab</kbd> 换一版 · <kbd>Esc</kbd> 忽略<br>
-        右上角「✦ 梦境」→ 抉择模式：带入正文、一步步选、看 diff、确定才合并
+        右上角「✦ 推演」→ 抉择模式：带入正文、一步步选、看 diff、确定才合并
       </div>
     </details>
   </aside>
@@ -165,14 +165,14 @@
      其余岛的 hidden 只遮自己的占位，节点全 portal 到 body，这里不行 -->
 <div id="reactEditor"></div>
 
-<!-- ============ 梦境（= 抉择模式） ============ -->
-<section class="dream-layer" id="dreamLayer" hidden data-tab="steps" aria-label="梦境（抉择模式）">
+<!-- ============ 推演（= 抉择模式，内部标识 dream 保留） ============ -->
+<section class="dream-layer" id="dreamLayer" hidden data-tab="steps" aria-label="推演（抉择模式）">
   <header class="dream-top">
-    <button type="button" class="dream-back" id="dreamBack" aria-label="退出梦境">‹</button>
-    <div class="title"><span class="star">✦</span> 梦境 <span class="doc" id="dreamDocTitle"></span></div>
+    <button type="button" class="dream-back" id="dreamBack" aria-label="退出推演">‹</button>
+    <div class="title"><span class="star">✦</span> 推演 <span class="doc" id="dreamDocTitle"></span></div>
     <div class="grow"></div>
-    <span class="esc"><kbd>Esc</kbd> 退出梦境 · <kbd>⌘↵</kbd> 确定合并</span>
-    <button type="button" class="btn-ghost" id="dreamExit">退出梦境</button>
+    <span class="esc"><kbd>Esc</kbd> 退出推演 · <kbd>⌘↵</kbd> 确定合并</span>
+    <button type="button" class="btn-ghost" id="dreamExit">退出推演</button>
   </header>
   <!-- F8：梦境壳层（#dreamTabs → kit/Tabs；三栏 Tabs.Panel；#stagedDiffSeg → kit/ToggleGroup；#10 originToggle/originReopen → kit/TipButton）
        由 ui/features/dream/DreamIsland.tsx 渲染进本挂载点（Tabs.Root/.rd-slot 与原 nav/div#dreamGrid 同层，display:contents） -->

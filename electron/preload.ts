@@ -98,6 +98,7 @@ const bridge: ElectronIpcBridge = {
     deleteNodeCascade: (nodeId) => invokeClean('novel:worldtree:deleteNodeCascade', { nodeId }),
     updateNodePlan: (nodeId, patch) => invokeClean('novel:worldtree:updateNodePlan', { nodeId, patch }),
     appendNodeRefs: (nodeId, paraIds) => invokeClean('novel:worldtree:appendNodeRefs', { nodeId, paraIds }),
+    appendNodeMapDiffs: (nodeId, diffs) => invokeClean('novel:worldtree:appendNodeMapDiffs', { nodeId, diffs }),
     deleteBranch: (branchId) => invokeClean('novel:worldtree:deleteBranch', { branchId }),
     fork: (plan) => invokeClean('novel:worldtree:fork', { plan }),
   },
@@ -220,6 +221,8 @@ const MAIN_WORLD_BOOTSTRAP = (rawBridge: unknown): void => {
         b.worldtree.updateNodePlan(nodeId, patch),
       appendNodeRefs: (nodeId: string, paraIds: readonly string[]): Promise<unknown> =>
         b.worldtree.appendNodeRefs(nodeId, paraIds),
+      appendNodeMapDiffs: (nodeId: string, diffs: readonly unknown[]): Promise<unknown> =>
+        b.worldtree.appendNodeMapDiffs(nodeId, diffs),
       deleteBranch: (branchId: string): Promise<unknown> => b.worldtree.deleteBranch(branchId),
       fork: (plan: unknown): Promise<unknown> => b.worldtree.fork(plan),
     },

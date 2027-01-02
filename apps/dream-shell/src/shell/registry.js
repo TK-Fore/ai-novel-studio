@@ -53,6 +53,7 @@ import { createLocalMapRepo } from '../data/map-store.ts';
 import { createOutlineCommands } from './commands/outline.ts';
 import { mountOutline } from '../ui/features/outline/OutlineIsland.tsx';
 import { createBindNodeCommands } from './commands/bind-node.ts';
+import { createInferenceCommands } from './commands/inference.ts';
 
 export function createShellRegistry(deps) {
   var ctx = deps.ctx;
@@ -91,6 +92,8 @@ export function createShellRegistry(deps) {
     { key: 'outline', setup: function () { ctx.commands.outline = createOutlineCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId }); } },
     // FR-03 / FR-06：章绑节点 + 启用判定 + 无树自由写静默起点
     { key: 'bindNode', setup: function () { ctx.commands.bindNode = createBindNodeCommands(ctx, { repo: worldTreeRepo, currentBookId: commandsDeps.currentBookId }); } },
+    // v1.2 FR-13：推演节点形态（AI 出 2–3 个 beat 候选 → 三选一 → 追加 / 分岔并追加 / 不要）
+    { key: 'inference', setup: function () { ctx.commands.inference = createInferenceCommands(ctx, { treeRepo: worldTreeRepo, currentBookId: commandsDeps.currentBookId, uid: commandsDeps.uid, nowIso: function () { return new Date().toISOString(); }, activeDoc: commandsDeps.activeDoc }); } },
   ];
 
   function registerCommands() {

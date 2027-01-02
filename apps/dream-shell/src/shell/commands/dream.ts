@@ -79,7 +79,7 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
     }).then(function (text: any) {
       if (!dream || dream.genSeq !== seq) return undefined;
       var step = parseDreamStep(String(text || full));
-      if (!step) throw new Error('模型返回的梦境步骤无法解析');
+      if (!step) throw new Error('模型返回的推演步骤无法解析');
       return step;
     }).catch(function (err: any) {
       if (!dream || dream.genSeq !== seq || (err && err.name === 'AbortError')) return undefined;
@@ -124,7 +124,7 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
     var doc = activeDoc();
     if (!doc) return;
     var paras = doc.paras.filter(function (p: any) { return p.text.trim() !== ''; });
-    if (!paras.length) { toast('先写两句，再进梦境'); return; }
+    if (!paras.length) { toast('先写两句，再进推演'); return; }
     commands().ghost.removeGhost(); commands().drawer.closeDrawer(); commands().editor.clearSelection(); commands().editor.hideToolbar();
     var adapter = getActiveAdapter();
     var live = !!adapter;
@@ -330,7 +330,7 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
 
     if (dream.stepIdx >= total) {
       var ex = document.createElement('div'); ex.className = 'exhausted';
-      ex.innerHTML = '<b>这段梦境先到这儿。</b><br>已经写下 ' + dream.history.length + ' 步。左边可以点 <b>diff</b> 看改了哪儿；满意就点「确定合并」，不满意可以「丢弃」。';
+      ex.innerHTML = '<b>这段推演先到这儿。</b><br>已经写下 ' + dream.history.length + ' 步。左边可以点 <b>diff</b> 看改了哪儿；满意就点「确定合并」，不满意可以「丢弃」。';
       dreamBody.appendChild(ex);
       renderStaged();
       return;
@@ -470,7 +470,7 @@ export function createDreamCommands(ctx: any, deps: DreamDeps) {
         title: '还有 ' + dream.history.length + ' 步没有合并',
         items: [
           { label: '存进提案箱', sub: '以后再回来接着改（后续版本开放）', onPick: function () { closeDream(); toast('已存进提案箱 · 正文没变'); } },
-          { label: '丢弃这次梦境', sub: '步骤清空，正文一个字都不动', danger: true, onPick: function () { discardDream(); } },
+          { label: '丢弃这次推演', sub: '步骤清空，正文一个字都不动', danger: true, onPick: function () { discardDream(); } },
           { label: '继续编辑', onPick: function () {} }
         ]
       });

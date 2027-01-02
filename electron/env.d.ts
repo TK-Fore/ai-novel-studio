@@ -54,6 +54,7 @@ export interface ElectronIpcBridge {
     deleteNodeCascade(nodeId: string): Promise<unknown>;
     updateNodePlan(nodeId: string, patch: unknown): Promise<unknown>;
     appendNodeRefs(nodeId: string, paraIds: readonly string[]): Promise<unknown>;
+    appendNodeMapDiffs(nodeId: string, diffs: readonly unknown[]): Promise<unknown>;
     deleteBranch(branchId: string): Promise<unknown>;
     fork(plan: unknown): Promise<unknown>;
   };
@@ -120,6 +121,7 @@ export interface NovelWorldtreeApi {
   deleteNode(nodeId: string): Promise<unknown>;
   updateNodePlan(nodeId: string, patch: unknown): Promise<unknown>;
   appendNodeRefs(nodeId: string, paraIds: readonly string[]): Promise<unknown>;
+  appendNodeMapDiffs(nodeId: string, diffs: readonly unknown[]): Promise<unknown>;
   deleteBranch(branchId: string): Promise<unknown>;
   fork(plan: unknown): Promise<unknown>;
 }

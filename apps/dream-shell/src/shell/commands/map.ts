@@ -19,7 +19,9 @@ import {
   ancestorChain,
   applyMapDelta,
   buildMapPeople,
+  buildSceneSummary,
   emptyMap,
+  findNameMentions,
   nodeDepth,
   snapToGrid,
   snapshotAt,
@@ -27,6 +29,7 @@ import {
   type MapIssue,
   type MapPeopleView,
   type MapRepo,
+  type NameMention,
   type WorldTreeRepo,
 } from '@novel/usecase';
 import { getMapUi, resetMapUi, setMapUi } from '../../ui/features/map/map-store';
@@ -218,6 +221,157 @@ export function createMapCommands(ctx: any, deps: MapDeps) {
 
   /* ---------- 版式编辑（只改 MapDef；不入历史） ---------- */
 
+  /* ---------- v1.2 FR-12：节点时刻编辑（写 delta.mapDiffs）+ 场景摘要 + 改地名三选 ---------- */
+
+  /** 节点时刻模式：看某节点时刻且仓储支持写增量 → 地点编辑写 `delta.mapDiffs` 而非底图。 */
+  function nodeMode(): boolean {
+    const at = getMapUi().atNodeId;
+    return !!(at && treeRepo && typeof treeRepo.appendNodeMapDiffs === 'function');
+  }
+
+  /** 追加一条节点地图增量：落库 + 本地 diffs 同步 + 重投影（不进版式 undo 栈、不改底图）。 */
+  async function pushNodeDiff(d: NodeMapDiff, select?: { kind: '' | 'block' | 'place'; id: string }): Promise<boolean> {
+    const at = getMapUi().atNodeId;
+    if (!at || !treeRepo || typeof treeRepo.appendNodeMapDiffs !== 'function') return false;
+    const r = await treeRepo.appendNodeMapDiffs(at, [d]);
+    if (!r || !r.ok) {
+      setMapUi({ error: '写入节点地图增量失败（存储不可用）' });
+      return false;
+    }
+    diffs = diffs.concat([d]);
+    const base = curBase();
+    if (base) {
+      const { map, people } = project(base);
+      setMapUi({
+        map,
+        people,
+        issues: validateMap(base),
+        error: '',
+        selectedKind: select ? select.kind : getMapUi().selectedKind,
+        selectedId: select ? select.id : getMapUi().selectedId,
+      });
+    }
+    return true;
+  }
+
+  /** D12：当前节点时刻的【场景】摘要（≤200 字、无坐标；空图 → 空串，请求保持逐字节一致）。 */
+  function sceneSummary(): string {
+    const cur = getMapUi();
+    if (!cur.map) return '';
+    try {
+      return buildSceneSummary(cur.map, chars);
+    } catch {
+      return '';
+    }
+  }
+
+  /** 正文提及段扫描（改地名三选的依据）：扫当前书全部章的段文。 */
+  function scanMentions(kind: 'block' | 'place', id: string): NameMention[] {
+    const base = curBase();
+    if (!base) return [];
+    let names: string[] = [];
+    if (kind === 'place') {
+      const p = base.places.find((x) => x.id === id);
+      if (!p) return [];
+      names = [p.name].concat(Array.isArray(p.aliases) ? p.aliases : []);
+    } else {
+      const b = base.blocks.find((x) => x.id === id);
+      if (!b) return [];
+      names = [b.name];
+    }
+    const paras: Array<{ id: string; text: string }> = [];
+    try {
+      const docs = (ctx.doc && typeof ctx.doc.getDocs === 'function' ? ctx.doc.getDocs() : []) || [];
+      for (const d of docs) {
+        for (const p of Array.isArray(d && d.paras) ? d.paras : []) {
+          paras.push({ id: String(p && p.id ? p.id : ''), text: String(p && p.text ? p.text : '') });
+        }
+      }
+    } catch {
+      return [];
+    }
+    return findNameMentions(paras, names);
+  }
+
+  /** 正文里的旧名（名字 + 别名）整体替换为新名（改地名三选·「一起替换」）。 */
+  function replaceInParas(oldNames: string[], newName: string): number {
+    const needles = Array.from(new Set(oldNames.map((n) => String(n || '').trim()).filter(Boolean)));
+    if (!needles.length || !newName) return 0;
+    let total = 0;
+    try {
+      const docs = (ctx.doc && typeof ctx.doc.getDocs === 'function' ? ctx.doc.getDocs() : []) || [];
+      for (const d of docs) {
+        for (const p of Array.isArray(d && d.paras) ? d.paras : []) {
+          const text = String(p && p.text ? p.text : '');
+          if (!text) continue;
+          let next = text;
+          for (const n of needles) next = next.split(n).join(newName);
+          if (next !== text) {
+            p.text = next;
+            total += 1;
+          }
+        }
+      }
+      if (total > 0) {
+        const ch = (ctx.commands || {}) as any;
+        if (ch.editor && typeof ch.editor.renderEditor === 'function') ch.editor.renderEditor();
+        if (ch.session && typeof ch.session.persistNow === 'function') ch.session.persistNow();
+      }
+    } catch {
+      return total;
+    }
+    return total;
+  }
+
+  /** 改地名（弱感知三选，FR-12 屏 3）：正文有提及 → 弹三选；没有 → 直接改。节点时刻 → 只改增量。 */
+  function renameSmart(kind: 'block' | 'place', id: string, name: string, aliases?: string[]): void {
+    const clean = String(name || '').trim();
+    if (!clean) return;
+    const base = curBase();
+    if (!base) return;
+    if (nodeMode() && kind === 'place') {
+      void pushNodeDiff({ op: 'rename', placeId: id, patch: aliases ? { name: clean, aliases } : { name: clean } }, { kind: 'place', id });
+      toast('已写入该节点时刻的地图增量');
+      return;
+    }
+    if (kind !== 'place') {
+      void rename(kind, id, clean, aliases);
+      return;
+    }
+    const p = base.places.find((x) => x.id === id);
+    if (!p) return;
+    const mentions = scanMentions('place', id);
+    if (!mentions.length || !(ctx.commands && ctx.commands.chapters && typeof ctx.commands.chapters.showSheet === 'function')) {
+      void rename(kind, id, clean, aliases);
+      return;
+    }
+    const total = mentions.reduce((n, m) => n + m.count, 0);
+    const oldNames = [p.name].concat(Array.isArray(p.aliases) ? p.aliases : []);
+    ctx.commands.chapters.showSheet({
+      title: `正文 ${total} 处提到「${p.name}」`,
+      items: [
+        { label: '只改图', sub: '正文保持原样，地图显示新名', onPick: function () { void rename('place', id, clean, aliases); } },
+        {
+          label: '逐条去改',
+          sub: `已改图；${mentions.length} 段提到旧名，去正文里逐段改`,
+          onPick: function () {
+            void rename('place', id, clean, aliases);
+            toast(`已改图；正文 ${mentions.length} 段还有旧名，逐段去改`);
+          },
+        },
+        {
+          label: '一起替换',
+          sub: `正文 ${total} 处旧名（含别名）一并替换为新名`,
+          onPick: function () {
+            void rename('place', id, clean, aliases);
+            const n = replaceInParas(oldNames, clean);
+            toast(n > 0 ? `已改图；正文 ${n} 段已替换` : '已改图；正文没有需要替换的段');
+          },
+        },
+      ],
+    });
+  }
+
   function snap(v: number): number {
     return snapToGrid(v, 1);
   }
@@ -255,6 +409,14 @@ export function createMapCommands(ctx: any, deps: MapDeps) {
     const px = Math.max(blk.x, Math.min(snap(x), blk.x + blk.w - pw));
     const py = Math.max(blk.y, Math.min(snap(y), blk.y + blk.h - ph));
     const id = newId('plc');
+    // 节点时刻：新增地点写进该节点 delta.mapDiffs（底图不动）
+    if (nodeMode()) {
+      const ok = await pushNodeDiff(
+        { op: 'add', placeId: id, blockId, patch: { id, blockId, name: name.trim() || `地点 ${base.places.length + 1}`, x: px, y: py, w: pw, h: ph, kind: 'site', aliases: [] } },
+        { kind: 'place', id },
+      );
+      return ok ? id : '';
+    }
     const next: MapDef = {
       ...base,
       places: [
@@ -312,6 +474,10 @@ export function createMapCommands(ctx: any, deps: MapDeps) {
     const maxY = blk ? blk.y + blk.h - h : base.height - h;
     const x = Math.max(minX, Math.min(snap(patch.x !== undefined ? patch.x : p.x), maxX));
     const y = Math.max(minY, Math.min(snap(patch.y !== undefined ? patch.y : p.y), maxY));
+    // 节点时刻：移动地点写进该节点 delta.mapDiffs（底图不动）
+    if (nodeMode()) {
+      return pushNodeDiff({ op: 'move', placeId: id, blockId: blockId !== p.blockId ? blockId : undefined, patch: { x, y } });
+    }
     const next: MapDef = {
       ...base,
       places: base.places.map((n) => (n.id === id ? { ...n, blockId, x, y, w, h } : n)),
@@ -330,6 +496,10 @@ export function createMapCommands(ctx: any, deps: MapDeps) {
     }
     if (!base.places.some((p) => p.id === id)) return false;
     const al = Array.isArray(aliases) ? aliases.map((a) => String(a || '').trim()).filter(Boolean) : undefined;
+    // 节点时刻：地点改名写进该节点 delta.mapDiffs（底图不动）
+    if (nodeMode()) {
+      return pushNodeDiff({ op: 'rename', placeId: id, patch: al ? { name: clean, aliases: al } : { name: clean } }, { kind: 'place', id });
+    }
     return commit({
       ...base,
       places: base.places.map((p) => (p.id === id ? { ...p, name: clean, aliases: al ? al : p.aliases } : p)),
@@ -439,6 +609,6 @@ export function createMapCommands(ctx: any, deps: MapDeps) {
   return {
     open, openAt, close, isOpen, refresh, select, clearSelect,
     addBlock, addPlace, moveBlock, movePlace, rename, remove, peopleAt,
-    undo, redo, reload, reset,
+    renameSmart, scanMentions, sceneSummary, undo, redo, reload, reset,
   };
 }

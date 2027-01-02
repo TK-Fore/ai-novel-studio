@@ -396,3 +396,86 @@ export function buildMapPeople(map: MapDef, characters: readonly EntityState[]):
   }
   return out;
 }
+
+/* ---------- D12（v1.2 FR-12 未接环 3）：地点文字进续写 prompt【场景】 ---------- */
+
+/** 场景摘要默认上限（D12：≤200 字；不塞坐标、不驱动剧情）。 */
+export const SCENE_SUMMARY_MAX = 200;
+
+/**
+ * 聚合「当前节点时刻」的地点名与人物所在地点，拼 ≤200 字【场景】摘要。
+ *
+ * 口径（D12 · v1.1 拍板 P6）：
+ *  - 人物所在地点在前（`人物A在渡口`），没有落位的人物只计名不计地；
+ *  - 其余地点名去重追加（`地点：…、…`），只写名字，**不写坐标/尺寸**；
+ *  - 空图 / 全空 → 空串（保持默认请求逐字节一致）；
+ *  - 超限截断到 maxChars（截前留句号，避免半个词）。
+ */
+export function buildSceneSummary(
+  map: MapDef,
+  characters: readonly EntityState[],
+  opts?: { maxChars?: number },
+): string {
+  const max = Math.max(0, Math.floor(opts?.maxChars ?? SCENE_SUMMARY_MAX));
+  if (!map || !Array.isArray(map.places) || map.places.length === 0) return '';
+  const placeById = new Map<string, PlaceDef>();
+  for (const p of map.places) placeById.set(p.id, p);
+  const people = buildMapPeople(map, characters);
+  const parts: string[] = [];
+  const saidPlaces = new Set<string>();
+  // 人物所在地点在前：`人物A在渡口`（同一地点多人合并一句）
+  const byPlace = people.byPlace;
+  for (const [pid, list] of Object.entries(byPlace)) {
+    const p = placeById.get(pid);
+    if (!p || !list.length) continue;
+    const names = list.map((m) => m.name).filter(Boolean);
+    if (!names.length) continue;
+    parts.push(`${names.join('、')}在${p.name}`);
+    saidPlaces.add(pid);
+  }
+  // 其余地点名（去重、按图上顺序）
+  const rest = map.places.filter((p) => !saidPlaces.has(p.id) && p.name.trim()).map((p) => p.name.trim());
+  if (rest.length) parts.push(`地点：${rest.join('、')}`);
+  if (!parts.length) return '';
+  let summary = parts.join('；');
+  if (summary.length <= max) return summary;
+  // 超限：硬截到 max，末尾留到最近的句界（无句界则硬截）
+  summary = summary.slice(0, max);
+  const cut = Math.max(summary.lastIndexOf('；'), summary.lastIndexOf('，'));
+  if (cut >= Math.floor(max * 0.6)) summary = summary.slice(0, cut);
+  return summary;
+}
+
+/* ---------- 改地名弱感知（v1.2 FR-12 屏 3）：正文提及段扫描 ---------- */
+
+/** 单段提及：段落 id + 命中次数（name 与 aliases 都算）。 */
+export interface NameMention {
+  paraId: string;
+  count: number;
+}
+
+/**
+ * 扫一段段文里 `names`（地点名 + 别名）的出现次数（改地名三选的依据）。
+ * 口径：包含匹配（不做分词）；一段内多个别名各计各的；空名忽略。
+ */
+export function findNameMentions(paras: readonly { id: string; text: string }[], names: readonly string[]): NameMention[] {
+  const needles = Array.from(new Set(names.map((n) => String(n || '').trim()).filter(Boolean)));
+  if (!needles.length) return [];
+  const out: NameMention[] = [];
+  for (const p of Array.isArray(paras) ? paras : []) {
+    const text = String((p as { text?: unknown })?.text ?? '');
+    if (!text) continue;
+    let count = 0;
+    for (const n of needles) {
+      let from = 0;
+      for (;;) {
+        const hit = text.indexOf(n, from);
+        if (hit < 0) break;
+        count += 1;
+        from = hit + n.length;
+      }
+    }
+    if (count > 0) out.push({ paraId: String((p as { id?: unknown })?.id ?? ''), count });
+  }
+  return out;
+}

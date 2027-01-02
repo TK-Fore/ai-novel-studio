@@ -13,7 +13,7 @@
  */
 
 import type { ModelAdapter } from '@novel/dream-core';
-import type { ID, ProposedEvent, WorldEvent, WorldSnapshotAt, TreeNode, TreeBranch, NodeProgress, BlockDef, MapDef, PlaceDef } from '@novel/contracts';
+import type { ID, ProposedEvent, WorldEvent, WorldSnapshotAt, TreeNode, TreeBranch, NodeProgress, BlockDef, MapDef, PlaceDef, NodeMapDiff } from '@novel/contracts';
 import type { ChoiceEvent, ChoiceKind, StyleCard } from './style/types.js';
 import type { RelationView } from './settings/relations.js';
 
@@ -230,6 +230,11 @@ export interface WorldTreeRepo {
   updateNodePlan?(nodeId: string, patch: NodePlanPatch): Promise<{ ok: boolean }>;
   /** T5 续写到下一节点：把新写入的段落 id 追加进 `p_refs`（去重，保持原顺序）。 */
   appendNodeRefs?(nodeId: string, paraIds: readonly string[]): Promise<{ ok: boolean }>;
+  /**
+   * v1.2 FR-12 未接环 2：把节点时刻的地图编辑追加进该节点 `snapshot.delta.mapDiffs`
+   * （新增/改名/移动地点；去重不合并同名操作，保持追加顺序）。缺省实现不存在时命令层回退 `ok:false`。
+   */
+  appendNodeMapDiffs?(nodeId: string, diffs: readonly NodeMapDiff[]): Promise<{ ok: boolean }>;
   /** S6 分枝管理：删除分枝（连该枝节点一并删；主枝不允许 → `ok:false`）。缺省实现不存在时命令层回退 `ok:false`。 */
   deleteBranch?(branchId: string): Promise<{ ok: boolean }>;
 }

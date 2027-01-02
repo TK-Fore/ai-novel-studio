@@ -22,6 +22,8 @@ export interface MapActions {
   moveBlock(id: string, patch: { x?: number; y?: number; w?: number; h?: number }): void;
   movePlace(id: string, patch: { x?: number; y?: number; w?: number; h?: number; blockId?: string }): void;
   rename(kind: 'block' | 'place', id: string, name: string, aliases?: string[]): void;
+  /** v1.2 FR-12 屏 3：改地名弱感知三选（只改图 / 逐条去改 / 一起替换）；缺省退 rename。 */
+  renameSmart?(kind: 'block' | 'place', id: string, name: string, aliases?: string[]): void;
   remove(kind: 'block' | 'place', id: string): void;
   undo(): void;
   redo(): void;
@@ -77,6 +79,11 @@ function PropPanel({ snap, actions }: { snap: MapSnapshot; actions: MapActions }
   }
   const apply = (): void => {
     const al = snap.selectedKind === 'place' ? aliases.split(/[，,、\s]+/).map((s) => s.trim()).filter(Boolean) : undefined;
+    // 地点改名走弱感知三选（正文有提及才弹）；区域名 / 缺省实现退普通 rename
+    if (snap.selectedKind === 'place' && typeof actions.renameSmart === 'function') {
+      actions.renameSmart('place', hit.id, name, al);
+      return;
+    }
     actions.rename(snap.selectedKind as 'block' | 'place', hit.id, name, al);
   };
   return (
@@ -397,7 +404,11 @@ export function MapIsland({ actions }: { actions: MapActions }) {
             {g} {k === 'traveling' ? '在途' : k === 'unknown' ? '未知' : '不在场'}
           </span>
         ))}
-        <span className="map-legend-tip">版式编辑不改世界历史 · 人物位置只读（改位置去设定/事件）</span>
+        <span className="map-legend-tip">
+          {snap.atNodeId
+            ? `节点时刻 ${snap.atLabel}：地点编辑写入该节点增量，底图不动 · 人物位置只读（改位置去设定/事件）`
+            : '版式编辑不改世界历史 · 人物位置只读（改位置去设定/事件）'}
+        </span>
       </div>
     </section>
   );

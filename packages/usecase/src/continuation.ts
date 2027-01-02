@@ -418,6 +418,15 @@ export function nextNodePromptLines(next?: NextNodePlan | null): string {
   return out;
 }
 
+/**
+ * 地图【场景】行（D12 · v1.2）：有摘要才拼 `\n【场景】<摘要>`，没有 → 空串
+ * （保持默认请求逐字节一致）。摘要由 `buildSceneSummary` 生成（≤200 字、无坐标）。
+ */
+export function scenePromptLines(summary?: string | null): string {
+  const s = String(summary ?? '').trim();
+  return s ? `\n【场景】${s}` : '';
+}
+
 /** 拼「写到下一节点」的请求：默认续写请求 + 下一节点方向行（不提供 next → 与默认逐字节一致）。 */
 export function buildToNextNodeRequest(
   context: string,
